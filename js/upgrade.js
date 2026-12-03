@@ -5,7 +5,8 @@
 import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
-import { rerunBeatPlan } from './sanity.js';
+import { rerunBeatPlan, rerunLift } from './sanity.js';
+import { epley } from './progression.js';
 
 /** a < b for versions like 1.9 and 1.18.1. */
 export function olderThan(a, b) {
@@ -102,7 +103,44 @@ export function upgrade1210({ targets, sessions, rules, plan, settings }) {
   return { targets: out.targets, zeroed: out.lifts.length, runs: [], sessions: out.sessions, lifts: out.lifts };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }];
+/**
+ * v1.27.0 (Cameron, Dec 2 2026: "are we doing machine preacher curl? I like them better than dumbell", "I ended up
+ * doing 55lb on machine preacher curl, good starting weight could do more"): his Dec 2 Lift 3 logged the dumbbell
+ * preacher curl at 25 lb x 8 three times (the timer logged the target), but he did them on the machine at 55. Those
+ * sets become the machine preacher curl at 55 lb, rated Solid from his words ("good starting weight", "could do
+ * more"), and the machine's first target is worked out from them by the plan's rules (Solid adds two reps: 55 x 10).
+ * Only that session, only while its preacher curl sets still read 25 lb, and a machine target he or the coach set
+ * since is left as it is. Returns { targets, zeroed, runs: [], sessions }.
+ */
+export const MACHINE_PREACHER = { from: 'preacher_curl', to: 'machine_preacher_curl', date: '2026-12-02', sessionId: 'lift3', loggedLb: 25, didLb: 55, rpe: 8 };
+export function upgrade1270({ targets, sessions, plan, rules, settings }) {
+  const M = MACHINE_PREACHER;
+  const next = JSON.parse(JSON.stringify(targets || {}));
+  const none = { targets: next, zeroed: 0, runs: [], sessions: [] };
+  const ex = plan && plan.exercises ? plan.exercises[M.to] : null;
+  const src = (sessions || []).find(s => s && s.sessionId === M.sessionId && s.date === M.date && (s.sets || []).some(x => x.exerciseId === M.from));
+  if (!ex || !src) return none;
+  const record = JSON.parse(JSON.stringify(src));
+  const mine = record.sets.filter(x => x.exerciseId === M.from && !x.ramp);
+  if (!mine.length || mine.some(x => !x.done || x.skipped || x.weight !== M.loggedLb)) return none;
+  for (const x of mine) {
+    const reps = x.target && x.target.reps != null ? x.target.reps : x.reps;
+    x.fixedFrom = { exerciseId: x.exerciseId, name: x.name, weight: x.weight, rpe: x.rpe, why: 'Cameron, Dec 2: did 55 lb on the machine preacher curl, good starting weight, could do more' };
+    Object.assign(x, { exerciseId: M.to, name: ex.name, logName: ex.logName || ex.name, weight: M.didLb, target: { weight: M.didLb, reps }, rpe: M.rpe, numberOk: true });
+    delete x.unconfirmed;
+  }
+  record.targetsBefore = { ...(record.targetsBefore || {}), [M.to]: { weight: M.didLb, reps: mine[0].target.reps, stall: 0 } };
+  record.whatChanged = (record.whatChanged || []).filter(l => l.exerciseId !== M.from);
+  const cur = next[M.to];
+  if (cur && cur.weight != null && (cur.source === 'you' || cur.source === 'coach')) return { targets: next, zeroed: 0, runs: [], sessions: [record] };
+  const run = rerunLift({ record, exerciseId: M.to, plan, rules, settings });
+  if (run.line) record.whatChanged.push({ ...run.line, text: `${run.line.text} (machine at 55 lb from your note; the timer had logged the dumbbell target)` });
+  const best = Math.max(...mine.map(x => epley(x.weight, x.reps) || 0));
+  next[M.to] = { ...(cur || {}), ...run.target, bestWeight: M.didLb, bestE1rm: best, sessionId: record.id };
+  return { targets: next, zeroed: 1, runs: [], sessions: [record] };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,

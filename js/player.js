@@ -447,7 +447,8 @@ export class Player {
     if (this.settings.confirmSetup === false || !mode || mode === 'off' || !this.leadsIn(idx)) return false;
     const cur = this.steps[idx];
     const next = this.steps[idx + 1];
-    if (next.kind !== 'set') return !cur.change && (t.confirmBeforeBlocks || []).includes(next.blockType) && cur.blockId !== next.blockId;
+    // v1.27.0: a set-up step marked confirm (the Extra: the walk to the functional room) waits for Ready too
+    if (next.kind !== 'set') return !cur.change && (!!cur.confirm || ((t.confirmBeforeBlocks || []).includes(next.blockType) && cur.blockId !== next.blockId));
     let prevSet = null;        // the set before this one, whatever it was
     let sameDone = null;       // the last set of this exercise that was really done
     for (let i = idx - 1; i >= 0; i--) {
@@ -511,14 +512,19 @@ export class Player {
   projection() {
     const tl = this.s.timeline;
     const now = this.now();
-    let remaining = remainingSeconds(this.steps, this.s.idx + 1);
+    // v1.27.0 (Cameron, Dec 2: "dont add extra workout to time"): the If time part is in neither the plan nor the time
+    // left until he taps Do it; from then on it is in both, so doing it never reads as falling behind
+    const extra = !!this.s.extraOn;
+    let remaining = remainingSeconds(this.steps, this.s.idx + 1, extra);
     const cur = this.step;
-    if (cur) {
+    if (cur && (extra || !cur.iftime)) {
       const total = this.s.sideAt && this.sided(cur) ? this.s.sideAt.end : (cur.seconds || 0) + this.setExtra(cur);
       remaining += Math.max(0, total - this.elapsedInStep());
     }
-    const plannedFinish = this.s.sessionStart + tl.plannedSeconds * 1000 + this.s.pausedTotal;
-    const capFinish = this.s.sessionStart + (this.plan.sessionCapMinutes || 60) * 60000 + this.s.pausedTotal;
+    const extraPlanned = extra ? this.steps.reduce((a, x) => a + (x.iftime ? (x.seconds || 0) : 0), 0) : 0;
+    const plannedFinish = this.s.sessionStart + (tl.plannedSeconds + extraPlanned) * 1000 + this.s.pausedTotal;
+    // the cap moves out by the Extra too, so choosing it never brings up Trim (there is nothing left to cut by then)
+    const capFinish = this.s.sessionStart + ((this.plan.sessionCapMinutes || 60) * 60 + extraPlanned) * 1000 + this.s.pausedTotal;
     const projected = now + remaining * 1000;
     // finishAt is the time on the wall: while paused it moves later, the plan numbers hold still
     return { remaining, plannedFinish, capFinish, projected, finishAt: Date.now() + remaining * 1000, deltaSeconds: Math.round((projected - plannedFinish) / 1000), overCapSeconds: Math.round((projected - capFinish) / 1000) };
@@ -606,7 +612,7 @@ export class Player {
         this.cue(lead ? 'go' : 'end');
         if (document.hidden) this.showNotificationNow(); else this.cancelScheduledNotification();
         if (step.kind === 'set') this.logSet({ auto: true });
-        else this.advance('timer');
+        else this.advance(this.s.toReady ? 'skip' : 'timer');   // v1.27.0: a rest cut short by Skip rest is still a skip
         return;
       }
     }
@@ -621,7 +627,7 @@ export class Player {
     const st = this.step;
     Object.assign(this.s, {
       stepStart: t, stepT0: t, stepPausedMs: 0, stepExt: 0, stepPlan: st ? (st.seconds || 0) : 0,
-      warned: false, fired: false, readySaid: false, lastTickSec: null, manual: false, confirmed: false, waitSaid: false, tapAt: null, tapPaused: 0,
+      warned: false, fired: false, readySaid: false, lastTickSec: null, manual: false, confirmed: false, waitSaid: false, tapAt: null, tapPaused: 0, toReady: false,
       sideAt: st && this.sided(st) ? this.sidePlan(st) : null, sidePhase: null, sideWarned: false
     });
   }
@@ -654,6 +660,28 @@ export class Player {
     if (s && s.kind !== 'set') { s.done = true; s.actualSeconds = Math.round(this.stepActive()); }
     this.noteLead(by || 'skip');
     this.goTo(this.s.idx + 1);
+  }
+  /**
+   * v1.27.0 (Cameron, Dec 2: "for skip rest functionality, make sure to start the 5sec pre set timer vs going straight
+   * into workout"): Skip rest, or Start now on a set-up countdown, jumps to the get-ready count (rules.timing
+   * getReadySeconds) instead of starting what comes next. In the get-ready count itself it starts at once.
+   */
+  canSkipToReady() {
+    const t = this.rules.timing;
+    return t.skipToReady !== false && this.leadsIn() && this.s.pausedAt == null && !this.isReady()
+      && this.remainingInStep() > t.getReadySeconds + 0.5;
+  }
+  skipRest() {
+    if (!this.canSkipToReady()) { this.advance(); return; }
+    const g = this.rules.timing.getReadySeconds;
+    const step = this.step;
+    this.s.stepStart = this.now() - (this.stepSeconds(step) - g) * 1000;
+    this.s.toReady = true; this.s.fired = false; this.s.warned = true; this.s.readySaid = false; this.s.lastTickSec = null;
+    // the rest is over, so a note about it (It starts when the rest ends) goes too
+    if (typeof document !== 'undefined') dropStepToast();
+    this.cue('tap');
+    this.renderStep(); this.persist();
+    if (typeof document !== 'undefined' && document.hidden) this.scheduleNotification();
   }
   skip() {
     const s = this.step;
@@ -723,6 +751,8 @@ export class Player {
   decide(doIt) {
     const s = this.step;
     s.done = true;
+    // v1.27.0: from Do it on, the Extra is in the plan's time and the time left (projection)
+    this.s.extraOn = !!doIt;
     if (doIt) { this.goTo(this.s.idx + 1); return; }
     let i = this.s.idx + 1;
     while (i < this.steps.length && this.steps[i].iftime) { this.steps[i].skipped = true; this.steps[i].done = this.steps[i].kind !== 'set'; i++; }
@@ -1144,6 +1174,9 @@ export class Player {
       recordId: newId('ses')
     };
     if (stretchMissed(this.steps)) draft.stretchSkipped = true;
+    // v1.27.0: the Extra done (its minutes), kept on the session for History and the coach
+    const extraDone = this.steps.filter(x => x.iftime && x.kind === 'timed' && x.done && !x.skipped);
+    if (extraDone.length) draft.extra = { id: extraDone[0].extraId || null, name: extraDone[0].extraName || 'Extra', minutes: Math.round(extraDone.reduce((m, x) => m + (x.actualSeconds || x.seconds || 0), 0) / 60) };
     this.teardown();
     // v1.18: the review is kept until it is saved, so a reload or a closed app on the Review page does not lose the
     // workout. The in-progress copy goes once the review is stored (if storing fails, Resume still has the session).
@@ -1189,7 +1222,7 @@ export class Player {
     if (first.blockType === 'warmup') return 'Warm-up';
     if (first.blockType === 'stretch') return 'Stretch';
     if (first.blockType === 'finisher') return first.blockName === 'Last' ? 'Last' : 'Finisher';
-    if (first.blockType === 'iftime') return 'If time';
+    if (first.blockType === 'iftime') return first.extraName ? 'Extra' : 'If time';
     if (first.blockType === 'emom') return first.blockName || 'Engine';
     return this.blockNames(blockId, true).slice(0, 2).join(' / ');
   }
@@ -1218,6 +1251,7 @@ export class Player {
     if (t === 'stretch') return { full: 'Stretch block', short: 'Stretch' };
     if (t === 'emom') { const n = hb.blockName || 'Engine'; return { full: n, short: n }; }
     if (t === 'finisher') { const x = `Finisher${hb.round ? ` · Round ${hb.round} of ${hb.roundCount}` : ''}`; return { full: x, short: x }; }
+    if (t === 'iftime' && hb.extraName) return { full: `Extra · ${hb.extraName}`, short: 'Extra' };
     const letter = /^[A-Z]$/.test(hb.blockName || '');
     const pre = t === 'iftime' ? 'If time · ' : (letter ? `Block ${hb.blockName} · ` : (hb.blockName ? `${hb.blockName} · ` : ''));
     return { full: pre + this.blockNames(hb.blockId, false).join(' + '), short: pre + this.blockNames(hb.blockId, true).join(' + ') };
@@ -1303,7 +1337,7 @@ export class Player {
       if (b.type === 'warmup') return 'Warm-up';
       if (b.type === 'stretch') return 'Stretch block';
       if (b.type === 'finisher') return 'Finisher';
-      if (b.type === 'iftime') return 'If time';
+      if (b.type === 'iftime') return b.label === 'Extra' ? 'Extra · not in your time' : 'If time';
       if (b.type === 'emom') return b.name || 'Engine';
       return /^[A-Z]$/.test(b.name || '') ? `Block ${b.name}` : (b.name || b.label);
     };
@@ -1377,7 +1411,10 @@ export class Player {
   /** The set whose card shows on this countdown: the one just before it (a timed hang after the set may sit between). */
   lastSetIdx() {
     let i = this.s.idx - 1;
-    while (i >= 0 && this.steps[i].kind === 'timed' && this.steps[i].blockType !== 'warmup' && this.steps[i].blockType !== 'emom') i--;
+    // v1.27.0: past the Extra question too, and the Extra when it was skipped, so the finisher's last set keeps its card
+    const passed = x => (x.kind === 'timed' && x.blockType !== 'warmup' && x.blockType !== 'emom' && !(x.iftime && !x.skipped))
+      || x.kind === 'decision' || (x.iftime && x.skipped);
+    while (i >= 0 && passed(this.steps[i])) i--;
     return i >= 0 && this.steps[i].kind === 'set' ? i : -1;
   }
   /**
@@ -1835,7 +1872,7 @@ export class Player {
   /** A warm-up drill, a stretch, an Engine minute, the if-time question. */
   renderOther(main, s, next, paused) {
     const label = { rest: 'Rest', timed: 'Timed', transition: 'Set up', stretch: 'Stretch', decision: 'Your call' }[s.kind] || s.kind;
-    const emom = s.blockType === 'emom';
+    const emom = s.blockType === 'emom' || !!s.emom;   // v1.27.0: the Extra's minutes look like the Engine's
     const sided = this.sided(s);
     const where = emom ? `Minute ${s.setIndex} of ${s.setCount}` : (s.where || (s.setCount ? `${s.setIndex} of ${s.setCount}` : ''));
     const calm = this.kindGroup(s) === 'work' ? 'work' : (s.kind === 'rest' ? 'rest' : 'calm');
@@ -1846,6 +1883,8 @@ export class Player {
     main.appendChild(el('div', { class: 'step-name' + (s.kind === 'decision' ? '' : ' big') }, [el('span', { class: 'sn-text' }, emom ? s.name.replace(/^Min \d+ of \d+:\s*/, '') : s.name)]));
     if (s.kind !== 'decision') main.appendChild(sided ? this.sidesPanel(s) : this.timerBlock(this.isCountdown(s)));
     if (s.cue) main.appendChild(el('div', { class: 'step-cue fit-2' }, s.cue));
+    // v1.27.0: the Extra question comes straight after the finisher's last set, so that set's card (to rate it) shows here
+    if (s.kind === 'decision') { const jd = this.justDone(this.lastSetIdx()); if (jd) main.appendChild(jd); }
     if (next) {
       const after = this.steps[this.s.idx + 2];
       const through = (next.kind === 'rest' || next.kind === 'transition') && after;
@@ -1887,7 +1926,9 @@ export class Player {
       actions.appendChild(el('button', { class: 'btn primary', id: 'confirm-btn', onclick: this.mainTap(() => this.confirmSetup()) }, [icon('check'), next && next.kind === 'set' ? 'Set-up done' : 'Ready']));
       actions.appendChild(el('div', { class: 'secondary' }, [el('button', { class: 'btn', onclick: () => this.addSeconds(30) }, [icon('plus'), '30 s']), swap()]));
     } else {
-      actions.appendChild(el('button', { class: 'btn primary', id: 'next-btn', onclick: this.mainTap(() => this.advance()) }, [icon('skip'), s.kind === 'rest' ? 'Skip rest' : (this.leadsIn() ? 'Start now' : 'Next')]));
+      // v1.27.0: Skip rest goes to the get-ready count; in the count the button starts the set at once
+      const toReady = this.canSkipToReady();
+      actions.appendChild(el('button', { class: 'btn primary', id: 'next-btn', onclick: this.mainTap(() => this.skipRest()) }, [icon('skip'), s.kind === 'rest' && toReady ? 'Skip rest' : (this.leadsIn() ? 'Start now' : (s.kind === 'rest' ? 'Skip rest' : 'Next'))]));
       actions.appendChild(el('div', { class: 'secondary' }, [el('button', { class: 'btn', onclick: () => this.addSeconds(30) }, [icon('plus'), '30 s']), swap()]));
     }
     return actions;

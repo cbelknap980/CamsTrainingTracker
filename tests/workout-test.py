@@ -23,7 +23,7 @@ def check(name, cond, info=''):
 
 # Made-up numbers, not anyone's log. Week 3 (a build week), Lift 3: Full body.
 TARGETS = {'power_clean': {'weight': 185, 'reps': 2}, 'front_squat': {'weight': 245, 'reps': 5}, 'lateral_raise': {'weight': 40, 'reps': 12},
-           'push_press': {'weight': 165, 'reps': 3}, 'db_row': {'weight': 110, 'reps': 8}, 'preacher_curl': {'weight': 35, 'reps': 8},
+           'push_press': {'weight': 165, 'reps': 3}, 'db_row': {'weight': 110, 'reps': 8}, 'machine_preacher_curl': {'weight': 70, 'reps': 8},
            'rope_pushdown': {'weight': 120, 'reps': 10}, 'calf_raise': {'weight': 245, 'reps': 10}, 'leg_curl': {'weight': 130, 'reps': 10}}
 # The same lift a week earlier: Set-up done for the front squat came 2:30 into a 1:00 set-up (one of the two
 # sessions in a row that set-up time needs before it changes).
@@ -208,7 +208,7 @@ with sync_playwright() as p:
         if 'start' not in seen:
             seen['start'] = 1
             check('header: Plan, time in the gym, Pause and the menu on one row', all(page.locator(f'.player-head {x}').count() == 1 for x in ('#plan-btn', '#gym-clock', '#pause-btn', '#more-btn')) and s['where'] == 'Warm-up', s['where'])
-            check('strip: one letter per block, and how long is left with the finish time', page.locator('.seg-label').all_inner_texts() == ['W', 'A', 'B', 'C', 'F', 'S', '+'] and 'min left' in page.locator('#clock').inner_text() and 'ends' in page.locator('#clock').inner_text(), (page.locator('.seg-label').all_inner_texts(), page.locator('#clock').inner_text()))
+            check('strip: one letter per block, and how long is left with the finish time', page.locator('.seg-label').all_inner_texts() == ['W', 'A', 'B', 'C', 'F', '+', 'S'] and 'min left' in page.locator('#clock').inner_text() and 'ends' in page.locator('#clock').inner_text(), (page.locator('.seg-label').all_inner_texts(), page.locator('#clock').inner_text()))
             w.run(5)
             running_bar = bar_color()
             w.tap('#pause-btn')
@@ -227,7 +227,7 @@ with sync_playwright() as p:
             sheet = page.locator('#plan-sheet').inner_text()
             rows = {r.locator('.ov-name').evaluate("n => n.firstChild.textContent").strip(): r.locator('.ov-target').inner_text().strip() for r in page.locator('#plan-sheet .ov-row').all()}
             slow_rows = [r.locator('.ov-name').evaluate("n => n.firstChild.textContent").strip() for r in page.locator('#plan-sheet .ov-row').all() if r.locator('.slow-tag').count()]
-            check('v1.21.0 whole workout: the slow lifts carry a Slow tag (preacher curl, calf raise, leg curl), the others none', slow_rows == ['Dumbbell preacher curl', 'Standing calf raise', 'Seated leg curl'], slow_rows)
+            check('v1.21.0 whole workout: the slow lifts carry a Slow tag (preacher curl, calf raise; v1.27.0 no leg curl in Lift 3), the others none', slow_rows == ['Machine preacher curl', 'Standing calf raise'], slow_rows)
             check('whole workout: seven blocks, each lift with sets, reps and weight', page.locator('#plan-sheet .ov-block').count() == 7 and rows.get('Power clean') == '4 sets · 185 lb × 2' and rows.get('Front squat') == '3 sets · 245 lb × 5' and rows.get('Push press') == '3 sets · 165 lb × 3' and rows.get('Standing calf raise') == '3 rounds · 245 lb × 10', rows)
             check('whole workout: dumbbell pairs, one side at a time, holds and stretches read right', rows.get('Lateral raise') == '3 sets · 40 lb (2 × 20) × 12' and rows.get('Dumbbell row') == '3 sets · 110 lb × 8 / side' and rows.get('Side plank') == '3 rounds · 25 s / side' and rows.get('Couch stretch') == '1:00 / side' and rows.get('Forward fold') == '0:45', rows)
             check('whole workout: ramp-up weights listed, time in the gym on top, nothing wider than the screen', 'Ramp-up' in sheet and '45×5' in sheet.replace(' ', '') and 'in the gym' in page.locator('#plan-sheet .ov-sub').inner_text() and page.evaluate("(() => { const m = document.querySelector('#modal .sheet') || document.querySelector('#modal'); return m.scrollWidth <= m.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth; })()"), sheet[:300])
@@ -411,7 +411,7 @@ with sync_playwright() as p:
             return False
 
         # ---- v1.21.0 (Cameron: "for workout where slowing down or focusing on eccentric is important specifically note this") ----
-        if k == 'work' and nm == 'Dumbbell preacher curl' and 'slow_note' not in seen:
+        if k == 'work' and nm == 'Machine preacher curl' and 'slow_note' not in seen:
             seen['slow_note'] = 1
             note = page.locator('#slow-note').inner_text() if page.locator('#slow-note').count() else ''
             check('v1.21.0 a slow lift says so on its set screen: how, and to use the whole timer, under an amber pace bar', note.startswith('Slow lift.') and '3 s down' in note and note.endswith('Use the whole timer.') and page.locator('#slow-note').is_visible() and page.locator('#pace.is-slow').count() == 1, (note, s['fit']))
@@ -434,12 +434,12 @@ with sync_playwright() as p:
             if KEEP: page.screenshot(path=f'{SHOTS}/w118-finisher-swap.png')
             page.locator('.swap-choice').first.click(); page.wait_for_timeout(60)
             r = w.state()
-            check('after the swap the round moves on without it, with Undo on offer', r['name'] == 'Dumbbell preacher curl' and 'Round 2 of 3' in r['where'] and 'Doing Standing calf raise after the last round' in r['toast'] and page.locator('#toast-action').is_visible(), (r['name'], r['where'], r['toast']))
+            check('after the swap the round moves on without it, with Undo on offer', r['name'] == 'Machine preacher curl' and 'Round 2 of 3' in r['where'] and 'Doing Standing calf raise after the last round' in r['toast'] and page.locator('#toast-action').is_visible(), (r['name'], r['where'], r['toast']))
             w.tap('#toast-action')
             r = w.state()
             check('Undo puts the calf raise back where it was', r['name'] == 'Standing calf raise' and 'Round 1 of 3' in r['where'] and not r['confirm'] and r['swap'] and r['step'] == s['step'], (r['name'], r['where'], r['confirm'], r['step'], s['step']))
             return True
-        if nm == 'Dumbbell preacher curl' and 'Round 2 of 3' in s['where'] and s['swap'] and 'first_swap' not in seen:
+        if nm == 'Machine preacher curl' and 'Round 2 of 3' in s['where'] and s['swap'] and 'first_swap' not in seen:
             seen['first_swap'] = 1
             w.tap('#swap-btn'); page.wait_for_selector('.swap-choice')
             kinds = [c.get_attribute('data-kind') for c in page.locator('.swap-choice').all()]
@@ -513,7 +513,7 @@ with sync_playwright() as p:
     by = lambda ex: [x for x in sets if x['exerciseId'] == ex and not x.get('ramp')]
     check('saved: time in the gym = working time + the 40 s pause', abs(rec['gymSeconds'] - rec['actualSeconds'] - rec['pausedSeconds']) <= 1 and 39 <= rec['pausedSeconds'] <= 42 and rec['status'] == 'complete', (rec.get('gymSeconds'), rec['actualSeconds'], rec['pausedSeconds'], rec['status']))
     check('saved: no set is left unrated; the front squat sets keep the planned numbers', not any(x.get('unconfirmed') for x in sets) and [(x['weight'], x['reps']) for x in by('front_squat')] == [(245, 5)] * 3 and by('front_squat')[0]['rpe'] == 9, [(x['weight'], x['reps'], x.get('rpe'), x.get('unconfirmed')) for x in by('front_squat')])
-    check('saved: every finisher exercise got its three rounds, in whatever order', all(len([x for x in by(ex) if x['done']]) == 3 for ex in ('preacher_curl', 'rope_pushdown', 'side_plank', 'calf_raise')) and by('calf_raise')[-1]['rpe'] == 10, {ex: len([x for x in by(ex) if x['done']]) for ex in ('preacher_curl', 'rope_pushdown', 'side_plank', 'calf_raise')})
+    check('saved: every finisher exercise got its three rounds, in whatever order', all(len([x for x in by(ex) if x['done']]) == 3 for ex in ('machine_preacher_curl', 'rope_pushdown', 'side_plank', 'calf_raise')) and by('calf_raise')[-1]['rpe'] == 10, {ex: len([x for x in by(ex) if x['done']]) for ex in ('machine_preacher_curl', 'rope_pushdown', 'side_plank', 'calf_raise')})
     pc = by('power_clean')
     check('saved: how long each set took against its timer (what the pace is learned from)', [x['secs']['by'] for x in pc] == ['done', 'done', 'done', 'timer'] and all(8 <= x['secs']['took'] <= 10.5 for x in pc[:3]) and pc[3]['secs']['plan'] < pc[0]['secs']['plan'], [x.get('secs') for x in pc])
     lead = by('front_squat')[0].get('lead')

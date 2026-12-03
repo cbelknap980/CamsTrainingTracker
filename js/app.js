@@ -879,6 +879,8 @@ async function previewSession(sessionRef, week) {
       let b = blocks[blocks.length - 1];
       if (!b || b.id !== st.blockId) { b = { id: st.blockId, name: st.blockName, type: st.blockType, seconds: 0, ex: [] }; blocks.push(b); }
       b.seconds += st.seconds || 0;
+      // v1.27.0: the Extra (this week's EMOM) is listed by name and minutes, and says it is not in the time
+      if (st.extraName && st.kind === 'decision') { b.extra = st; continue; }
       if (st.kind === 'set' && !st.ramp && st.exerciseId) {
         // a baseline work-up comes before the block's sets; list exercises in the order their work sets run
         if (st.baseline) { (b.base = b.base || {})[st.exerciseId] = true; continue; }
@@ -889,7 +891,14 @@ async function previewSession(sessionRef, week) {
     }
     const card = el('div', { class: 'card' }, [el('h3', {}, ['Today', infoBtn('Weights on this page', 'Weights are in lb. Lifts with two dumbbells show the total of both. Change any of them here. A number marked Estimate is a rough guess from your main lifts and bodyweight, so set it to what you know. Blank ones get filled in after the first set.')])]);
     for (const b of blocks) {
-      const title = b.type === 'warmup' ? 'Warm-up' : (b.type === 'stretch' ? 'Stretch' : (b.type === 'iftime' ? 'If time' : (/^[A-Z]$/.test(b.name) ? `Block ${b.name}` : b.name)));
+      const title = b.type === 'warmup' ? 'Warm-up' : (b.type === 'stretch' ? 'Stretch' : (b.type === 'iftime' ? (b.extra ? 'Extra, not in your time' : 'If time') : (/^[A-Z]$/.test(b.name) ? `Block ${b.name}` : b.name)));
+      if (b.extra) {
+        card.appendChild(el('div', { class: 'pre-block', id: 'pre-extra' }, [
+          el('div', { class: 'row pre-head' }, [el('span', { class: 'pre-mark' }, '+'), el('b', {}, title), el('span', { class: 'muted' }, 'optional')]),
+          el('div', { class: 'pre-ex' }, [el('div', {}, [el('div', { class: 'pre-name' }, b.extra.extraName), el('div', { class: 'pre-sub' }, b.extra.cue.replace(/ Not counted in your time.*$/, ''))]), el('div', { class: 'pre-fixed' }, 'Timed')])
+        ]));
+        continue;
+      }
       const rows = b.ex.map(e => {
         const ex = D.plan.exercises[e.id] || {};
         const st = e.step;

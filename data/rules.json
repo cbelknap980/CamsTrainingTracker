@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.17",
+  "rulesVersion": "1.18",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
     "default": 5,
@@ -151,9 +151,9 @@
     "description": "Trim to fit, applied in order when the projected finish is past the cap. Cameron confirms before it applies.",
     "order": [
       "rests",
-      "finisherRounds",
-      "ifTime"
+      "finisherRounds"
     ],
+    "ifTimeDescription": "v1.27.0 (Cameron, Dec 2: \"dont add extra workout to time\"): the optional Extra is not part of the session's time, so cutting it saves nothing and ifTime is out of the order. Its rests are never shortened either.",
     "restCutFraction": 0.25,
     "minRestSeconds": 30,
     "minFinisherRounds": 1,
@@ -195,7 +195,10 @@
       "bodyweight": 15
     },
     "switchSeconds": 12,
+    "setupSecondsDescription": "v1.27.0: an exercise in plan.json with setupSeconds gets that much set-up before its first set in place of its equipment's firstSetSetupSeconds (the machine preacher curl, 90 s: the walk to the machine and the seat). Time learned from his pace (pacing.js) still comes first.",
     "getReadySeconds": 5,
+    "skipToReady": true,
+    "skipToReadyDescription": "v1.27.0 (Cameron, Dec 2: \"for skip rest functionality, make sure to start the 5sec pre set timer vs going straight into workout\"): Skip rest (and Start now on a set-up countdown) jumps to the get-ready count, the last getReadySeconds, instead of starting the set. During the get-ready count the button reads Start now and starts it at once. false goes back to starting the set straight away.",
     "extendSeconds": 15,
     "rampSetSeconds": 30,
     "confirmSetup": "exercise",

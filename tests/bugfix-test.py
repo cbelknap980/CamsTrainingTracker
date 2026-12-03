@@ -15,7 +15,7 @@ def check(name, cond, info=''):
 
 # Lift 3 targets for most lifts; rope pushdown has none, so its first set opens the weight box by itself
 TARGETS = {'power_clean': {'weight': 115, 'reps': 2}, 'front_squat': {'weight': 135, 'reps': 5}, 'push_press': {'weight': 105, 'reps': 3},
-           'lateral_raise': {'weight': 30, 'reps': 12}, 'db_row': {'weight': 60, 'reps': 8}, 'preacher_curl': {'weight': 40, 'reps': 8},
+           'lateral_raise': {'weight': 30, 'reps': 12}, 'db_row': {'weight': 60, 'reps': 8}, 'machine_preacher_curl': {'weight': 40, 'reps': 8},
            'calf_raise': {'weight': 105, 'reps': 10}, 'weighted_pullup': {'weight': 25, 'reps': 4}}
 SESSION = {'id': 'ses_old', 'sessionId': 'lift2', 'sessionName': 'Lift 2: Upper', 'week': 3, 'date': '2026-12-02', 'startedAt': '2026-12-02T13:00:00.000Z', 'endedAt': '2026-12-02T14:00:00.000Z',
            'status': 'complete', 'actualSeconds': 3600, 'plannedSeconds': 3600, 'trims': [], 'whatChanged': [], 'prs': [],
@@ -227,7 +227,7 @@ with sync_playwright() as p:
     pg.click('#jd-r-plus'); pg.wait_for_timeout(80)
     check('review F3: new reps alone leave it marked, the effort is still a guess (a fix used to confirm it)', pg.locator('#jd-r').inner_text().strip() == '7' and pg.locator('#jd-saved').inner_text() == 'Saved' and pg.locator('#just-done.unconfirmed').count() == 1)
 
-    check('reached the first finisher set, the preacher curl', go_to('work', 'Dumbbell preacher curl'))
+    check('reached the first finisher set, the preacher curl', go_to('work', 'Machine preacher curl'))
     curl_at = step2()
     skey = lambda st: f"{st.get('blockId')}|{st.get('exerciseId')}|{st.get('setIndex')}|{st.get('round')}|{st.get('ramp')}"
     targets_of = lambda ip: {skey(st): st.get('target') for st in ip['timeline']['steps'] if st.get('kind') == 'set'}
@@ -241,7 +241,7 @@ with sync_playwright() as p:
     check("Hide after the set's time ran out only closes the boxes: the set waits for Done (it was logged the moment Hide was tapped)", waited and step2() == curl_at and k2() == 'work' and not pg.locator('#edit-panel').is_visible(), (waited, step2(), curl_at, k2()))
     main_tap()
     t_carried = targets_of(store("m.getInProgress()"))
-    carried_ok = [t_carried[k]['weight'] for k in t_carried if '|preacher_curl|' in k and not k.endswith('|1|1|False')] == [35, 35]
+    carried_ok = [t_carried[k]['weight'] for k in t_carried if '|machine_preacher_curl|' in k and not k.endswith('|1|1|False')] == [35, 35]
     pg.click('#swap-btn'); pg.wait_for_selector('.swap-choice[data-kind="later"]')
     pg.click('.swap-choice[data-kind="later"]'); pg.wait_for_timeout(120)
     order = [x['exerciseId'] for x in store("m.getInProgress()")['timeline']['steps'] if x.get('kind') == 'set' and x.get('blockId') == 'finisher']

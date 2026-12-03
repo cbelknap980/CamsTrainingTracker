@@ -85,9 +85,12 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
   const withLeads = leadIns(ctx, steps);
   steps.length = 0; steps.push(...withLeads);
   steps.forEach((s, i) => { s.idx = i; });
-  const plannedSeconds = steps.reduce((a, s) => a + (s.seconds || 0), 0);
+  // v1.27.0 (Cameron, Dec 2: "dont add extra workout to time"): the optional If time / Extra part is not in the plan's
+  // time; extraSeconds is what it takes if he does it
+  const plannedSeconds = steps.reduce((a, s) => a + (s.iftime ? 0 : (s.seconds || 0)), 0);
+  const extraSeconds = steps.reduce((a, s) => a + (s.iftime ? (s.seconds || 0) : 0), 0);
   return { sessionId: session.id, sessionName: session.name, logName: session.logName, week, phase, planVersion: plan.planVersion,
-    plannedMinutes: session.plannedMinutes, plannedSeconds, steps, ...(session.catchUp ? { catchUp: true, catchUpInfo: session.catchUpInfo || {} } : {}) };
+    plannedMinutes: session.plannedMinutes, plannedSeconds, extraSeconds, steps, ...(session.catchUp ? { catchUp: true, catchUpInfo: session.catchUpInfo || {} } : {}) };
 }
 
 export function phaseFor(plan, week) {
@@ -172,6 +175,8 @@ function timedSet(ctx, ex, reps, perSide, exerciseId) {
 export function setupSecondsFor(rules, ex, learned) {
   const t = rules.timing;
   if (learned && learned.setupSeconds > 0) return learned.setupSeconds;
+  // v1.27.0: an exercise can ask for its own set-up time (the machine preacher curl: the walk to the machine and the seat)
+  if (ex && ex.setupSeconds > 0) return ex.setupSeconds;
   return (t.firstSetSetupSeconds && t.firstSetSetupSeconds[ex && ex.equipment]) || t.switchSeconds;
 }
 
@@ -442,8 +447,23 @@ function addStretch(ctx, block) {
   });
 }
 
-// ---- if time: a decision, then the sets ----
+/**
+ * v1.27.0 (Cameron, Dec 2: "Why is it always leg curl? Lets have extra be something gymnastics or crossfit like
+ * handstand push-ups, jumpropes, wallballs"): an If time block with a `rotation` offers one option a week in turn,
+ * week 1 the first, week 2 the second and round again. Returns the option ({ id, name, stations, minutes? }) or null.
+ */
+export function extraFor(block, week) {
+  const list = (block && block.rotation) || [];
+  if (!list.length) return null;
+  const n = list.length;
+  const i = (((Math.round(week) || 1) - 1) % n + n) % n;
+  return list[i];
+}
+
+// ---- if time: a decision, then the sets (or, v1.27.0, this week's Extra EMOM) ----
 function addIfTime(ctx, block) {
+  const opt = extraFor(block, ctx.week);
+  if (opt) { addExtra(ctx, block, opt); return; }
   const item = block.items[0];
   const ex = ctx.plan.exercises[item.exercise];
   const repRange = repRangeFor(ctx, item, ex);
@@ -455,6 +475,28 @@ function addIfTime(ctx, block) {
   for (let k = 0; k < sets; k++) {
     workSet(ctx, block, item, ex, k, sets, target, repRange, false, { iftime: true, trimKind: 'iftime' });
     if (k < sets - 1) rest(ctx, block, item.restSeconds, 'iftime', { iftime: true });
+  }
+}
+
+/**
+ * v1.27.0: the Extra. A decision (not in the time), a set-up step that waits for Ready (the walk to the functional
+ * room), then one 60 s step a minute, the option's stations in turn. Every step is marked iftime, so it is left out of
+ * the planned time, the time left and Trim, and Skip it passes all of it.
+ */
+function addExtra(ctx, block, opt) {
+  const minutes = setsFor(ctx, opt.minutes || block.minutes || 6);
+  const stations = opt.stations || [];
+  if (!minutes || !stations.length) return;
+  const base = { blockId: block.id, blockName: block.name, blockType: 'iftime', iftime: true, trimKind: 'iftime', extraName: opt.name, extraId: opt.id || null };
+  const what = stations.length > 1 ? stations.map(st => st.name).join(' / ') : stations[0].name;
+  push(ctx, { ...base, kind: 'decision', name: `Extra: ${opt.name}`, seconds: 0,
+    cue: `EMOM ${minutes} min: ${what}. Not counted in your time, so do it if you have the time and the energy.` });
+  push(ctx, { ...base, kind: 'transition', name: `Set up: ${opt.name}${block.room ? ` (${block.room.toLowerCase()})` : ''}`,
+    seconds: block.setupSeconds || ctx.transitionSeconds, countdown: true, confirm: true, cue: block.cue || '' });
+  for (let m = 0; m < minutes; m++) {
+    const st = stations[m % stations.length];
+    push(ctx, { ...base, kind: 'timed', name: `Min ${m + 1} of ${minutes}: ${st.name}`, seconds: 60, countdown: true, emom: true,
+      cue: st.cue || block.cue || '', setIndex: m + 1, setCount: minutes });
   }
 }
 
@@ -481,7 +523,8 @@ export function trimToFit({ steps, fromIdx, overBySeconds, rules }) {
   if (tr.order.includes('rests') && saved < overBySeconds) {
     let cut = 0;
     for (const s of remaining()) {
-      if (s.kind !== 'rest' || s.trimKind == null) continue;
+      // v1.27.0: the If time part is not in the time, so shortening its rests saves nothing
+      if (s.kind !== 'rest' || s.trimKind == null || s.iftime) continue;
       if (s.seconds <= tr.minRestSeconds) continue;
       const newSec = Math.max(tr.minRestSeconds, Math.round(s.seconds * (1 - tr.restCutFraction) / 5) * 5);
       cut += s.seconds - newSec;
@@ -552,9 +595,10 @@ export function lastResults(sessions) {
   return out;
 }
 
-// Projected remaining seconds from a step index (skipping done/removed).
-export function remainingSeconds(steps, fromIdx) {
-  return steps.slice(fromIdx).reduce((a, s) => a + (s.done ? 0 : (s.seconds || 0)), 0);
+// Projected remaining seconds from a step index (skipping done/removed). v1.27.0: the If time part counts only once
+// he has said he will do it (withExtra).
+export function remainingSeconds(steps, fromIdx, withExtra = false) {
+  return steps.slice(fromIdx).reduce((a, s) => a + (s.done || s.skipped || (s.iftime && !withExtra) ? 0 : (s.seconds || 0)), 0);
 }
 
 /**

@@ -16,7 +16,7 @@ import { fmtWeight, fmtDate, repsText, weekNumber, phaseForWeek, parseISODate, t
 import { TAGS, thread } from './coach.js';
 import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
-import { stationFor, emomMinutesFor } from './builder.js';
+import { stationFor, emomMinutesFor, extraFor } from './builder.js';
 
 const DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
 const when = iso => { const d = new Date(iso); return `${fmtDate(toISODate(d))}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
@@ -133,6 +133,20 @@ function sessionCard(data, s, onEx) {
         const other = x0.alt ? (x === x0 ? `Weeks ${x0.alt.weeks.join(', ')}: ${x0.alt.name}.` : `Other weeks: ${x0.name}.`) : '';
         rows.push(el('div', { class: 'ex-emom' }, [el('span', {}, `Minute ${i + 1}: ${x.name}`), x.cue ? el('span', { class: 'muted' }, `${x.cue}${other ? ' ' + other : ''}`) : null]));
       });
+      continue;
+    }
+    // v1.27.0 (Cameron, Dec 2): the Extra, one CrossFit-style EMOM a week in turn, not counted in the session's time
+    const opt = b.type === 'iftime' ? extraFor(b, week) : null;
+    if (opt) {
+      // only the first letter goes small, so a name like Echo bike keeps its capital
+      const low = t => t.charAt(0).toLowerCase() + t.slice(1);
+      const others = (b.rotation || []).filter(x => x !== opt).map(x => low(x.name));
+      rows.push(el('div', { class: 'ex-blk', id: 'plan-extra' }, `Extra · EMOM ${b.minutes} min · optional, not in the time${b.room ? ` · ${b.room}` : ''}`));
+      (opt.stations || []).forEach((st, i) => rows.push(el('div', { class: 'ex-emom' }, [
+        el('span', {}, (opt.stations.length > 1 ? `${i === 0 ? 'Odd' : 'Even'} minutes: ` : 'Every minute: ') + st.name),
+        st.cue ? el('span', { class: 'muted' }, st.cue) : null
+      ])));
+      if (others.length) rows.push(el('div', { class: 'ex-emom' }, [el('span', { class: 'muted' }, `Week ${week}: ${low(opt.name)}. It changes every week: ${others.join(', ')}.`)]));
       continue;
     }
     const label = b.type === 'finisher' ? `Finisher · ${b.rounds} rounds` : (b.type === 'iftime' ? 'If there is time' : `${b.name} · ${b.type === 'superset' ? 'superset' : 'straight sets'}`);
