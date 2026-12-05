@@ -1212,3 +1212,21 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .viz-seg { fill: var(--type); }
 .viz-stack { outline: none; cursor: pointer; }
 .viz-stack.on .viz-seg, .viz-stack:focus-visible .viz-seg { filter: brightness(1.18); }
+
+/* v1.28.0: Short on time. The start page's choice of time, the sheet in the workout, the quiet scissors by the clock */
+.short-opts, .trim-opts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.short-opts .tag-btn, .trim-opts .tag-btn { min-height: 44px; padding: 8px 14px; font-weight: 700; }
+.trim-opts .trim-sub { font-weight: 600; opacity: 0.8; }
+.short-hint { margin: 0; font-size: var(--t-small); }
+.short-lines, #trim-sheet .lines { margin: 0 0 6px; }
+#trim-sheet .trim-ends { margin: 6px 0 12px; font-size: var(--t-small); }
+.hero-facts #short-tag { color: var(--accent-ink); background: var(--accent); font-weight: 700; }
+.strip-status .chip-btn.trim-hit { background: none; padding: 0; min-width: 40px; min-height: 40px; margin: -10px 0; justify-content: flex-end; color: var(--accent-ink); }
+.strip-status .trim-hit .trim-pill { display: inline-flex; align-items: center; gap: 4px; background: var(--accent); border-radius: 999px; padding: 2px 8px 2px 6px; font-size: var(--t-label); font-weight: 700; }
+.strip-status .trim-hit.quiet { color: var(--muted); }
+.strip-status .trim-hit.quiet .trim-pill { background: transparent; box-shadow: inset 0 0 0 1px var(--line); padding: 2px 7px; }
+.strip-status .trim-hit.quiet .ico svg { width: 15px; height: 15px; }
+
+/* v1.28.0: the cuts on the done card as a short list */
+#done-trims ul { margin: 4px 0 0; padding-left: 18px; }
+#done-trims li { margin: 2px 0; }

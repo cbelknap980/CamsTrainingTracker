@@ -30,8 +30,10 @@ export function sessionNumbers(record, prev) {
   const planned = record.sets.filter(s => !s.ramp).length;
   const volume = vol(record);
   const prevVolume = prev ? vol(prev) : null;
-  const change = prevVolume ? Math.round(100 * (volume - prevVolume) / prevVolume) : null;
-  return { done, planned, minutes: Math.round(record.actualSeconds / 60), volume, prevVolume, change };
+  // v1.28.0: a short version (today's or last time's) planned less work, so its volume is not compared
+  const shortDay = !!(record.short || (prev && prev.short));
+  const change = prevVolume && !shortDay ? Math.round(100 * (volume - prevVolume) / prevVolume) : null;
+  return { done, planned, minutes: Math.round(record.actualSeconds / 60), volume, prevVolume, change, shortDay };
 }
 
 /** Draw the card; resolves to a PNG Blob. */

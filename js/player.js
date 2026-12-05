@@ -11,7 +11,7 @@
 // every voice line, Equipment taken inside a finisher, and set times that follow his pace (pacing.js).
 // State lives in `this.s` and is saved to IndexedDB on every change so a session can be resumed.
 
-import { trimToFit, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed } from './builder.js';
+import { trimToFit, shortenToFit, shortOptions, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed } from './builder.js';
 import { setInProgress, clearInProgress, setPendingReview, newId } from './store.js';
 import { fmtClock, fmtTime, fmtWeight, fmtMinutes, repsText, roundTo, effortPlain, effortLevel, spokenDuration, isPair, pairText, snapLoad } from './data.js';
 import { incrementFor, checkPR, trainingFractionFor, epley } from './progression.js';
@@ -114,7 +114,10 @@ export class Player {
     this.s = {
       timeline, idx: 0, stepStart: null,
       sessionStart: null, pausedAt: null, pausedTotal: 0,
-      trims: [], warned: false, fired: false, status: 'running', startedISO: null, prs: [],
+      // v1.28.0: a short version picked on the start page arrives with its cuts already listed
+      trims: timeline && timeline.short ? [`Short version: ${timeline.short.minutes} min, picked before the start`, ...(timeline.short.notes || [])] : [],
+      short: timeline && timeline.short ? { minutes: timeline.short.minutes, fullSeconds: timeline.short.fullSeconds, when: 'start' } : null,
+      warned: false, fired: false, status: 'running', startedISO: null, prs: [],
       sideAt: null, sidePhase: null, stepT0: null, stepPausedMs: 0, stepExt: 0, stepPlan: 0
     };
     this.audio = null; this.wakeLock = null; this.timer = null; this.editOpen = false; this.swReg = null;
@@ -447,7 +450,8 @@ export class Player {
     if (this.settings.confirmSetup === false || !mode || mode === 'off' || !this.leadsIn(idx)) return false;
     const cur = this.steps[idx];
     const next = this.steps[idx + 1];
-    if (next.kind !== 'set') return !cur.change && (t.confirmBeforeBlocks || []).includes(next.blockType) && cur.blockId !== next.blockId;
+    // v1.27.0: a set-up step marked confirm (the Extra: the walk to the functional room) waits for Ready too
+    if (next.kind !== 'set') return !cur.change && (!!cur.confirm || ((t.confirmBeforeBlocks || []).includes(next.blockType) && cur.blockId !== next.blockId));
     let prevSet = null;        // the set before this one, whatever it was
     let sameDone = null;       // the last set of this exercise that was really done
     for (let i = idx - 1; i >= 0; i--) {
@@ -511,14 +515,19 @@ export class Player {
   projection() {
     const tl = this.s.timeline;
     const now = this.now();
-    let remaining = remainingSeconds(this.steps, this.s.idx + 1);
+    // v1.27.0 (Cameron, Dec 2: "dont add extra workout to time"): the If time part is in neither the plan nor the time
+    // left until he taps Do it; from then on it is in both, so doing it never reads as falling behind
+    const extra = !!this.s.extraOn;
+    let remaining = remainingSeconds(this.steps, this.s.idx + 1, extra);
     const cur = this.step;
-    if (cur) {
+    if (cur && (extra || !cur.iftime)) {
       const total = this.s.sideAt && this.sided(cur) ? this.s.sideAt.end : (cur.seconds || 0) + this.setExtra(cur);
       remaining += Math.max(0, total - this.elapsedInStep());
     }
-    const plannedFinish = this.s.sessionStart + tl.plannedSeconds * 1000 + this.s.pausedTotal;
-    const capFinish = this.s.sessionStart + (this.plan.sessionCapMinutes || 60) * 60000 + this.s.pausedTotal;
+    const extraPlanned = extra ? this.steps.reduce((a, x) => a + (x.iftime ? (x.seconds || 0) : 0), 0) : 0;
+    const plannedFinish = this.s.sessionStart + (tl.plannedSeconds + extraPlanned) * 1000 + this.s.pausedTotal;
+    // the cap moves out by the Extra too, so choosing it never brings up Trim (there is nothing left to cut by then)
+    const capFinish = this.s.sessionStart + ((this.plan.sessionCapMinutes || 60) * 60 + extraPlanned) * 1000 + this.s.pausedTotal;
     const projected = now + remaining * 1000;
     // finishAt is the time on the wall: while paused it moves later, the plan numbers hold still
     return { remaining, plannedFinish, capFinish, projected, finishAt: Date.now() + remaining * 1000, deltaSeconds: Math.round((projected - plannedFinish) / 1000), overCapSeconds: Math.round((projected - capFinish) / 1000) };
@@ -606,7 +615,7 @@ export class Player {
         this.cue(lead ? 'go' : 'end');
         if (document.hidden) this.showNotificationNow(); else this.cancelScheduledNotification();
         if (step.kind === 'set') this.logSet({ auto: true });
-        else this.advance('timer');
+        else this.advance(this.s.toReady ? 'skip' : 'timer');   // v1.27.0: a rest cut short by Skip rest is still a skip
         return;
       }
     }
@@ -621,7 +630,7 @@ export class Player {
     const st = this.step;
     Object.assign(this.s, {
       stepStart: t, stepT0: t, stepPausedMs: 0, stepExt: 0, stepPlan: st ? (st.seconds || 0) : 0,
-      warned: false, fired: false, readySaid: false, lastTickSec: null, manual: false, confirmed: false, waitSaid: false, tapAt: null, tapPaused: 0,
+      warned: false, fired: false, readySaid: false, lastTickSec: null, manual: false, confirmed: false, waitSaid: false, tapAt: null, tapPaused: 0, toReady: false,
       sideAt: st && this.sided(st) ? this.sidePlan(st) : null, sidePhase: null, sideWarned: false
     });
   }
@@ -654,6 +663,28 @@ export class Player {
     if (s && s.kind !== 'set') { s.done = true; s.actualSeconds = Math.round(this.stepActive()); }
     this.noteLead(by || 'skip');
     this.goTo(this.s.idx + 1);
+  }
+  /**
+   * v1.27.0 (Cameron, Dec 2: "for skip rest functionality, make sure to start the 5sec pre set timer vs going straight
+   * into workout"): Skip rest, or Start now on a set-up countdown, jumps to the get-ready count (rules.timing
+   * getReadySeconds) instead of starting what comes next. In the get-ready count itself it starts at once.
+   */
+  canSkipToReady() {
+    const t = this.rules.timing;
+    return t.skipToReady !== false && this.leadsIn() && this.s.pausedAt == null && !this.isReady()
+      && this.remainingInStep() > t.getReadySeconds + 0.5;
+  }
+  skipRest() {
+    if (!this.canSkipToReady()) { this.advance(); return; }
+    const g = this.rules.timing.getReadySeconds;
+    const step = this.step;
+    this.s.stepStart = this.now() - (this.stepSeconds(step) - g) * 1000;
+    this.s.toReady = true; this.s.fired = false; this.s.warned = true; this.s.readySaid = false; this.s.lastTickSec = null;
+    // the rest is over, so a note about it (It starts when the rest ends) goes too
+    if (typeof document !== 'undefined') dropStepToast();
+    this.cue('tap');
+    this.renderStep(); this.persist();
+    if (typeof document !== 'undefined' && document.hidden) this.scheduleNotification();
   }
   skip() {
     const s = this.step;
@@ -723,6 +754,8 @@ export class Player {
   decide(doIt) {
     const s = this.step;
     s.done = true;
+    // v1.27.0: from Do it on, the Extra is in the plan's time and the time left (projection)
+    this.s.extraOn = !!doIt;
     if (doIt) { this.goTo(this.s.idx + 1); return; }
     let i = this.s.idx + 1;
     while (i < this.steps.length && this.steps[i].iftime) { this.steps[i].skipped = true; this.steps[i].done = this.steps[i].kind !== 'set'; i++; }
@@ -943,25 +976,78 @@ export class Player {
   }
 
   // ---- trim ----
-  trimPreview() {
+  /** Trim to fit from before v1.28.0: the same sheet, Back on plan picked. */
+  trimPreview() { this.openTrim(); }
+  /** v1.28.0: is there anything left that Short on time could cut (2 min or more)? Worked out once a step. */
+  canShorten() {
+    const key = `${this.s.idx}|${this.steps.length}`;
+    if (this._shortKey !== key) {
+      this._shortKey = key;
+      try {
+        this._shortOk = shortenToFit({ steps: this.steps, fromIdx: this.s.idx, budgetSeconds: 0, rules: this.rules, plan: this.plan }).savedSeconds >= 120;
+      } catch (e) { this._shortOk = false; }
+    }
+    return this._shortOk;
+  }
+  /**
+   * v1.28.0 (Cameron, Dec 4: "Make sure to always offer a trim feature or fast workout feature when I have limited
+   * time"): Short on time, from the menu or the scissors by the clock, ahead or behind. Behind plan, Back on plan
+   * (Trim to fit, as before) comes first; then the times he could finish in, longest first, down to the fastest
+   * version (shortenToFit). Each shows what it cuts and when he would be done; Apply makes it the plan.
+   */
+  openTrim() {
     const p = this.projection();
-    const over = Math.max(p.deltaSeconds, p.overCapSeconds, 60);
-    const res = trimToFit({ steps: this.steps, fromIdx: this.s.idx, overBySeconds: over, rules: this.rules });
-    showModal(el('div', {}, [
-      el('h2', {}, 'Trim to fit'),
-      el('p', { class: 'muted' }, `About ${Math.round(over / 60)} min to make up. This would:`),
-      el('ul', { class: 'lines' }, res.notes.map(n => el('li', {}, n))),
+    const over = Math.max(p.deltaSeconds, p.overCapSeconds);
+    const nowSeconds = Math.max(0, p.remaining - remainingSeconds(this.steps, this.s.idx + 1, !!this.s.extraOn));
+    const opts = [];
+    if (over >= 60) {
+      const res = trimToFit({ steps: this.steps, fromIdx: this.s.idx, overBySeconds: Math.max(over, 60), rules: this.rules });
+      opts.push({ key: 'plan', label: 'Back on plan', sub: `${Math.round(over / 60)} min over`, res, left: p.remaining - res.savedSeconds });
+    }
+    for (const o of shortOptions({ steps: this.steps, fromIdx: this.s.idx, rules: this.rules, plan: this.plan, nowSeconds })) {
+      opts.push({ key: String(o.minutes), label: o.fastest ? `Fastest · ${o.minutes} min` : `${o.minutes} min`, minutes: o.minutes, res: o.res, left: nowSeconds + o.res.remainingSeconds, short: true });
+    }
+    const head = [el('h2', {}, over >= 60 ? 'Trim to fit' : 'Short on time'),
+      el('p', { class: 'muted' }, `${fmtMinutes(p.remaining)} left as planned, ends ${fmtTime(p.finishAt)}.${opts.length ? ' How long do you have?' : ''}`)];
+    if (!opts.length) {
+      showModal(el('div', { id: 'trim-sheet' }, [...head,
+        el('p', {}, 'Nothing left to cut. The main lifts, the warm-up and a round of each finisher lift always stay.'),
+        el('div', { class: 'btn-row' }, [el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Close')])]));
+      return;
+    }
+    let pick = opts[0];
+    const body = el('div', { class: 'trim-body' });
+    const draw = () => {
+      body.innerHTML = '';
+      body.appendChild(el('div', { class: 'trim-opts', role: 'radiogroup', 'aria-label': 'Time you have' }, opts.map(o =>
+        el('button', { type: 'button', class: 'tag-btn trim-opt' + (o === pick ? ' on' : ''), role: 'radio', 'aria-checked': String(o === pick), 'data-key': o.key,
+          onclick: () => { pick = o; draw(); } }, o.sub ? [o.label, el('span', { class: 'trim-sub' }, ` · ${o.sub}`)] : o.label))));
+      body.appendChild(el('ul', { class: 'lines' }, pick.res.notes.map(n => el('li', {}, n))));
+      body.appendChild(el('p', { class: 'muted trim-ends' }, `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. Main lifts and the warm-up stay as they are, and a shortened workout that you finish counts as complete.`));
+    };
+    draw();
+    showModal(el('div', { id: 'trim-sheet' }, [...head, body,
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Cancel'),
-        el('button', { class: 'btn primary', onclick: () => { this.applyTrim(res); closeModal(); } }, 'Apply')
+        el('button', { class: 'btn primary', id: 'trim-apply', onclick: () => { this.applyTrim(pick); closeModal(); } }, 'Apply')
       ])
     ]));
   }
-  applyTrim(res) {
+  applyTrim(o) {
+    const res = o && o.res ? o.res : o;   // Trim to fit's own result still works
     this.s.timeline.steps = res.steps;
-    this.s.trims.push(...res.notes);
+    if (o && o.short) {
+      this.s.trims.push(`Short on time with ${o.minutes} min left`, ...res.notes);
+      const fullSeconds = (this.s.short && this.s.short.fullSeconds) || this.s.timeline.plannedSeconds;
+      // the time he has becomes the plan, so ahead and behind read against it from here
+      const q = this.projection();
+      this.s.timeline.plannedSeconds = Math.max(0, this.s.timeline.plannedSeconds + Math.round((q.projected - q.plannedFinish) / 1000));
+      // minutes: the whole session as it now stands; leftMinutes: what he said he had when he picked it
+      this.s.short = { minutes: Math.round(this.s.timeline.plannedSeconds / 60), leftMinutes: o.minutes, fullSeconds, when: 'during' };
+    } else this.s.trims.push(...res.notes);
+    this._shortKey = null;
     this.renderStep(); this.persist();
-    toast(`Trimmed about ${Math.round(res.savedSeconds / 60)} min`);
+    if (typeof document !== 'undefined') toast(`Trimmed about ${Math.max(1, Math.round(res.savedSeconds / 60))} min`);
   }
 
   // ---- equipment taken: do something else now (v1.5 a later block; v1.18 also inside a finisher) ----
@@ -1102,7 +1188,9 @@ export class Player {
         this.s.idx > 0 ? item('back', 'Back one step', () => this.back()) : null,
         this.swapChoices().length ? item('skip', 'Equipment taken: do something else now', () => this.openSwap()) : null,
         onSet ? item('skip', 'Equipment taken: do something else now', () => { this.back(); this.openSwap(); }) : null,
-        behind ? item('scissors', `Trim to fit (${Math.round(Math.max(p.deltaSeconds, p.overCapSeconds) / 60)} min over)`, () => this.trimPreview()) : null,
+        // v1.28.0: always on offer while there is something to cut, not only when behind
+        behind ? item('scissors', `Trim to fit (${Math.round(Math.max(p.deltaSeconds, p.overCapSeconds) / 60)} min over)`, () => this.openTrim(), 'trim-item')
+          : (this.canShorten() ? item('scissors', 'Short on time: trim the rest', () => this.openTrim(), 'trim-item') : null),
         workLeft(this.steps, this.s.idx) ? item('stop', 'End session early', () => this.confirmEnd(), 'danger') : item('check', 'Finish workout (skip the stretch)', () => this.confirmEnd(), 'finish-item')
       ]),
       el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Close')
@@ -1144,6 +1232,11 @@ export class Player {
       recordId: newId('ses')
     };
     if (stretchMissed(this.steps)) draft.stretchSkipped = true;
+    // v1.28.0: a short version (picked before the start or during), for History and the coach
+    if (this.s.short) draft.short = { ...this.s.short };
+    // v1.27.0: the Extra done (its minutes), kept on the session for History and the coach
+    const extraDone = this.steps.filter(x => x.iftime && x.kind === 'timed' && x.done && !x.skipped);
+    if (extraDone.length) draft.extra = { id: extraDone[0].extraId || null, name: extraDone[0].extraName || 'Extra', minutes: Math.round(extraDone.reduce((m, x) => m + (x.actualSeconds || x.seconds || 0), 0) / 60) };
     this.teardown();
     // v1.18: the review is kept until it is saved, so a reload or a closed app on the Review page does not lose the
     // workout. The in-progress copy goes once the review is stored (if storing fails, Resume still has the session).
@@ -1189,7 +1282,7 @@ export class Player {
     if (first.blockType === 'warmup') return 'Warm-up';
     if (first.blockType === 'stretch') return 'Stretch';
     if (first.blockType === 'finisher') return first.blockName === 'Last' ? 'Last' : 'Finisher';
-    if (first.blockType === 'iftime') return 'If time';
+    if (first.blockType === 'iftime') return first.extraName ? 'Extra' : 'If time';
     if (first.blockType === 'emom') return first.blockName || 'Engine';
     return this.blockNames(blockId, true).slice(0, 2).join(' / ');
   }
@@ -1218,6 +1311,7 @@ export class Player {
     if (t === 'stretch') return { full: 'Stretch block', short: 'Stretch' };
     if (t === 'emom') { const n = hb.blockName || 'Engine'; return { full: n, short: n }; }
     if (t === 'finisher') { const x = `Finisher${hb.round ? ` · Round ${hb.round} of ${hb.roundCount}` : ''}`; return { full: x, short: x }; }
+    if (t === 'iftime' && hb.extraName) return { full: `Extra · ${hb.extraName}`, short: 'Extra' };
     const letter = /^[A-Z]$/.test(hb.blockName || '');
     const pre = t === 'iftime' ? 'If time · ' : (letter ? `Block ${hb.blockName} · ` : (hb.blockName ? `${hb.blockName} · ` : ''));
     return { full: pre + this.blockNames(hb.blockId, false).join(' + '), short: pre + this.blockNames(hb.blockId, true).join(' + ') };
@@ -1303,7 +1397,7 @@ export class Player {
       if (b.type === 'warmup') return 'Warm-up';
       if (b.type === 'stretch') return 'Stretch block';
       if (b.type === 'finisher') return 'Finisher';
-      if (b.type === 'iftime') return 'If time';
+      if (b.type === 'iftime') return b.label === 'Extra' ? 'Extra · not in your time' : 'If time';
       if (b.type === 'emom') return b.name || 'Engine';
       return /^[A-Z]$/.test(b.name || '') ? `Block ${b.name}` : (b.name || b.label);
     };
@@ -1377,7 +1471,10 @@ export class Player {
   /** The set whose card shows on this countdown: the one just before it (a timed hang after the set may sit between). */
   lastSetIdx() {
     let i = this.s.idx - 1;
-    while (i >= 0 && this.steps[i].kind === 'timed' && this.steps[i].blockType !== 'warmup' && this.steps[i].blockType !== 'emom') i--;
+    // v1.27.0: past the Extra question too, and the Extra when it was skipped, so the finisher's last set keeps its card
+    const passed = x => (x.kind === 'timed' && x.blockType !== 'warmup' && x.blockType !== 'emom' && !(x.iftime && !x.skipped))
+      || x.kind === 'decision' || (x.iftime && x.skipped);
+    while (i >= 0 && passed(this.steps[i])) i--;
     return i >= 0 && this.steps[i].kind === 'set' ? i : -1;
   }
   /**
@@ -1835,7 +1932,7 @@ export class Player {
   /** A warm-up drill, a stretch, an Engine minute, the if-time question. */
   renderOther(main, s, next, paused) {
     const label = { rest: 'Rest', timed: 'Timed', transition: 'Set up', stretch: 'Stretch', decision: 'Your call' }[s.kind] || s.kind;
-    const emom = s.blockType === 'emom';
+    const emom = s.blockType === 'emom' || !!s.emom;   // v1.27.0: the Extra's minutes look like the Engine's
     const sided = this.sided(s);
     const where = emom ? `Minute ${s.setIndex} of ${s.setCount}` : (s.where || (s.setCount ? `${s.setIndex} of ${s.setCount}` : ''));
     const calm = this.kindGroup(s) === 'work' ? 'work' : (s.kind === 'rest' ? 'rest' : 'calm');
@@ -1846,6 +1943,8 @@ export class Player {
     main.appendChild(el('div', { class: 'step-name' + (s.kind === 'decision' ? '' : ' big') }, [el('span', { class: 'sn-text' }, emom ? s.name.replace(/^Min \d+ of \d+:\s*/, '') : s.name)]));
     if (s.kind !== 'decision') main.appendChild(sided ? this.sidesPanel(s) : this.timerBlock(this.isCountdown(s)));
     if (s.cue) main.appendChild(el('div', { class: 'step-cue fit-2' }, s.cue));
+    // v1.27.0: the Extra question comes straight after the finisher's last set, so that set's card (to rate it) shows here
+    if (s.kind === 'decision') { const jd = this.justDone(this.lastSetIdx()); if (jd) main.appendChild(jd); }
     if (next) {
       const after = this.steps[this.s.idx + 2];
       const through = (next.kind === 'rest' || next.kind === 'transition') && after;
@@ -1887,7 +1986,9 @@ export class Player {
       actions.appendChild(el('button', { class: 'btn primary', id: 'confirm-btn', onclick: this.mainTap(() => this.confirmSetup()) }, [icon('check'), next && next.kind === 'set' ? 'Set-up done' : 'Ready']));
       actions.appendChild(el('div', { class: 'secondary' }, [el('button', { class: 'btn', onclick: () => this.addSeconds(30) }, [icon('plus'), '30 s']), swap()]));
     } else {
-      actions.appendChild(el('button', { class: 'btn primary', id: 'next-btn', onclick: this.mainTap(() => this.advance()) }, [icon('skip'), s.kind === 'rest' ? 'Skip rest' : (this.leadsIn() ? 'Start now' : 'Next')]));
+      // v1.27.0: Skip rest goes to the get-ready count; in the count the button starts the set at once
+      const toReady = this.canSkipToReady();
+      actions.appendChild(el('button', { class: 'btn primary', id: 'next-btn', onclick: this.mainTap(() => this.skipRest()) }, [icon('skip'), s.kind === 'rest' && toReady ? 'Skip rest' : (this.leadsIn() ? 'Start now' : (s.kind === 'rest' ? 'Skip rest' : 'Next'))]));
       actions.appendChild(el('div', { class: 'secondary' }, [el('button', { class: 'btn', onclick: () => this.addSeconds(30) }, [icon('plus'), '30 s']), swap()]));
     }
     return actions;
@@ -2086,14 +2187,18 @@ export class Player {
       // v1.18: a session that is planned longer than the cap no longer shows Trim from the first minute (the menu
       // still offers it); the chip is for falling behind
       const trim = d >= 60 || (p.overCapSeconds > 0 && this.s.timeline.plannedSeconds <= (this.plan.sessionCapMinutes || 60) * 60);
-      const key = `${fmtMinutes(p.remaining)}|${fmtTime(p.finishAt)}|${label}|${trim}`;
+      // v1.28.0: with nothing behind, a small scissors stays by the clock while there is something to cut
+      const offer = !trim && this.canShorten();
+      const key = `${fmtMinutes(p.remaining)}|${fmtTime(p.finishAt)}|${label}|${trim}|${offer}`;
       if (clock.dataset.key !== key) {
         clock.dataset.key = key;
         clock.innerHTML = '';
         clock.classList.toggle('has-trim', trim);
         clock.appendChild(el('span', { class: 'st-left' }, [`${fmtMinutes(p.remaining)} left`, el('span', { class: 'st-ends' }, ` · ends ${fmtTime(p.finishAt)}`)]));
         clock.appendChild(el('span', { class: 'delta ' + (d >= 60 ? 'behind' : (d <= -60 ? 'ahead' : '')) }, label));
-        if (trim) clock.appendChild(el('span', { class: 'chip-btn', id: 'trim-btn', onclick: e => { e.stopPropagation(); this.trimPreview(); } }, [icon('scissors'), 'Trim']));
+        // a 40 px tap area around a small pill, so the strip keeps its height
+        if (trim || offer) clock.appendChild(el('span', { class: 'chip-btn trim-hit' + (trim ? '' : ' quiet'), id: 'trim-btn', role: 'button', 'aria-label': trim ? 'Trim to fit' : 'Short on time', title: trim ? 'Trim to fit' : 'Short on time',
+          onclick: e => { e.stopPropagation(); this.openTrim(); } }, [el('span', { class: 'trim-pill' }, trim ? [icon('scissors'), 'Trim'] : [icon('scissors')])]));
       }
       // keep segment fills moving with the clock
       const blocks = this.blockSummary();

@@ -34,6 +34,7 @@
     "push_press": { "main": ["shoulders"], "helper": ["triceps"] },
     "db_row": { "main": ["back"], "helper": ["biceps"] },
     "preacher_curl": { "main": ["biceps"] },
+    "machine_preacher_curl": { "main": ["biceps"] },
     "rope_pushdown": { "main": ["triceps"] },
     "side_plank": { "main": ["core"] }
   }
