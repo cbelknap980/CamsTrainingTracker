@@ -577,6 +577,205 @@ export function trimToFit({ steps, fromIdx, overBySeconds, rules }) {
 }
 
 /**
+ * v1.28.0 (Cameron, Dec 4: "Make sure to always offer a trim feature or fast workout feature when I have limited
+ * time"): fit what is left after step fromIdx into budgetSeconds, cheapest cut first, and stop as soon as it fits.
+ * Order (rules.shortOnTime.order): the optional Extra; shorter rests (accessories by a third, 45 s at least; a rest
+ * before a main lift keeps 2 min or more); the stretch moves to home; one finisher round; the Engine to half; the
+ * last set of every accessory that has 3 or more (never below 2); the finisher down to one round; the Engine left
+ * out. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed (as Trim to fit does),
+ * so they are not logged, not owed by Catch-up and never judged by progression. budgetSeconds 0 gives the fastest
+ * version. Returns { steps, notes, savedSeconds, remainingSeconds, fullSeconds, fits }.
+ */
+export function shortenToFit({ steps, fromIdx = -1, budgetSeconds, rules, plan }) {
+  const cfg = rules.shortOnTime || {};
+  const out = steps.map(s => ({ ...s }));
+  const notes = [];
+  const open = i => i > fromIdx && !out[i].removed && !out[i].done && !out[i].skipped;
+  const left = () => out.reduce((a, s, i) => a + (open(i) && !s.iftime ? (s.seconds || 0) : 0), 0);
+  const full = left();
+  const isMain = id => !!(id && plan.exercises[id] && plan.exercises[id].mainLift);
+  const r5 = v => Math.round(v / 5) * 5;
+  const mins = v => Math.max(1, Math.round(v / 60));
+  const started = pred => out.some((s, i) => pred(s) && i <= fromIdx);
+  /** the step before position i that is still in the session */
+  const prevLive = i => { for (let j = i - 1; j >= 0; j--) if (!out[j].removed) return j; return -1; };
+  /** drop a whole part (the stretch, the Engine) and the set-up step that leads into it */
+  const dropPart = pred => {
+    let first = -1, cut = 0;
+    out.forEach((s, i) => { if (pred(s) && open(i)) { if (first < 0) first = i; cut += s.iftime ? 0 : (s.seconds || 0); s.removed = true; } });
+    if (first >= 0) {
+      const j = prevLive(first);
+      if (j >= 0 && open(j) && out[j].kind === 'transition' && !pred(out[j])) { cut += out[j].iftime ? 0 : (out[j].seconds || 0); out[j].removed = true; }
+    }
+    return cut;
+  };
+  /** the round counts in a block's names after rounds are dropped ("Rest, round 1 of 2 done", "Min 3 of 6") */
+  const renumber = (bid, kind) => {
+    const live = out.filter(s => s.blockId === bid && !s.removed);
+    if (kind === 'finisher') {
+      const n = Math.max(0, ...live.filter(s => s.kind === 'set' && s.round).map(s => s.round));
+      live.forEach(s => {
+        if (s.round == null) return;
+        s.roundCount = n; if (s.kind === 'set') s.setCount = n;
+        if (s.kind === 'rest' && s.name) s.name = s.name.replace(/ of \d+ done$/, ` of ${n} done`);
+      });
+    } else {
+      const mins2 = live.filter(s => s.kind === 'timed' && s.round != null);
+      const rounds = Math.max(0, ...mins2.map(s => s.round));
+      mins2.forEach((s, k) => { s.setCount = mins2.length; s.roundCount = rounds; s.name = s.name.replace(/^Min (\d+) of \d+:/, `Min $1 of ${mins2.length}:`); });
+    }
+  };
+  /** one round off the end of every finisher that has more than `keep` left; returns seconds saved */
+  const finisherRound = keep => {
+    let cut = 0;
+    const ids = [...new Set(out.filter((s, i) => open(i) && s.blockType === 'finisher' && s.kind === 'set').map(s => s.blockId))];
+    for (const bid of ids) {
+      const sets = out.filter(s => s.blockId === bid && s.kind === 'set' && s.round && !s.removed);
+      const last = Math.max(...sets.map(s => s.round));
+      if (last <= keep) continue;
+      const round = out.map((s, i) => [s, i]).filter(([s]) => s.blockId === bid && s.round === last && !s.removed && s.kind !== 'rest');
+      if (!round.length || round.some(([, i]) => !open(i))) continue;   // that round has started
+      round.forEach(([s]) => { cut += s.seconds || 0; s.removed = true; });
+      const restI = out.findIndex((s, i) => s.blockId === bid && s.kind === 'rest' && s.round === last - 1 && open(i));
+      if (restI >= 0) { cut += out[restI].seconds || 0; out[restI].removed = true; }
+      renumber(bid, 'finisher');
+      const now = last - 1;
+      notes.push({ kind: 'finisher', text: `${out.find(s => s.blockId === bid).blockName || 'Finisher'}: ${now} ${now === 1 ? 'round' : 'rounds'} instead of ${last}`, cut });
+    }
+    return cut;
+  };
+  const emomIds = () => [...new Set(out.filter((s, i) => open(i) && s.blockType === 'emom' && s.kind === 'timed' && s.round != null && !s.iftime).map(s => s.blockId))];
+
+  const levels = {
+    extra: () => {
+      if (out.some((s, i) => s.iftime && i <= fromIdx)) return;   // he is in it
+      if (out.some((s, i) => s.iftime && open(i))) { dropPart(s => s.iftime); notes.push({ kind: 'extra', text: 'Extra left out (it was not in your time anyway)', cut: 0 }); }
+    },
+    rests: () => {
+      let cut = 0, main = false;
+      out.forEach((s, i) => {
+        if (!open(i) || s.kind !== 'rest' || s.trimKind == null || s.iftime || s.blockType === 'warmup') return;
+        let nxt = null;
+        for (let j = i + 1; j < out.length; j++) { if (out[j].removed) continue; if (out[j].kind === 'set') { nxt = out[j]; break; } if (out[j].kind !== 'rest' && out[j].kind !== 'transition') break; }
+        const setup = s.setupSeconds || 0;
+        const restPart = (s.seconds || 0) - setup;
+        const isM = !!(nxt && isMain(nxt.exerciseId));
+        const floor = isM ? (cfg.mainRestFloorSeconds || 120) : (cfg.minRestSeconds || 45);
+        const frac = isM ? (cfg.mainRestCutFraction || 0.25) : (cfg.restCutFraction || 0.33);
+        const want = Math.max(floor, r5(restPart * (1 - frac)));
+        if (want >= restPart) return;
+        cut += restPart - want; s.seconds = want + setup; s.trimmed = true;
+        if (isM) main = true;
+      });
+      if (cut > 0) notes.push({ kind: 'rests', text: main ? 'Shorter rests: accessories cut by a third, main lifts keep 2 min or more' : 'Shorter rests on the accessories (main lifts keep theirs)', cut });
+    },
+    stretch: () => {
+      if (started(s => s.blockType === 'stretch' && s.kind === 'stretch')) return;
+      const cut = dropPart(s => s.blockType === 'stretch');
+      if (cut > 0) notes.push({ kind: 'stretch', text: `Stretch moved to later: do the ${mins(cut)} min at home tonight`, cut });
+    },
+    finisherRound: () => { finisherRound(Math.max(cfg.minFinisherRounds || 1, 2)); },
+    engineHalf: () => {
+      for (const bid of emomIds()) {
+        const all = out.filter(s => s.blockId === bid && s.kind === 'timed' && s.round != null && !s.removed);
+        const rounds = Math.max(...all.map(s => s.round));
+        const keep = Math.max(1, Math.ceil(rounds * (cfg.engineKeepFraction || 0.5)));
+        if (keep >= rounds) continue;
+        let cut = 0;
+        out.forEach((s, i) => { if (s.blockId === bid && s.kind === 'timed' && s.round > keep && open(i)) { cut += s.seconds || 0; s.removed = true; } });
+        if (!cut) continue;
+        const was = all.length;
+        renumber(bid, 'emom');
+        const now = out.filter(s => s.blockId === bid && s.kind === 'timed' && s.round != null && !s.removed).length;
+        notes.push({ kind: 'engine', text: `${all[0].blockName || 'Engine'}: ${now} min instead of ${was}`, cut });
+      }
+    },
+    accessorySets: () => {
+      const minSets = cfg.accessoryMinSets || 2;
+      const groups = {};
+      out.forEach((s, i) => {
+        if (s.removed || s.kind !== 'set' || s.ramp || s.baseline || s.retest || !s.exerciseId || isMain(s.exerciseId)) return;
+        if (!['straight', 'superset'].includes(s.blockType)) return;
+        (groups[`${s.blockId}|${s.exerciseId}`] = groups[`${s.blockId}|${s.exerciseId}`] || []).push(i);
+      });
+      // the second lift of a superset first, so each removed set takes the rest in front of it
+      const order = Object.values(groups).sort((a, b) => b[b.length - 1] - a[a.length - 1]);
+      let cut = 0; const names = [], counts = [];
+      for (const idxs of order) {
+        if (idxs.length <= minSets) continue;
+        const i = idxs[idxs.length - 1];
+        const j = prevLive(i);
+        if (!open(i) || j < 0 || !open(j)) continue;   // its set or the rest before it is under way
+        cut += out[i].seconds || 0; out[i].removed = true;
+        if (out[j].kind === 'rest' && !(out[j].setupSeconds > 0)) { cut += out[j].seconds || 0; out[j].removed = true; }
+        const n = idxs.length - 1;
+        idxs.slice(0, -1).forEach(k => { out[k].setCount = n; });
+        names.push([i, out[i].name]); counts.push(n);
+      }
+      const same = counts.every(c => c === counts[0]);
+      if (cut > 0) notes.push({ kind: 'accessories', text: `${names.sort((x, y) => x[0] - y[0]).map(x => x[1]).join(', ')}: ${same ? `${counts[0]} sets instead of ${counts[0] + 1}` : 'one set fewer each'}`, cut });
+    },
+    finisherRounds: () => { while (finisherRound(cfg.minFinisherRounds || 1) > 0 && left() > budgetSeconds) { /* one round at a time */ } },
+    engine: () => {
+      for (const bid of emomIds()) {
+        if (started(s => s.blockId === bid && s.kind === 'timed' && s.round != null)) continue;
+        let cut = dropPart(s => s.blockId === bid && s.kind === 'timed' && s.round != null);
+        if (!cut) continue;
+        const name = out.find(s => s.blockId === bid).blockName || 'Engine';
+        // one line for it: "left out" takes the place of "6 min instead of 12"
+        const half = notes.findIndex(n => n.kind === 'engine' && n.text.startsWith(`${name}:`));
+        if (half >= 0) { cut += notes[half].cut; notes.splice(half, 1); }
+        notes.push({ kind: 'engine', text: `${name} left out today`, cut });
+      }
+    }
+  };
+  const order = cfg.order || ['extra', 'rests', 'stretch', 'finisherRound', 'engineHalf', 'accessorySets', 'finisherRounds', 'engine'];
+  if (full > budgetSeconds) {
+    for (const k of order) {
+      if (k !== 'extra' && left() <= budgetSeconds) break;
+      if (levels[k]) levels[k]();
+    }
+  }
+  const kept = out.filter(s => !s.removed);
+  kept.forEach((s, i) => { s.idx = i; });
+  const remaining = left();
+  // two rounds dropped from one finisher read as one line
+  const merged = [];
+  for (const n of notes) {
+    const prev = merged.find(m => m.kind === n.kind && m.kind === 'finisher' && m.text.split(':')[0] === n.text.split(':')[0]);
+    if (prev) { prev.text = `${n.text.split(' instead of ')[0]} instead of ${prev.text.split(' instead of ')[1]}`; prev.cut += n.cut; } else merged.push({ ...n });
+  }
+  return {
+    steps: kept, notes: merged.map(n => (n.cut >= 60 ? `${n.text} (saves ${mins(n.cut)} min)` : n.text)),
+    savedSeconds: full - remaining, remainingSeconds: remaining, fullSeconds: full, fits: remaining <= budgetSeconds
+  };
+}
+
+/**
+ * v1.28.0: the shorter versions to offer, longest first, each labelled with the minutes it takes: a try every 5 min
+ * between the full time and the fastest (rules.shortOnTime.stepMinutes), the same result shown once, at most
+ * maxChoices of them, then the fastest. nowSeconds = what is left of the step under way (it can't be cut).
+ * Returns [{ minutes, fastest, res }] (res from shortenToFit), empty when there is less than 2 min to gain.
+ */
+export function shortOptions({ steps, fromIdx = -1, rules, plan, nowSeconds = 0 }) {
+  const cfg = rules.shortOnTime || {};
+  const step = cfg.stepMinutes || 5, max = cfg.maxChoices || 4;
+  const fast = shortenToFit({ steps, fromIdx, budgetSeconds: 0, rules, plan });
+  const full = fast.fullSeconds + nowSeconds, fastest = fast.remainingSeconds + nowSeconds;
+  if (full - fastest < 120) return [];
+  const fastMin = Math.round(fastest / 60);
+  const out = [], seen = new Set();
+  for (let m = Math.floor((full / 60 - 1) / step) * step; m * 60 > fastest && out.length < max; m -= step) {
+    const res = shortenToFit({ steps, fromIdx, budgetSeconds: m * 60 - nowSeconds, rules, plan });
+    const mins = Math.round((res.remainingSeconds + nowSeconds) / 60);
+    if (seen.has(mins) || mins <= fastMin || full / 60 - mins < 2) continue;
+    seen.add(mins); out.push({ minutes: mins, fastest: false, res });
+  }
+  out.push({ minutes: fastMin, fastest: true, res: fast });
+  return out;
+}
+
+/**
  * lastResults(sessions) -> { exerciseId: { date, sessionName, sets: [{ weight, reps, rpe }] } }
  * The most recent session's work sets per exercise (ramp-ups and skipped sets excluded). sessions newest first.
  */

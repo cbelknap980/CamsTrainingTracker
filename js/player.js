@@ -11,7 +11,7 @@
 // every voice line, Equipment taken inside a finisher, and set times that follow his pace (pacing.js).
 // State lives in `this.s` and is saved to IndexedDB on every change so a session can be resumed.
 
-import { trimToFit, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed } from './builder.js';
+import { trimToFit, shortenToFit, shortOptions, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed } from './builder.js';
 import { setInProgress, clearInProgress, setPendingReview, newId } from './store.js';
 import { fmtClock, fmtTime, fmtWeight, fmtMinutes, repsText, roundTo, effortPlain, effortLevel, spokenDuration, isPair, pairText, snapLoad } from './data.js';
 import { incrementFor, checkPR, trainingFractionFor, epley } from './progression.js';
@@ -114,7 +114,10 @@ export class Player {
     this.s = {
       timeline, idx: 0, stepStart: null,
       sessionStart: null, pausedAt: null, pausedTotal: 0,
-      trims: [], warned: false, fired: false, status: 'running', startedISO: null, prs: [],
+      // v1.28.0: a short version picked on the start page arrives with its cuts already listed
+      trims: timeline && timeline.short ? [`Short version: ${timeline.short.minutes} min, picked before the start`, ...(timeline.short.notes || [])] : [],
+      short: timeline && timeline.short ? { minutes: timeline.short.minutes, fullSeconds: timeline.short.fullSeconds, when: 'start' } : null,
+      warned: false, fired: false, status: 'running', startedISO: null, prs: [],
       sideAt: null, sidePhase: null, stepT0: null, stepPausedMs: 0, stepExt: 0, stepPlan: 0
     };
     this.audio = null; this.wakeLock = null; this.timer = null; this.editOpen = false; this.swReg = null;
@@ -973,25 +976,78 @@ export class Player {
   }
 
   // ---- trim ----
-  trimPreview() {
+  /** Trim to fit from before v1.28.0: the same sheet, Back on plan picked. */
+  trimPreview() { this.openTrim(); }
+  /** v1.28.0: is there anything left that Short on time could cut (2 min or more)? Worked out once a step. */
+  canShorten() {
+    const key = `${this.s.idx}|${this.steps.length}`;
+    if (this._shortKey !== key) {
+      this._shortKey = key;
+      try {
+        this._shortOk = shortenToFit({ steps: this.steps, fromIdx: this.s.idx, budgetSeconds: 0, rules: this.rules, plan: this.plan }).savedSeconds >= 120;
+      } catch (e) { this._shortOk = false; }
+    }
+    return this._shortOk;
+  }
+  /**
+   * v1.28.0 (Cameron, Dec 4: "Make sure to always offer a trim feature or fast workout feature when I have limited
+   * time"): Short on time, from the menu or the scissors by the clock, ahead or behind. Behind plan, Back on plan
+   * (Trim to fit, as before) comes first; then the times he could finish in, longest first, down to the fastest
+   * version (shortenToFit). Each shows what it cuts and when he would be done; Apply makes it the plan.
+   */
+  openTrim() {
     const p = this.projection();
-    const over = Math.max(p.deltaSeconds, p.overCapSeconds, 60);
-    const res = trimToFit({ steps: this.steps, fromIdx: this.s.idx, overBySeconds: over, rules: this.rules });
-    showModal(el('div', {}, [
-      el('h2', {}, 'Trim to fit'),
-      el('p', { class: 'muted' }, `About ${Math.round(over / 60)} min to make up. This would:`),
-      el('ul', { class: 'lines' }, res.notes.map(n => el('li', {}, n))),
+    const over = Math.max(p.deltaSeconds, p.overCapSeconds);
+    const nowSeconds = Math.max(0, p.remaining - remainingSeconds(this.steps, this.s.idx + 1, !!this.s.extraOn));
+    const opts = [];
+    if (over >= 60) {
+      const res = trimToFit({ steps: this.steps, fromIdx: this.s.idx, overBySeconds: Math.max(over, 60), rules: this.rules });
+      opts.push({ key: 'plan', label: 'Back on plan', sub: `${Math.round(over / 60)} min over`, res, left: p.remaining - res.savedSeconds });
+    }
+    for (const o of shortOptions({ steps: this.steps, fromIdx: this.s.idx, rules: this.rules, plan: this.plan, nowSeconds })) {
+      opts.push({ key: String(o.minutes), label: o.fastest ? `Fastest · ${o.minutes} min` : `${o.minutes} min`, minutes: o.minutes, res: o.res, left: nowSeconds + o.res.remainingSeconds, short: true });
+    }
+    const head = [el('h2', {}, over >= 60 ? 'Trim to fit' : 'Short on time'),
+      el('p', { class: 'muted' }, `${fmtMinutes(p.remaining)} left as planned, ends ${fmtTime(p.finishAt)}.${opts.length ? ' How long do you have?' : ''}`)];
+    if (!opts.length) {
+      showModal(el('div', { id: 'trim-sheet' }, [...head,
+        el('p', {}, 'Nothing left to cut. The main lifts, the warm-up and a round of each finisher lift always stay.'),
+        el('div', { class: 'btn-row' }, [el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Close')])]));
+      return;
+    }
+    let pick = opts[0];
+    const body = el('div', { class: 'trim-body' });
+    const draw = () => {
+      body.innerHTML = '';
+      body.appendChild(el('div', { class: 'trim-opts', role: 'radiogroup', 'aria-label': 'Time you have' }, opts.map(o =>
+        el('button', { type: 'button', class: 'tag-btn trim-opt' + (o === pick ? ' on' : ''), role: 'radio', 'aria-checked': String(o === pick), 'data-key': o.key,
+          onclick: () => { pick = o; draw(); } }, o.sub ? [o.label, el('span', { class: 'trim-sub' }, ` · ${o.sub}`)] : o.label))));
+      body.appendChild(el('ul', { class: 'lines' }, pick.res.notes.map(n => el('li', {}, n))));
+      body.appendChild(el('p', { class: 'muted trim-ends' }, `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. Main lifts and the warm-up stay as they are, and a shortened workout that you finish counts as complete.`));
+    };
+    draw();
+    showModal(el('div', { id: 'trim-sheet' }, [...head, body,
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Cancel'),
-        el('button', { class: 'btn primary', onclick: () => { this.applyTrim(res); closeModal(); } }, 'Apply')
+        el('button', { class: 'btn primary', id: 'trim-apply', onclick: () => { this.applyTrim(pick); closeModal(); } }, 'Apply')
       ])
     ]));
   }
-  applyTrim(res) {
+  applyTrim(o) {
+    const res = o && o.res ? o.res : o;   // Trim to fit's own result still works
     this.s.timeline.steps = res.steps;
-    this.s.trims.push(...res.notes);
+    if (o && o.short) {
+      this.s.trims.push(`Short on time with ${o.minutes} min left`, ...res.notes);
+      const fullSeconds = (this.s.short && this.s.short.fullSeconds) || this.s.timeline.plannedSeconds;
+      // the time he has becomes the plan, so ahead and behind read against it from here
+      const q = this.projection();
+      this.s.timeline.plannedSeconds = Math.max(0, this.s.timeline.plannedSeconds + Math.round((q.projected - q.plannedFinish) / 1000));
+      // minutes: the whole session as it now stands; leftMinutes: what he said he had when he picked it
+      this.s.short = { minutes: Math.round(this.s.timeline.plannedSeconds / 60), leftMinutes: o.minutes, fullSeconds, when: 'during' };
+    } else this.s.trims.push(...res.notes);
+    this._shortKey = null;
     this.renderStep(); this.persist();
-    toast(`Trimmed about ${Math.round(res.savedSeconds / 60)} min`);
+    if (typeof document !== 'undefined') toast(`Trimmed about ${Math.max(1, Math.round(res.savedSeconds / 60))} min`);
   }
 
   // ---- equipment taken: do something else now (v1.5 a later block; v1.18 also inside a finisher) ----
@@ -1132,7 +1188,9 @@ export class Player {
         this.s.idx > 0 ? item('back', 'Back one step', () => this.back()) : null,
         this.swapChoices().length ? item('skip', 'Equipment taken: do something else now', () => this.openSwap()) : null,
         onSet ? item('skip', 'Equipment taken: do something else now', () => { this.back(); this.openSwap(); }) : null,
-        behind ? item('scissors', `Trim to fit (${Math.round(Math.max(p.deltaSeconds, p.overCapSeconds) / 60)} min over)`, () => this.trimPreview()) : null,
+        // v1.28.0: always on offer while there is something to cut, not only when behind
+        behind ? item('scissors', `Trim to fit (${Math.round(Math.max(p.deltaSeconds, p.overCapSeconds) / 60)} min over)`, () => this.openTrim(), 'trim-item')
+          : (this.canShorten() ? item('scissors', 'Short on time: trim the rest', () => this.openTrim(), 'trim-item') : null),
         workLeft(this.steps, this.s.idx) ? item('stop', 'End session early', () => this.confirmEnd(), 'danger') : item('check', 'Finish workout (skip the stretch)', () => this.confirmEnd(), 'finish-item')
       ]),
       el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Close')
@@ -1174,6 +1232,8 @@ export class Player {
       recordId: newId('ses')
     };
     if (stretchMissed(this.steps)) draft.stretchSkipped = true;
+    // v1.28.0: a short version (picked before the start or during), for History and the coach
+    if (this.s.short) draft.short = { ...this.s.short };
     // v1.27.0: the Extra done (its minutes), kept on the session for History and the coach
     const extraDone = this.steps.filter(x => x.iftime && x.kind === 'timed' && x.done && !x.skipped);
     if (extraDone.length) draft.extra = { id: extraDone[0].extraId || null, name: extraDone[0].extraName || 'Extra', minutes: Math.round(extraDone.reduce((m, x) => m + (x.actualSeconds || x.seconds || 0), 0) / 60) };
@@ -2127,14 +2187,18 @@ export class Player {
       // v1.18: a session that is planned longer than the cap no longer shows Trim from the first minute (the menu
       // still offers it); the chip is for falling behind
       const trim = d >= 60 || (p.overCapSeconds > 0 && this.s.timeline.plannedSeconds <= (this.plan.sessionCapMinutes || 60) * 60);
-      const key = `${fmtMinutes(p.remaining)}|${fmtTime(p.finishAt)}|${label}|${trim}`;
+      // v1.28.0: with nothing behind, a small scissors stays by the clock while there is something to cut
+      const offer = !trim && this.canShorten();
+      const key = `${fmtMinutes(p.remaining)}|${fmtTime(p.finishAt)}|${label}|${trim}|${offer}`;
       if (clock.dataset.key !== key) {
         clock.dataset.key = key;
         clock.innerHTML = '';
         clock.classList.toggle('has-trim', trim);
         clock.appendChild(el('span', { class: 'st-left' }, [`${fmtMinutes(p.remaining)} left`, el('span', { class: 'st-ends' }, ` · ends ${fmtTime(p.finishAt)}`)]));
         clock.appendChild(el('span', { class: 'delta ' + (d >= 60 ? 'behind' : (d <= -60 ? 'ahead' : '')) }, label));
-        if (trim) clock.appendChild(el('span', { class: 'chip-btn', id: 'trim-btn', onclick: e => { e.stopPropagation(); this.trimPreview(); } }, [icon('scissors'), 'Trim']));
+        // a 40 px tap area around a small pill, so the strip keeps its height
+        if (trim || offer) clock.appendChild(el('span', { class: 'chip-btn trim-hit' + (trim ? '' : ' quiet'), id: 'trim-btn', role: 'button', 'aria-label': trim ? 'Trim to fit' : 'Short on time', title: trim ? 'Trim to fit' : 'Short on time',
+          onclick: e => { e.stopPropagation(); this.openTrim(); } }, [el('span', { class: 'trim-pill' }, trim ? [icon('scissors'), 'Trim'] : [icon('scissors')])]));
       }
       // keep segment fills moving with the clock
       const blocks = this.blockSummary();

@@ -74,6 +74,8 @@ function buildRecord(draft, plan) {
   if (draft.stretchSkipped) record.stretchSkipped = true;
   // v1.27.0: the Extra he chose to do ({ id, name, minutes }); its minutes are not held against the plan's time
   if (draft.extra) record.extra = draft.extra;
+  // v1.28.0: a short version, picked before the start or during ({ minutes, fullSeconds, when }); finished, it is complete
+  if (draft.short) record.short = draft.short;
   if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; }
   if (!record.id || draft.recordId) record.id = draft.recordId || record.id;
   return record;
@@ -287,16 +289,18 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
   const stats = el('div', { class: 'card done-card', id: 'done-card' }, [
     record.status === 'complete' ? el('div', { class: 'done-check' }, [icon('check')]) : null,
     el('h1', {}, record.status === 'complete' ? 'Session done' : 'Session ended early'),
-    el('p', { class: 'muted', style: 'margin:0' }, `${record.sessionName} · ${fmtDate(record.date)} · week ${record.week}${record.stretchSkipped ? ' · stretch skipped' : ''}`),
+    el('p', { class: 'muted', style: 'margin:0' }, `${record.sessionName} · ${fmtDate(record.date)} · week ${record.week}${record.short ? ` · short version, ${record.short.minutes} min` : ''}${record.stretchSkipped ? ' · stretch skipped' : ''}`),
     (planned - done > 0) ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `${planned - done} ${planned - done === 1 ? 'set was' : 'sets were'} not done. ${planned - done === 1 ? 'It is' : 'They are'} on this week's catch-up list on Home.`) : null,
     el('div', { class: 'done-stats' }, [
       tile(done === planned ? ' good' : '', done, `/ ${planned}`, 'sets logged'),
       tile('', Math.round(record.actualSeconds / 60), 'min', `plan ${fmtMinutes(record.plannedSeconds)}, ${over >= 0 ? '+' : '−'}${Math.round(Math.abs(over) / 60)}`),
-      n.volume ? tile(n.change > 0 ? ' good' : '', n.volume, 'lb', n.change != null ? `${n.change >= 0 ? '+' : '−'}${Math.abs(n.change)}% vs last time` : 'lifted', v => Math.round(v).toLocaleString()) : null,
+      // v1.28.0: next to a short version (today or last time) the volume is not compared, since less work was planned
+      n.volume ? tile(n.change > 0 ? ' good' : '', n.volume, 'lb', n.change != null ? `${n.change >= 0 ? '+' : '−'}${Math.abs(n.change)}% vs last time` : n.shortDay ? 'short day, not compared' : 'lifted', v => Math.round(v).toLocaleString()) : null,
       // v1.18: with a pause in it, the time in the gym next to the working time (it used to show the pause alone)
       pausedInGym(record) > 30 ? el('div', { class: 'done-stat', id: 'gym-stat' }, [el('div', { class: 'ds-num' }, [num(Math.round(gymSecondsOf(record) / 60)), el('small', {}, 'min')]), el('span', {}, `in the gym, ${Math.max(1, Math.round(pausedInGym(record) / 60))} paused`)]) : null
     ]),
-    record.trims.length ? el('p', { class: 'done-trims' }, [el('b', {}, 'Trimmed: '), record.trims.join('; ')]) : null,
+    // v1.28.0: one line per cut, so a short version reads as a list instead of one long sentence
+    record.trims.length ? el('div', { class: 'done-trims', id: 'done-trims' }, [el('b', {}, record.short ? 'Cut to fit your time' : 'Trimmed'), el('ul', {}, record.trims.map(t => el('li', {}, t)))]) : null,
     record.extra ? el('p', { class: 'done-trims', id: 'done-extra' }, [el('b', {}, 'Extra: '), `${record.extra.name}, ${record.extra.minutes} min (not counted against the plan's time)`]) : null,
     rings ? ringsCard(rings, { compact: true }) : null
   ]);
