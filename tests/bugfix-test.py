@@ -154,8 +154,14 @@ with sync_playwright() as p:
     at = step2()
     pg.click('#more-btn'); pg.wait_for_selector('#modal .menu')
     menu_items = pg.locator('#modal .menu-item').all_inner_texts()
+    # v1.28.1 (Cameron, Dec 7: "I dont always see option for (excersise taken) move to next and come back"): a block
+    # under way offers the later blocks too. The v1.18 bug stays fixed: opening it and cancelling leaves the set as it was
+    pg.locator('#modal .menu-item', has_text='Equipment taken').click(); pg.wait_for_selector('.swap-choice')
+    swap_kinds = [c.get_attribute('data-kind') for c in pg.locator('.swap-choice').all()]
+    swap_subs = pg.locator('.swap-choice small').all_inner_texts()
     pg.click('#modal .btn.ghost'); pg.wait_for_timeout(60)
-    check('set 2 of a block under way: the menu has no Equipment taken, there is nothing to swap with (it stepped back, dropped the set and then said so)', not any('Equipment taken' in x for x in menu_items) and step2() == at and k2() == 'work', (menu_items, step2(), at))
+    check('v1.28.1 set 2 of a block under way: Equipment taken offers the later blocks, the rest of this one after it; Cancel leaves set 2 as it was (v1.18: it stepped back and dropped the set)', any('Equipment taken' in x for x in menu_items) and swap_kinds and all(k == 'block' for k in swap_kinds) and all(x == 'The rest of Block A comes right after it' for x in swap_subs) and step2() == at and k2() == 'work', (menu_items, swap_kinds, swap_subs, step2(), at))
+    check('v1.28.1 the set screen has a Taken button too', pg.locator('.player-actions .secondary #swap-btn').inner_text().strip() == 'Taken')
     pg.click('.player-actions button.btn.primary'); pg.wait_for_timeout(120); pg.click('.player-actions button.btn.primary'); pg.wait_for_timeout(120)
     check('a quick second tap on Done does not skip the rest that comes up under the thumb (it did)', k2() == 'rest' and step2() == at + 1 and secs(pg) >= 80, (k2(), step2(), at, pg.locator('#timer').inner_text()))
     pg.click('#jd-r-minus'); pg.wait_for_timeout(80)

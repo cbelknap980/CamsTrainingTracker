@@ -1037,7 +1037,8 @@ console.log('v1.18 player rules (no screen needed)');
   check('v1.18 Equipment taken on the first finisher lift: any other lift of the round first, or this one last, or... no other block', fc.filter(c => c.kind === 'first').map(c => c.title).join('; ') === 'Do Rope pushdown first; Do Side plank first; Do Standing calf raise first' && fc.filter(c => c.kind === 'later').length === 1 && fc.filter(c => c.kind === 'block').length === 0, fc.map(c => c.kind + ':' + c.title));
   const bI = at(s => s.kind === 'set' && s.blockId === 'B');
   p.s.idx = bI - 1;
-  check('v1.18 Equipment taken before a block still offers the later blocks', p.swapChoices().map(c => c.kind + ':' + c.title.split(':')[0]).join() === 'block:Block C,block:Finisher', p.swapChoices().map(c => c.title));
+  // v1.28.1: and, in a superset, the other lift first or this one after it
+  check('v1.18 Equipment taken before a block still offers the later blocks', p.swapChoices().filter(c => c.kind === 'block').map(c => c.kind + ':' + c.title.split(':')[0]).join() === 'block:Block C,block:Finisher', p.swapChoices().map(c => c.title));
   p.s.idx = work[2];
   check('v1.18 nothing to swap in the middle of a set', p.swapChoices().length === 0);
 
@@ -1960,6 +1961,104 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const full = { sets: [set(100, 10), set(100, 10), set(100, 10)], actualSeconds: 3600 };
   const shortRec = { sets: [set(100, 10), set(100, 10)], actualSeconds: 2400, short: { minutes: 40 } };
   check('volume: a short day is not compared with a full one, either way round', sessionNumbers(shortRec, full).change === null && sessionNumbers(shortRec, full).shortDay && sessionNumbers(full, shortRec).change === null && sessionNumbers(full, { ...full }).change === 0);
+}
+
+console.log('v1.28.1 Equipment taken everywhere (Cameron, Dec 7: "I dont always see option for (excersise taken) move to next and come back")');
+{
+  const hadDoc = 'document' in globalThis;
+  if (!hadDoc) globalThis.document = { getElementById: () => null, hidden: false };
+  const tg = { ...targets, back_squat: { weight: 195, reps: 5 }, strict_press: { weight: 95, reps: 5 }, weighted_pullup: { weight: 30, reps: 5 } };
+  const mk = (sid, week = 4) => {
+    const tl = buildTimeline({ plan, rules, settings, sessionId: sid, week, targets: tg });
+    const p = new Player({ timeline: tl, plan, rules, settings, targets: tg, container: null, onFinish: () => {} });
+    p.goTo = i => { p.s.idx = i; };
+    return p;
+  };
+  // walk up to step i as if every step before it was done
+  const walk = (p, i) => { p.steps.forEach((s, j) => { s.done = j < i; if (s.kind === 'set') s.record = j < i ? { done: true, exerciseId: s.exerciseId } : undefined; }); p.s.idx = i; };
+  const pick = (p, kind, text) => p.swapChoices().find(c => c.kind === kind && (!text || c.title.includes(text)));
+  const kinds = p => p.steps.slice(p.s.idx).map(s => s.kind);
+
+  // 1. every countdown into a set has it, but the last lift of the last finisher round when only the stretch or the Extra is left
+  for (const sid of ['lift1', 'lift2', 'lift3']) {
+    const p = mk(sid);
+    const without = [];
+    p.steps.forEach((s, i) => { walk(p, i); if (p.leadsIntoSet(i) && !p.swapChoices().length) without.push(p.steps[i + 1].name + (p.steps[i + 1].round ? ' r' + p.steps[i + 1].round : '')); });
+    const expect = { lift1: ['Ab wheel r3'], lift2: [], lift3: ['Standing calf raise r3'] }[sid];
+    check(`${sid}: Equipment taken on every countdown into a set but ${expect.join(', ') || 'none'}`, without.join() === expect.join(), without);
+  }
+
+  // 2. his Dec 7 leg curl: the rest after the first split squat set
+  {
+    const p = mk('lift1');
+    const i = p.steps.findIndex(s => s.kind === 'set' && s.exerciseId === 'leg_curl') - 1;
+    walk(p, i);
+    const ch = p.swapChoices();
+    check('Dec 7 leg curl: the other lift first, the leg curl after the split squats, or the finisher now', ch.map(c => c.kind + ':' + c.title.split(':')[0]).join(' | ') === 'first:Do Bulgarian split squat first | later:Do Seated leg curl after the Bulgarian split squat sets | block:Finisher', ch.map(c => c.title));
+    const before = JSON.stringify(p.steps.map(s => [s.kind, s.name, s.seconds]));
+    p.doSwap(pick(p, 'later'));
+    const c = p.steps.filter((s, j) => j >= i && s.blockId === 'C').map(s => (s.kind === 'set' ? s.exerciseId + s.setIndex : s.kind + s.seconds));
+    check('... leg curl after: split squats 2 and 3 a round\'s rest apart (30 + 60 s), then 3 leg curls the same, the first with its set-up', c.join() === 'rest90,bss2,rest90,bss3,rest65,leg_curl1,rest90,leg_curl2,rest90,leg_curl3,transition30', c);
+    check('... no two countdowns in a row and a countdown before every set', p.steps.every((s, j) => !(['rest', 'transition'].includes(s.kind) && p.steps[j + 1] && ['rest'].includes(p.steps[j + 1].kind))) && p.steps.every((s, j) => s.kind !== 'set' || j === 0 || ['rest', 'transition'].includes(p.steps[j - 1].kind)));
+    check('... the finisher\'s set-up keeps its name', p.steps.some(s => s.kind === 'transition' && s.name.startsWith('Set up for finisher: ')));
+    check('... the set numbers stay with their sets', p.steps.filter(s => s.exerciseId === 'leg_curl' && s.kind === 'set').map(s => s.setIndex).join() === '1,2,3');
+    // Undo puts it back
+    const q = mk('lift1'); walk(q, i);
+    q.doSwap(pick(q, 'first'));
+    const f = q.steps.filter((s, j) => j > i && s.blockId === 'C' && s.kind === 'set').map(s => s.exerciseId + s.setIndex);
+    check('... or the split squat first: bss2, leg curl 1, then on as planned', f.join() === 'bss2,leg_curl1,leg_curl2,bss3,leg_curl3', f);
+    check('... the rest before a split squat after a split squat is a round\'s rest', q.steps[i].seconds === 90, q.steps[i].seconds);
+    void before;
+  }
+
+  // 3. pull-up bar taken after the first press set: the dead hang stays after the last pull-up
+  {
+    const p = mk('lift2');
+    const i = p.steps.findIndex(s => s.kind === 'set' && s.exerciseId === 'weighted_pullup') - 1;
+    walk(p, i);
+    p.doSwap(pick(p, 'later'));
+    const a = p.steps.filter((s, j) => j >= i && s.blockId === 'A').map(s => (s.kind === 'set' ? s.exerciseId.slice(0, 5) + s.setIndex : s.kind === 'timed' ? s.name : s.kind + s.seconds));
+    check('pull-ups after the presses: presses 160 s apart (80 + 80), pull-ups the same, dead hang last', a.join() === 'rest160,stric2,rest160,stric3,rest160,stric4,rest120,weigh1,rest160,weigh2,rest160,weigh3,rest160,weigh4,Dead hang,transition30', a);
+  }
+
+  // 4. mid-way through the squats: a later block now, the squats after it
+  {
+    const p = mk('lift1');
+    const w = p.steps.map((s, j) => (s.kind === 'set' && s.exerciseId === 'back_squat' && !s.ramp ? j : -1)).filter(j => j >= 0);
+    walk(p, w[1] - 1);
+    const ch = p.swapChoices();
+    check('between squat sets: Block B, Block C or the finisher now, the rest of the squats after it', ch.map(c => c.title.split(':')[0]).join() === 'Block B,Block C,Finisher' && ch.every(c => c.sub === 'The rest of Block A comes right after it'), ch.map(c => [c.title, c.sub]));
+    const i = p.s.idx;
+    p.doSwap(ch[0]);
+    const s0 = p.steps[i];
+    check('... the squat rest under way becomes the set-up for the RDL (60 s, as between two blocks)', s0.kind === 'transition' && s0.seconds === 60 && /^Set up for Romanian deadlift/.test(s0.name) && p.steps[i + 1].exerciseId === 'rdl', [s0.kind, s0.seconds, s0.name]);
+    const back = p.steps.findIndex((s, j) => j > i && s.exerciseId === 'back_squat');
+    check('... the last two squat sets come right after Block B, behind a Set up for Back squat', p.steps[back - 1].name === 'Set up for Back squat' && p.steps[back - 2].exerciseId === 'calf_raise' && p.steps.filter((s, j) => j > i && s.exerciseId === 'back_squat').length === 2, [p.steps[back - 1].name, p.steps[back - 2].exerciseId]);
+  }
+
+  // 5. Lift 2: the dumbbells are all taken for the finisher: the Engine now, the finisher after it
+  {
+    const p = mk('lift2');
+    const i = p.steps.findIndex(s => s.kind === 'set' && s.blockType === 'finisher') - 1;
+    walk(p, i);
+    const e = pick(p, 'block', 'Engine');
+    check('Lift 2: the Engine is on offer from the finisher (the next block), and only from there', !!e && e.sub === 'The finisher moves to right after it' && (walk(p, p.steps.findIndex(s => s.kind === 'set' && s.blockId === 'B') - 1), !pick(p, 'block', 'Engine')), e);
+    walk(p, i);
+    p.doSwap(e);
+    check('... the countdown sets up the Engine and waits for Ready; the finisher follows with its own set-up', p.steps[i].name === 'Set up for engine (functional room)' && p.steps[i + 1].blockType === 'emom' && p.needsConfirm(i) && p.steps.some(s => s.blockId === 'engine' && s.kind === 'transition' && s.name.startsWith('Set up for finisher: ')), p.steps[i].name);
+  }
+
+  // 6. on the set itself: the choices are its countdown's, and a pick steps back first
+  {
+    const p = mk('lift1');
+    const i = p.steps.findIndex(s => s.kind === 'set' && s.exerciseId === 'leg_curl');
+    walk(p, i);
+    p.back = function () { const prev = this.steps[this.s.idx - 1]; prev.done = false; this.s.idx -= 1; };
+    check('on the leg curl set: the swaps are the ones from its rest', p.swapAt() === i - 1 && p.swapChoices(p.swapAt()).length === 3);
+    walk(p, i - 1);
+    check('on the rest itself: swapAt is the rest', p.swapAt() === i - 1);
+  }
+  if (!hadDoc) delete globalThis.document;
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
