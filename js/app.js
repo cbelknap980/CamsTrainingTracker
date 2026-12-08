@@ -1,7 +1,7 @@
 // app.js - app shell: boot, tabs, Home, Progress (with the log since v1.9), Plan, Runs, Settings, and the start/resume/summary flow.
 
 import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, pairText, weightWithPair, roundEst, snapLoad } from './data.js';
-import { buildTimeline, lastResults } from './builder.js';
+import { buildTimeline, lastResults, shortOptions } from './builder.js';
 import { icon } from './icons.js';
 import { Player, playTones } from './player.js';
 import { learnPacing, pacingLines, pacingConfig } from './pacing.js';
@@ -847,8 +847,16 @@ async function previewSession(sessionRef, week) {
     else { const est = estimateStart(D.rules, st.exerciseId, targets, settings, ex); weights[st.exerciseId] = est; if (est != null) estimated[st.exerciseId] = true; }
   }
 
+  // v1.28.0 (Cameron, Dec 4: "always offer a trim feature or fast workout feature when I have limited time"): the
+  // time he has, picked here; null = the whole session
+  let shortPick = null;
   const paint = () => {
     tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), pacing });
+    const fullTl = tl;
+    const shorts = shortOptions({ steps: fullTl.steps, rules: D.rules, plan: D.plan });
+    const chosen = shortPick != null ? shorts.find(o => o.minutes === shortPick) : null;
+    if (!chosen) shortPick = null;
+    else tl = shortTimeline(fullTl, chosen);
     // what the learned times change, against the same session built from the rules alone
     const paceLines = Object.keys(pacing).length ? pacingLines(buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights() }), tl) : [];
     const y = window.scrollY;
@@ -860,13 +868,29 @@ async function previewSession(sessionRef, week) {
       // polish: same chips as the Home card; the session goal reads as the lead, the phase note small
       el('ul', { class: 'hero-facts' }, [
         el('li', {}, [el('b', {}, fmtMinutes(tl.plannedSeconds))]),
-        el('li', {}, ['done by', el('b', {}, fmtTime(finish))])
+        el('li', {}, ['done by', el('b', {}, fmtTime(finish))]),
+        chosen ? el('li', { id: 'short-tag' }, 'short version') : null
       ]),
       session.goal ? el('p', { class: 'hero-lead' }, session.goal) : null,
       phase.note ? el('p', { class: 'hero-note', style: 'margin:0' }, phase.note) : null
     ]));
 
     view.appendChild(targetsToday(tl, weights, estimated, lastTime));
+    // v1.28.0 (under Targets today, which stays right under the title): Short on time? The whole session or a shorter one, by the minutes each takes
+    if (shorts.length) {
+      const pickBtn = (minutes, label) => el('button', { type: 'button', class: 'tag-btn short-opt' + (shortPick === minutes ? ' on' : ''), 'aria-pressed': String(shortPick === minutes), 'data-min': minutes == null ? 'full' : String(minutes),
+        onclick: () => { shortPick = minutes; paint(); } }, label);
+      view.appendChild(el('div', { class: 'card', id: 'short-card' }, [
+        el('h3', {}, ['Short on time?', infoBtn('Short on time', shortHelp())]),
+        el('div', { class: 'short-opts' }, [
+          pickBtn(null, `Full · ${fmtMinutes(fullTl.plannedSeconds)}`),
+          ...shorts.map(o => pickBtn(o.minutes, o.fastest ? `Fastest · ${o.minutes} min` : `${o.minutes} min`))
+        ]),
+        chosen
+          ? el('ul', { class: 'lines short-lines' }, chosen.res.notes.map(n => el('li', {}, n)))
+          : el('p', { class: 'muted short-hint' }, 'Pick the time you have. The main lifts and the warm-up stay whole; the rest gets shorter. You can also trim during the workout.')
+      ]));
+    }
     if (paceLines.length) {
       view.appendChild(el('div', { class: 'card', id: 'pacing-note' }, [
         el('h3', {}, ['Times set from your pace', infoBtn('Times set from your pace', pacingHelp())]),
@@ -879,6 +903,8 @@ async function previewSession(sessionRef, week) {
       let b = blocks[blocks.length - 1];
       if (!b || b.id !== st.blockId) { b = { id: st.blockId, name: st.blockName, type: st.blockType, seconds: 0, ex: [] }; blocks.push(b); }
       b.seconds += st.seconds || 0;
+      // v1.27.0: the Extra (this week's EMOM) is listed by name and minutes, and says it is not in the time
+      if (st.extraName && st.kind === 'decision') { b.extra = st; continue; }
       if (st.kind === 'set' && !st.ramp && st.exerciseId) {
         // a baseline work-up comes before the block's sets; list exercises in the order their work sets run
         if (st.baseline) { (b.base = b.base || {})[st.exerciseId] = true; continue; }
@@ -889,7 +915,14 @@ async function previewSession(sessionRef, week) {
     }
     const card = el('div', { class: 'card' }, [el('h3', {}, ['Today', infoBtn('Weights on this page', 'Weights are in lb. Lifts with two dumbbells show the total of both. Change any of them here. A number marked Estimate is a rough guess from your main lifts and bodyweight, so set it to what you know. Blank ones get filled in after the first set.')])]);
     for (const b of blocks) {
-      const title = b.type === 'warmup' ? 'Warm-up' : (b.type === 'stretch' ? 'Stretch' : (b.type === 'iftime' ? 'If time' : (/^[A-Z]$/.test(b.name) ? `Block ${b.name}` : b.name)));
+      const title = b.type === 'warmup' ? 'Warm-up' : (b.type === 'stretch' ? 'Stretch' : (b.type === 'iftime' ? (b.extra ? 'Extra, not in your time' : 'If time') : (/^[A-Z]$/.test(b.name) ? `Block ${b.name}` : b.name)));
+      if (b.extra) {
+        card.appendChild(el('div', { class: 'pre-block', id: 'pre-extra' }, [
+          el('div', { class: 'row pre-head' }, [el('span', { class: 'pre-mark' }, '+'), el('b', {}, title), el('span', { class: 'muted' }, 'optional')]),
+          el('div', { class: 'pre-ex' }, [el('div', {}, [el('div', { class: 'pre-name' }, b.extra.extraName), el('div', { class: 'pre-sub' }, b.extra.cue.replace(/ Not counted in your time.*$/, ''))]), el('div', { class: 'pre-fixed' }, 'Timed')])
+        ]));
+        continue;
+      }
       const rows = b.ex.map(e => {
         const ex = D.plan.exercises[e.id] || {};
         const st = e.step;
@@ -921,8 +954,8 @@ async function previewSession(sessionRef, week) {
           const t = targets[id];
           if (t && t.weight != null && t.weight !== w) await setTarget(id, { weight: w, source: 'you', flagged: ownTargetFlagged({ rules: D.rules, plan: D.plan, settings: await getSettings(), exerciseId: id, before: t, weight: w, reps: t.reps }), updated: new Date().toISOString() });
         }
-        startSession(session, week, withWeights());
-      } }, 'Start workout'),
+        startSession(session, week, withWeights(), shortPick);
+      } }, shortPick != null ? `Start the ${shortPick} min version` : 'Start workout'),
       el('button', { class: 'btn ghost', onclick: () => transition(() => showTab('home'), 'back') }, 'Back')
     ]));
     // a typed weight repaints in place, so the page stays where it was
@@ -982,15 +1015,33 @@ function pacingHelp() {
   return [`When you end a set early with Done ${word(c.inARow)} sets in a row, the app gives that lift less time. When you have to add time or pause ${word(c.inARow)} sets in a row, it gives it more.`, `Set-up time before a lift changes the same way after ${word(c.setup.inARow)} sessions in a row.`, 'Rest times never change by themselves: they are part of the training plan. Lifts with a set tempo (the calf raise) are never shortened.', 'Settings has the switch, and a button to forget what was learned.'];
 }
 
+/** v1.28.0: a timeline cut to one of shortOptions' versions; its plan is the shorter time. */
+function shortTimeline(tl, o) {
+  return { ...tl, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, short: { minutes: o.minutes, fullSeconds: tl.plannedSeconds, notes: o.res.notes } };
+}
+/** v1.28.0: what Short on time cuts, in order, in words. */
+function shortHelp() {
+  return ['It cuts the cheapest things first and stops as soon as the workout fits:',
+    '1. The optional Extra. 2. Rests: accessories lose a third (45 s at least); a rest before a main lift keeps 2 min or more. 3. The stretch moves to home. 4. One finisher round. 5. The Engine to half. 6. The last set of each accessory (2 always stay). 7. The finisher down to one round. 8. The Engine.',
+    'The warm-up, ramp-ups and every main-lift set always stay. Cut sets are not logged, not owed on the catch-up list and do not move a target. A short version you finish counts as a complete workout.',
+    'Why: time-efficient training keeps the big lifts and trims sets and rest elsewhere (Iversen 2021); even a single hard set keeps strength rising (Androulakis-Korakakis 2020); main lifts do better with 2 min or more of rest (Schoenfeld 2016); a cool-down does not speed recovery (Van Hooren and Peake 2018).'];
+}
+
 // ---- Session flow ----
-async function startSession(session, week, targetsForToday) {
+async function startSession(session, week, targetsForToday, shortMinutes) {
   const settings = await getSettings();
   const targets = targetsForToday || await getTargets();
   const sessions = await getSessions();
   const history = lastResults(sessions);
   // v1.18: set and set-up times learned from how the last sessions went (pacing.js)
   const pacing = learnPacing({ sessions, plan: D.plan, rules: D.rules, settings });
-  const timeline = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, history, pacing });
+  let timeline = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, history, pacing });
+  // v1.28.0: the short version picked on the start page (the same cuts the page listed)
+  if (shortMinutes != null) {
+    const opts = shortOptions({ steps: timeline.steps, rules: D.rules, plan: D.plan });
+    const o = opts.find(x => x.minutes === shortMinutes) || opts.filter(x => x.minutes <= shortMinutes)[0] || opts[opts.length - 1];
+    if (o) timeline = shortTimeline(timeline, o);
+  }
   await askNotificationPermission(settings);
   player = new Player({ timeline, plan: D.plan, rules: D.rules, settings, targets, container: view, onFinish: onSessionFinished, sessions, pacing });
   transition(() => { window.scrollTo(0, 0); player.start(); }, 'fwd');

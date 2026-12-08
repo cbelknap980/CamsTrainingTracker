@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.10",
+  "planVersion": "1.11",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -439,7 +439,28 @@
       "tips": [
         "Lower to nearly straight and pause in the stretch.",
         "Upper arm stays glued to the pad."
-      ]
+      ],
+      "replacedBy": "machine_preacher_curl"
+    },
+    "machine_preacher_curl": {
+      "name": "Machine preacher curl",
+      "equipment": "machine",
+      "mainLift": false,
+      "slow": "3 s down, pause near straight",
+      "short": "Preacher curl",
+      "tempo": [
+        3,
+        1,
+        1,
+        0
+      ],
+      "setupSeconds": 90,
+      "tips": [
+        "Seat height: armpits snug over the top of the pad.",
+        "Lower to nearly straight and pause in the stretch.",
+        "Upper arms stay glued to the pad."
+      ],
+      "note": "v1.27.0 (Cameron, Dec 2 2026: \"are we doing machine preacher curl? I like them better than dumbell\", \"I ended up doing 55lb on machine preacher curl, good starting weight could do more\"): replaces the dumbbell preacher curl in the Friday finisher. A new id, so the dumbbell numbers (25 lb, one dumbbell) and the machine's stack numbers do not mix in the charts; the old one stays for history. setupSeconds: the walk to the machine and the seat take longer than a dumbbell (he paused 5 min 21 s there on Dec 2 against 30 s of set-up). Machines and free weights grow muscle about the same (Haugen et al. 2023, meta-analysis, BMC Sports Sci Med Rehabil), the preacher position loads the biceps long, where growth was larger (Pedrosa et al. 2023, Sports), and a lift he likes is one he keeps doing (Rhodes and Kates 2015, Ann Behav Med)."
     },
     "rope_pushdown": {
       "name": "Rope pushdown",
@@ -938,7 +959,7 @@
       "name": "Lift 3: Full body",
       "logName": "Lift 3 - Full body",
       "day": "Friday",
-      "plannedMinutes": 59,
+      "plannedMinutes": 56,
       "blocks": [
         {
           "id": "warmup",
@@ -1068,7 +1089,7 @@
           "protected": true,
           "items": [
             {
-              "exercise": "preacher_curl",
+              "exercise": "machine_preacher_curl",
               "reps": [
                 8,
                 12
@@ -1116,32 +1137,71 @@
           ]
         },
         {
+          "id": "iftime",
+          "type": "iftime",
+          "name": "Extra",
+          "minutes": 6,
+          "room": "Functional room",
+          "setupSeconds": 60,
+          "notInTime": true,
+          "cue": "Hard but clean: finish each minute's work with 15-20 s to spare and rest the rest. Heart rate should be past 170 by the last minutes.",
+          "rotation": [
+            {
+              "id": "wall_balls",
+              "name": "Wall balls",
+              "stations": [
+                {
+                  "name": "Wall balls x 12",
+                  "cue": "20 lb ball to the 10 ft target. Full squat, drive with the hips, catch and go straight into the next one. No wall ball or no target? 12 dumbbell thrusters with two 20s."
+                }
+              ]
+            },
+            {
+              "id": "t2b_burpees",
+              "name": "Toes-to-bar + burpees",
+              "stations": [
+                {
+                  "name": "Toes-to-bar x 6-10",
+                  "cue": "Kip from the lats, toes touch the bar between your hands. Break it into small sets before the reps fall apart; knees to elbows if they do."
+                },
+                {
+                  "name": "Burpees x 8",
+                  "cue": "Chest to the floor, jump and clap overhead. Step back and step up instead of jumping if the knee complains."
+                }
+              ]
+            },
+            {
+              "id": "jump_rope",
+              "name": "Jump rope",
+              "stations": [
+                {
+                  "name": "Jump rope, 40 s",
+                  "cue": "Double-unders if you have them: a few at a time, singles in the gaps. No rope? 40 s hard on the Echo bike."
+                }
+              ]
+            },
+            {
+              "id": "hspu_bike",
+              "name": "Handstand push-ups + Echo bike",
+              "stations": [
+                {
+                  "name": "Handstand push-ups x 3-5",
+                  "cue": "Kick up to the wall, hands a little wider than your shoulders, head to a folded mat. Strict if you can, a small kip if not. No kick-up yet? Pike push-ups with your feet on the 20 in box."
+                },
+                {
+                  "name": "Echo bike, 10-12 cal",
+                  "cue": "Arms and legs together, hard from the first second."
+                }
+              ]
+            }
+          ],
+          "note": "v1.27.0 (Cameron, Dec 2 2026: \"dont add extra workout to time. Why is it always leg curl? Lets have extra be something gymnastics or crossfit like handstand push-ups, jumpropes, wallballs etc...\"): the optional part after the finisher is a 6-minute EMOM, one option a week in turn (weeks 1, 5, 9 the first; 2, 6, 10 the second; 3, 7, 11 the third; 4, 8, 12 the fourth), half the minutes in the light week. It comes before the stretch now, so the stretch is the cool-down after it. It is never part of the session's time: not in the planned minutes, the time left or ahead and behind, and Trim leaves it alone. Two-station options alternate minute by minute. Basis: interval work at 90%+ of max heart rate raises VO2max more than steady work (Milanovic et al. 2015, Sports Med; Bacon et al. 2013, PLoS One), short low-volume efforts still count (Gillen et al. 2016, PLoS One), CrossFit-style sessions run near maximal heart rate (Claudino et al. 2018, Sports Med Open), and a skill practiced in short spaced bouts is learned better than in one long block (Lee and Genovese 1988, Res Q Exerc Sport), so the gymnastics come back every 4 weeks. It replaced 2 optional sets of leg curl (Monday keeps its 3)."
+        },
+        {
           "id": "stretch",
           "type": "stretch",
           "name": "Stretch",
           "minutes": 5
-        },
-        {
-          "id": "iftime",
-          "type": "iftime",
-          "name": "If time",
-          "minutes": 3,
-          "items": [
-            {
-              "exercise": "leg_curl",
-              "sets": 2,
-              "reps": [
-                10,
-                12
-              ],
-              "effort": {
-                "kind": "rir",
-                "min": 1,
-                "max": 1
-              },
-              "restSeconds": 60
-            }
-          ]
         }
       ],
       "goal": "Full-body power and strength. Fast, crisp cleans first, then front squat and push press, with arms and core to finish."

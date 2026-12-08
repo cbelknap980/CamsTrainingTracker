@@ -72,12 +72,18 @@ function buildRecord(draft, plan) {
   if (draft.gymSeconds != null) record.gymSeconds = draft.gymSeconds;
   // v1.18.13: the stretch was left out; the session still counts as done when all the training was
   if (draft.stretchSkipped) record.stretchSkipped = true;
+  // v1.27.0: the Extra he chose to do ({ id, name, minutes }); its minutes are not held against the plan's time
+  if (draft.extra) record.extra = draft.extra;
+  // v1.28.0: a short version, picked before the start or during ({ minutes, fullSeconds, when }); finished, it is complete
+  if (draft.short) record.short = draft.short;
   if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; }
   if (!record.id || draft.recordId) record.id = draft.recordId || record.id;
   return record;
 }
 
 /** v1.18: seconds in the gym, start to finish. Sessions saved before v1.18 have working time and paused time only. */
+/** v1.27.0: seconds of the optional Extra done in a session (kept out of the plan's time). */
+export const extraSecondsOf = r => (r && r.extra && r.extra.minutes > 0 ? r.extra.minutes * 60 : 0);
 export const gymSecondsOf = r => (r && r.gymSeconds != null ? r.gymSeconds : ((r && r.actualSeconds) || 0) + ((r && r.pausedSeconds) || 0));
 /** v1.18: seconds paused while in the gym (a long gap with the app closed is neither gym time nor a pause in it). */
 export const pausedInGym = r => Math.max(0, gymSecondsOf(r) - ((r && r.actualSeconds) || 0));
@@ -123,7 +129,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
   async function paint() {
     const { record, result } = await previewSession(draft, { plan, rules });
     container.innerHTML = '';
-    const over = record.actualSeconds - record.plannedSeconds;
+    const over = record.actualSeconds - extraSecondsOf(record) - record.plannedSeconds;
     container.appendChild(el('div', { class: 'card' }, [
       el('h1', {}, 'Review and save'),
       el('p', { class: 'muted', id: 'review-time' }, `${record.sessionName} · week ${record.week} · ${fmtMinutes(record.actualSeconds)} (plan ${fmtMinutes(record.plannedSeconds)}, ${over >= 0 ? '+' : '−'}${Math.round(Math.abs(over) / 60)})${pausedInGym(record) > 30 ? ` · ${fmtLong(gymSecondsOf(record))} in the gym` : ''}${record.status !== 'complete' ? ' · ended early' : ''}`),
@@ -275,7 +281,7 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
   container.innerHTML = '';
   const n = sessionNumbers(record, prev);
   const { done, planned } = n;
-  const over = record.actualSeconds - record.plannedSeconds;
+  const over = record.actualSeconds - extraSecondsOf(record) - record.plannedSeconds;
   // v1.14: one card worth keeping. The numbers roll up, volume is compared with the same session last time,
   // records get a badge, the week's rings sit underneath, and Save image makes a picture of it.
   const num = (value, fmt) => { const b = el('b', {}, ''); countUp(b, value, fmt ? { fmt } : {}); return b; };
@@ -283,16 +289,19 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
   const stats = el('div', { class: 'card done-card', id: 'done-card' }, [
     record.status === 'complete' ? el('div', { class: 'done-check' }, [icon('check')]) : null,
     el('h1', {}, record.status === 'complete' ? 'Session done' : 'Session ended early'),
-    el('p', { class: 'muted', style: 'margin:0' }, `${record.sessionName} · ${fmtDate(record.date)} · week ${record.week}${record.stretchSkipped ? ' · stretch skipped' : ''}`),
+    el('p', { class: 'muted', style: 'margin:0' }, `${record.sessionName} · ${fmtDate(record.date)} · week ${record.week}${record.short ? ` · short version, ${record.short.minutes} min` : ''}${record.stretchSkipped ? ' · stretch skipped' : ''}`),
     (planned - done > 0) ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `${planned - done} ${planned - done === 1 ? 'set was' : 'sets were'} not done. ${planned - done === 1 ? 'It is' : 'They are'} on this week's catch-up list on Home.`) : null,
     el('div', { class: 'done-stats' }, [
       tile(done === planned ? ' good' : '', done, `/ ${planned}`, 'sets logged'),
       tile('', Math.round(record.actualSeconds / 60), 'min', `plan ${fmtMinutes(record.plannedSeconds)}, ${over >= 0 ? '+' : '−'}${Math.round(Math.abs(over) / 60)}`),
-      n.volume ? tile(n.change > 0 ? ' good' : '', n.volume, 'lb', n.change != null ? `${n.change >= 0 ? '+' : '−'}${Math.abs(n.change)}% vs last time` : 'lifted', v => Math.round(v).toLocaleString()) : null,
+      // v1.28.0: next to a short version (today or last time) the volume is not compared, since less work was planned
+      n.volume ? tile(n.change > 0 ? ' good' : '', n.volume, 'lb', n.change != null ? `${n.change >= 0 ? '+' : '−'}${Math.abs(n.change)}% vs last time` : n.shortDay ? 'short day, not compared' : 'lifted', v => Math.round(v).toLocaleString()) : null,
       // v1.18: with a pause in it, the time in the gym next to the working time (it used to show the pause alone)
       pausedInGym(record) > 30 ? el('div', { class: 'done-stat', id: 'gym-stat' }, [el('div', { class: 'ds-num' }, [num(Math.round(gymSecondsOf(record) / 60)), el('small', {}, 'min')]), el('span', {}, `in the gym, ${Math.max(1, Math.round(pausedInGym(record) / 60))} paused`)]) : null
     ]),
-    record.trims.length ? el('p', { class: 'done-trims' }, [el('b', {}, 'Trimmed: '), record.trims.join('; ')]) : null,
+    // v1.28.0: one line per cut, so a short version reads as a list instead of one long sentence
+    record.trims.length ? el('div', { class: 'done-trims', id: 'done-trims' }, [el('b', {}, record.short ? 'Cut to fit your time' : 'Trimmed'), el('ul', {}, record.trims.map(t => el('li', {}, t)))]) : null,
+    record.extra ? el('p', { class: 'done-trims', id: 'done-extra' }, [el('b', {}, 'Extra: '), `${record.extra.name}, ${record.extra.minutes} min (not counted against the plan's time)`]) : null,
     rings ? ringsCard(rings, { compact: true }) : null
   ]);
   const prs = (record.prs || []).length ? el('div', { class: 'card pr-card', id: 'pr-card' }, [

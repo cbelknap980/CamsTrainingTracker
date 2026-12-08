@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.17",
+  "rulesVersion": "1.19",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
     "default": 5,
@@ -151,9 +151,9 @@
     "description": "Trim to fit, applied in order when the projected finish is past the cap. Cameron confirms before it applies.",
     "order": [
       "rests",
-      "finisherRounds",
-      "ifTime"
+      "finisherRounds"
     ],
+    "ifTimeDescription": "v1.27.0 (Cameron, Dec 2: \"dont add extra workout to time\"): the optional Extra is not part of the session's time, so cutting it saves nothing and ifTime is out of the order. Its rests are never shortened either.",
     "restCutFraction": 0.25,
     "minRestSeconds": 30,
     "minFinisherRounds": 1,
@@ -161,6 +161,20 @@
       "stretch",
       "warmup"
     ]
+  },
+  "shortOnTime": {
+    "description": "v1.28.0 (Cameron, Dec 4: \"Make sure to always offer a trim feature or fast workout feature when I have limited time\"). Before a workout the start page offers the time he has (every 5 min between the full session and the fastest version, then Fastest); during one the menu and a scissors chip by the clock always offer Short on time, with Back on plan (Trim to fit) first when he is behind. What is left is fitted to the time by cutting in this order and stopping once it fits. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed, as Trim to fit does, so they are not logged, are not owed by Catch-up and are never judged by progression; a shortened session that is finished is complete.",
+    "order": ["extra", "rests", "stretch", "finisherRound", "engineHalf", "accessorySets", "finisherRounds", "engine"],
+    "restCutFraction": 0.33,
+    "minRestSeconds": 45,
+    "mainRestCutFraction": 0.25,
+    "mainRestFloorSeconds": 120,
+    "minFinisherRounds": 1,
+    "engineKeepFraction": 0.5,
+    "accessoryMinSets": 2,
+    "stepMinutes": 5,
+    "maxChoices": 4,
+    "sources": "Iversen et al. 2021, Sports Med (time-efficient training: keep the multi-joint lifts, cut sets and rest on the rest, supersets); Androulakis-Korakakis et al. 2020, Sports Med (even one hard set of a lift keeps 1RM strength rising in trained men, so a shorter day still counts); Schoenfeld et al. 2016, JSCR (3 min rests beat 1 min for strength and size, so rests before main lifts keep 2 min or more); Van Hooren and Peake 2018, Sports Med (a cool-down does not help recovery, so the stretch can move to later); Gillen et al. 2016 (short hard efforts still count, so the Engine is halved before it goes)."
   },
   "timing": {
     "transitionSeconds": 30,
@@ -195,7 +209,10 @@
       "bodyweight": 15
     },
     "switchSeconds": 12,
+    "setupSecondsDescription": "v1.27.0: an exercise in plan.json with setupSeconds gets that much set-up before its first set in place of its equipment's firstSetSetupSeconds (the machine preacher curl, 90 s: the walk to the machine and the seat). Time learned from his pace (pacing.js) still comes first.",
     "getReadySeconds": 5,
+    "skipToReady": true,
+    "skipToReadyDescription": "v1.27.0 (Cameron, Dec 2: \"for skip rest functionality, make sure to start the 5sec pre set timer vs going straight into workout\"): Skip rest (and Start now on a set-up countdown) jumps to the get-ready count, the last getReadySeconds, instead of starting the set. During the get-ready count the button reads Start now and starts it at once. false goes back to starting the set straight away.",
     "extendSeconds": 15,
     "rampSetSeconds": 30,
     "confirmSetup": "exercise",
