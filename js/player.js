@@ -1050,19 +1050,31 @@ export class Player {
     if (typeof document !== 'undefined') toast(`Trimmed about ${Math.max(1, Math.round(res.savedSeconds / 60))} min`);
   }
 
-  // ---- equipment taken: do something else now (v1.5 a later block; v1.18 also inside a finisher) ----
+  // ---- equipment taken: do something else now (v1.5 a later block; v1.18 also inside a finisher; v1.28.1 everywhere) ----
   blockSetNames(blockId) {
     return [...new Set(this.steps.filter(st => st.blockId === blockId && st.kind === 'set').map(st => st.name))];
   }
-  blockTitle(blockId) {
+  /** The Equipment taken sheet's name for a block: "Block C", "the finisher", "Engine (functional room)". */
+  swapBlockName(blockId) {
     const first = this.steps.find(st => st.blockId === blockId);
-    const letter = first && /^[A-Z]$/.test(first.blockName);
-    return `${letter ? 'Block ' + first.blockName : (first ? first.blockName : blockId)}: ${this.blockSetNames(blockId).join(', ')}`;
+    if (!first) return blockId;
+    if (/^[A-Z]$/.test(first.blockName)) return 'Block ' + first.blockName;
+    return first.blockType === 'finisher' ? 'the finisher' : (first.blockName || blockId);
+  }
+  blockTitle(blockId) {
+    const names = this.blockSetNames(blockId);
+    const name = this.swapBlockName(blockId).replace(/^the f/, 'F');
+    return names.length ? `${name}: ${names.join(', ')}` : name;
   }
   /**
-   * What can be done now instead of the set coming up.
-   * v1.18 (Cameron: "I don't see equipment taken on the standing calf raise finisher"): inside a finisher, another
-   * exercise of this round first, or this exercise after the last round. v1.5: a later block that has not been started.
+   * What can be done now instead of the set coming up, from any countdown into a set.
+   * v1.5: a later block that has not been started. v1.18 (Cameron: "I don't see equipment taken on the standing calf
+   * raise finisher"): inside a finisher, another exercise of this round first, or this exercise after the last round.
+   * v1.28.1 (Cameron, Dec 7: "I dont always see option for (excersise taken) move to next and come back"; that night
+   * the leg curl came 6 min after his first split squat set and that rest had no Equipment taken): it was offered only
+   * in front of a block or inside a finisher. Now also inside a superset (the other lift first, or this lift after
+   * the other lift's sets) and in a block that is under way (a later block now, the rest of this block right after
+   * it), and the Engine when it is the next block.
    */
   /** The swaps open from the countdown at `at` (this one by default) into the set after it. */
   swapChoices(at = this.s.idx) {
@@ -1070,8 +1082,8 @@ export class Player {
     const n = at + 1;
     const cur = this.steps[n];
     const out = [];
+    const open = st => st.kind === 'set' && st.blockId === cur.blockId && !st.done && !st.skipped;
     if (cur.blockType === 'finisher' && cur.exerciseId) {
-      const open = st => st.kind === 'set' && st.blockId === cur.blockId && !st.done && !st.skipped;
       const seen = new Set([cur.exerciseId]);
       for (let i = n + 1; i < this.steps.length; i++) {
         const st = this.steps[i];
@@ -1083,31 +1095,114 @@ export class Player {
       const mine = this.steps.filter((st, i) => i >= n && open(st) && st.exerciseId === cur.exerciseId);
       const others = this.steps.some((st, i) => i > n && open(st) && st.exerciseId !== cur.exerciseId);
       if (others) out.push({ kind: 'later', exerciseId: cur.exerciseId, title: `Do ${cur.name} after the last round`, sub: mine.length === 1 ? 'This set moves to the end of the finisher' : `Its ${mine.length} sets move to the end of the finisher` });
+    } else if (cur.blockType === 'superset' && cur.exerciseId && !this.steps.some((st, i) => i >= n && st.blockId === cur.blockId && st.kind === 'set' && st.ramp)) {
+      // v1.28.1: the other lift's next set first (it is in this round, or the next round when this is the second lift)
+      for (let i = n + 1; i < this.steps.length; i++) {
+        const st = this.steps[i];
+        if (st.blockId !== cur.blockId || (st.kind === 'set' && st.exerciseId === cur.exerciseId)) break;
+        if (!open(st)) continue;
+        out.push({ kind: 'first', idx: i, title: `Do ${st.name} first`, sub: `${cur.name} comes right after it` });
+        break;
+      }
+      const mine = this.steps.filter((st, i) => i >= n && open(st) && st.exerciseId === cur.exerciseId);
+      const others = this.steps.filter((st, i) => i > n && open(st) && st.exerciseId !== cur.exerciseId);
+      if (others.length) {
+        const after = [...new Set(others.map(st => st.name))].join(' and ');
+        const where = this.swapBlockName(cur.blockId);
+        out.push({ kind: 'later', exerciseId: cur.exerciseId, title: `Do ${cur.name} after the ${after} sets`, sub: mine.length === 1 ? `This set moves to the end of ${where}` : `Its ${mine.length} sets move to the end of ${where}` });
+      }
     }
+    let curEnd = n; while (curEnd < this.steps.length && this.steps[curEnd].blockId === cur.blockId) curEnd++;
+    // v1.28.1: from inside a block that is under way too; what is left of it comes right after the one picked
+    const underWay = this.steps[at].blockId === cur.blockId;
+    const names = this.blockSetNames(cur.blockId);
+    const where = this.swapBlockName(cur.blockId);
+    const sub = underWay ? `The rest of ${where} comes right after it`
+      : (names.length > 2 ? `${where.replace(/^the f/, 'The f')} moves to right after it` : `${names.join(' and ')} ${names.length > 1 ? 'move' : 'moves'} to right after it`);
     const seenBlocks = new Set([cur.blockId]);
     for (let i = n; i < this.steps.length; i++) {
       const st = this.steps[i];
       if (seenBlocks.has(st.blockId)) continue;
       seenBlocks.add(st.blockId);
-      if (!['straight', 'superset', 'finisher'].includes(st.blockType) || st.iftime) continue;
+      // the Engine only when it is next: going to it and back is "move to the next thing and come back"
+      const engine = st.blockType === 'emom' && i === curEnd;
+      if (!(['straight', 'superset', 'finisher'].includes(st.blockType) || engine) || st.iftime) continue;
       let to = i; while (to < this.steps.length && this.steps[to].blockId === st.blockId) to++;
       const part = this.steps.slice(i, to);
-      if (part[0].kind !== 'set' || part.some(x => x.done || x.skipped)) continue;
-      // only from the countdown in front of a block: a block that is under way stays in one piece
-      if (this.steps[at].blockId === cur.blockId) continue;
-      out.push({ kind: 'block', blockId: st.blockId, from: i, to, title: this.blockTitle(st.blockId), sub: `${this.blockSetNames(cur.blockId).join(' and ')} ${this.blockSetNames(cur.blockId).length > 1 ? 'move' : 'moves'} to right after it` });
+      if (!(part[0].kind === 'set' || (engine && part[0].kind === 'timed')) || part.some(x => x.done || x.skipped)) continue;
+      out.push({ kind: 'block', blockId: st.blockId, from: i, to, title: this.blockTitle(st.blockId), sub });
     }
     return out;
   }
-  openSwap() {
-    const choices = this.swapChoices();
+  /**
+   * v1.28.1: the sheet opens from the countdown into the set, or from the set itself before it is logged (sets on
+   * dumbbells, machines and cables start on their own since v1.21.0, so he is often already in the set when he gets
+   * to the station). From the set, a pick steps back to its countdown first; Cancel leaves the set running.
+   */
+  swapAt() {
+    const s = this.step;
+    if (s && s.kind === 'set' && !s.done && this.s.idx > 0 && this.leadsIntoSet(this.s.idx - 1)) return this.s.idx - 1;
+    return this.s.idx;
+  }
+  openSwap(at = this.swapAt()) {
+    const choices = this.swapChoices(at);
     if (!choices.length) { toast('Nothing later in this session to swap with'); return; }
+    const pick = c => {
+      closeModal();
+      if (at !== this.s.idx) { if (at !== this.s.idx - 1) return; this.back(); }
+      this.doSwap(c);
+    };
     showModal(el('div', {}, [
       el('h2', {}, 'Equipment taken?'),
       el('p', { class: 'muted' }, 'Pick what to do now.'),
-      el('div', { class: 'menu' }, choices.map(c => el('button', { class: 'menu-item swap-choice', 'data-kind': c.kind, onclick: () => { closeModal(); this.doSwap(c); } }, [icon('skip'), el('span', { class: 'swap-text' }, [el('b', {}, c.title), c.sub ? el('small', {}, c.sub) : null])]))),
+      el('div', { class: 'menu' }, choices.map(c => el('button', { class: 'menu-item swap-choice', 'data-kind': c.kind, onclick: () => pick(c) }, [icon('skip'), el('span', { class: 'swap-text' }, [el('b', {}, c.title), c.sub ? el('small', {}, c.sub) : null])]))),
       el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Cancel')
     ]));
+  }
+  /**
+   * v1.28.1: a superset's sets from `n` on, in the order `arrange` gives, with the rests made again from the plan's:
+   * the other lift comes after the rest its lift has in the plan, the same lift again after a round's rest (both
+   * rests: 30 + 75 s on the RDL and calf raise). A set keeps the timed step that follows it (the dead hang after the
+   * last pull-up set).
+   */
+  supersetOrder(steps, n, bid, arrange) {
+    let last = -1;
+    steps.forEach((x, i) => { if (i >= n && x.blockId === bid && (x.kind === 'set' || x.kind === 'timed')) last = i; });
+    if (last < n) return null;
+    const units = [];
+    for (let i = n; i <= last; i++) {
+      const x = steps[i];
+      if (x.kind === 'set') units.push([x]);
+      else if (x.kind === 'timed' && units.length) units[units.length - 1].push(x);
+    }
+    const base = x => Math.max(0, (x.seconds || 0) - (x.setupSeconds || 0));
+    const restAfter = {};
+    steps.forEach((x, i) => {
+      if (x.blockId !== bid || x.kind !== 'set' || x.ramp || !x.exerciseId || restAfter[x.exerciseId] != null) return;
+      let j = i + 1; while (steps[j] && steps[j].blockId === bid && steps[j].kind === 'timed') j++;
+      const r = steps[j];
+      if (r && r.blockId === bid && r.kind === 'rest' && !r.lead) restAfter[x.exerciseId] = base(r);
+    });
+    const rests = Object.values(restAfter);
+    const round = rests.reduce((a, b) => a + b, 0) || 120;
+    const gap = (a, b) => (a === b ? round : (restAfter[a] != null ? restAfter[a] : Math.round(round / 2)));
+    const tpl = steps.find(x => x.blockId === bid) || {};
+    const ordered = arrange(units);
+    if (!ordered) return null;
+    // the rest under way, when it is this block's, becomes the rest from the last set done to the new first one
+    const now = steps[n - 1];
+    let prev = null;
+    for (let i = n - 2; i >= 0 && !prev; i--) if (steps[i].blockId === bid && steps[i].kind === 'set' && !steps[i].ramp) prev = steps[i];
+    if (now && now.kind === 'rest' && !now.lead && now.blockId === bid && prev) {
+      now.seconds = gap(prev.exerciseId, ordered[0][0].exerciseId);
+      now.setupSeconds = 0; now.setupFor = null; now.setupExercise = null;
+    }
+    const seg = [];
+    ordered.forEach((u, k) => {
+      if (k) seg.push({ ...blankStep(), kind: 'rest', blockId: bid, blockName: tpl.blockName, blockType: tpl.blockType, name: 'Rest', seconds: gap(ordered[k - 1][0].exerciseId, u[0].exerciseId), countdown: true, trimKind: 'rest', protectedBlock: !!tpl.protectedBlock });
+      seg.push(...u);
+    });
+    return [...steps.slice(0, n), ...seg, ...steps.slice(last + 1)];
   }
   doSwap(c) {
     const steps = this.steps;
@@ -1118,7 +1213,21 @@ export class Player {
     const before = JSON.parse(JSON.stringify(steps));     // Undo puts the session back exactly as it was
     let order;
     let label;
-    if (c.kind === 'first') {
+    if (c.kind === 'first' && cur.blockType === 'superset') {
+      const pick = steps[c.idx];
+      if (!pick || pick.kind !== 'set' || pick.done) return;
+      order = this.supersetOrder(steps, n, cur.blockId, units => {
+        const k = units.findIndex(u => u[0] === pick);
+        return k > 0 ? [units[k], ...units.filter((u, i) => i !== k)] : null;
+      });
+      if (!order) return;
+      label = `${pick.name} first`;
+    } else if (c.kind === 'later' && cur.blockType === 'superset') {
+      const moves = u => u[0].exerciseId === c.exerciseId && !u[0].done && !u[0].skipped && !u[0].ramp;
+      order = this.supersetOrder(steps, n, cur.blockId, units => (units.some(moves) && units.some(u => !moves(u)) ? [...units.filter(u => !moves(u)), ...units.filter(moves)] : null));
+      if (!order) return;
+      label = `${cur.name} after the other sets`;
+    } else if (c.kind === 'first') {
       const pick = steps[c.idx];
       if (!pick || pick.kind !== 'set' || pick.done) return;
       order = steps.filter(x => x !== pick);
@@ -1145,8 +1254,19 @@ export class Player {
       if (c.from < xEnd) return;
       order = [...steps.slice(0, n), ...steps.slice(c.from, c.to), ...steps.slice(n, xEnd), ...steps.slice(xEnd, c.from), ...steps.slice(c.to)];
       label = `${c.title.split(':')[0]} now`;
+      // v1.28.1: from a rest inside a block, that rest becomes the set-up for the block picked, as between two blocks
+      // (165 s of squat rest plus 60 s of set-up was too long a wait)
+      const now = steps[at];
+      if (now.kind === 'rest' && !now.lead && now.blockId === cur.blockId) {
+        const t = (this.settings && this.settings.transitionSeconds) || this.rules.timing.transitionSeconds || 30;
+        Object.assign(now, { kind: 'transition', name: 'Set up for the next block', seconds: t, baseSeconds: t, setupFor: null, setupSeconds: 0, setupExercise: null, trimKind: null });
+      }
     }
     // every set gets its countdown again: set-up time goes to whichever exercise now comes first
+    const ledTo = new Map(steps.map((st, i) => [st, steps[i + 1]]));
+    // v1.28.1: the name each block's set-up countdown had ("Set up for engine (functional room)")
+    const setupName = {};
+    steps.forEach((st, i) => { const nx = steps[i + 1]; if (nx && st.kind === 'transition' && !st.lead && !st.change && /^Set up for /.test(st.name) && st.blockId !== nx.blockId) setupName[nx.blockId] = st.name; });
     const head = order.slice(0, at);
     const seen = head.filter(x => x.kind === 'set' && x.exerciseId).map(x => x.exerciseId);
     const next = [...head, ...leadIns({ plan: this.plan, rules: this.rules, pacing: this.pacing }, order.slice(at), seen)];
@@ -1154,8 +1274,10 @@ export class Player {
     next.forEach((st, i) => {
       st.idx = i;
       const nx = next[i + 1];
-      if (!nx || st.kind !== 'transition' || st.lead || st.change || !/^Set up for /.test(st.name)) return;
-      if (nx.kind === 'set') st.name = `Set up for ${[...new Set(next.filter(o => o.blockId === nx.blockId && o.kind === 'set').map(o => o.name))].join(' + ')}`;
+      // v1.28.1: one that still leads into the same step keeps its name ("Set up for finisher: ...")
+      if (!nx || st.kind !== 'transition' || st.lead || st.change || !/^Set up for /.test(st.name) || ledTo.get(st) === nx) return;
+      if (setupName[nx.blockId] && st.blockId !== nx.blockId) st.name = setupName[nx.blockId];
+      else if (nx.kind === 'set') st.name = `Set up for ${[...new Set(next.filter(o => o.blockId === nx.blockId && o.kind === 'set').map(o => o.name))].join(' + ')}`;
       else if (nx.kind === 'stretch') st.name = 'Set up for the stretch block';
       else if (nx.blockType === 'emom') st.name = `Set up for ${(nx.blockName || 'the Engine').toLowerCase()}`;
       else st.name = `Set up for ${nx.name}`;
@@ -1176,9 +1298,9 @@ export class Player {
     const behind = p.deltaSeconds >= 60 || p.overCapSeconds > 0;
     const s = this.step;
     const item = (ic, label, fn, cls) => el('button', { class: 'menu-item ' + (cls || ''), onclick: () => { closeModal(); fn(); } }, [icon(ic), el('span', {}, label)]);
-    // v1.18: the set has started and the equipment turns out to be taken: step back to its countdown and choose there.
-    // Offered only when that countdown has a swap (it stepped back first and then found none, dropping the set)
-    const onSet = s && s.kind === 'set' && !s.done && this.s.idx > 0 && this.swapChoices(this.s.idx - 1).length > 0;
+    // v1.18: the set has started and the equipment turns out to be taken: the choices of its countdown (swapAt).
+    // Offered only when there is a swap (it stepped back first and then found none, dropping the set)
+    const canSwap = this.swapChoices(this.swapAt()).length > 0;
     const cue = this.cueStep();
     showModal(el('div', {}, [
       el('div', { class: 'menu' }, [
@@ -1186,8 +1308,7 @@ export class Player {
         item('list', 'Whole workout: sets and weights', () => this.openPlan()),
         cue ? item('plan', `Cues: ${cue.name}`, () => this.openCues(cue), 'cues-item') : null,
         this.s.idx > 0 ? item('back', 'Back one step', () => this.back()) : null,
-        this.swapChoices().length ? item('skip', 'Equipment taken: do something else now', () => this.openSwap()) : null,
-        onSet ? item('skip', 'Equipment taken: do something else now', () => { this.back(); this.openSwap(); }) : null,
+        canSwap ? item('skip', 'Equipment taken: do something else now', () => this.openSwap(), 'swap-item') : null,
         // v1.28.0: always on offer while there is something to cut, not only when behind
         behind ? item('scissors', `Trim to fit (${Math.round(Math.max(p.deltaSeconds, p.overCapSeconds) / 60)} min over)`, () => this.openTrim(), 'trim-item')
           : (this.canShorten() ? item('scissors', 'Short on time: trim the rest', () => this.openTrim(), 'trim-item') : null),
@@ -1975,7 +2096,9 @@ export class Player {
       actions.appendChild(el('div', { class: 'secondary' }, [
         this.isAutoSet(s) ? el('button', { class: 'btn', id: 'extend-btn', onclick: () => this.addSeconds(this.rules.timing.extendSeconds) }, [icon('plus'), `${this.rules.timing.extendSeconds} s`]) : null,
         el('button', { class: 'btn', onclick: () => this.toggleEdit() }, [icon('edit'), this.editOpen ? 'Hide' : 'Edit']),
-        el('button', { class: 'btn', onclick: () => this.skip() }, [icon('skip'), 'Skip'])
+        el('button', { class: 'btn', onclick: () => this.skip() }, [icon('skip'), 'Skip']),
+        // v1.28.1: on the set too, until it is logged (quick set-ups start the set on their own)
+        !s.done && this.swapChoices(this.swapAt()).length ? el('button', { class: 'btn', id: 'swap-btn', onclick: () => this.openSwap() }, 'Taken') : null
       ]));
     } else if (s.kind === 'decision') {
       actions.appendChild(el('button', { class: 'btn primary', onclick: this.mainTap(() => this.decide(true)) }, 'Do it'));
