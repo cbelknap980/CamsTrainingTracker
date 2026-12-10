@@ -3,6 +3,10 @@
 
 import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad } from './data.js';
 import { effectiveTarget, targetRepBounds } from './progression.js';
+import { emomMinutesFor, stationFor, stationLabel, targetFor as stationTargetFor, engineGear } from './engine.js';
+
+// v1.29.0: the Engine's week and station helpers live in engine.js; Plan and the tests still import them from here
+export { emomMinutesFor, stationFor };
 
 /**
  * v1.9: coach check-ins move rest times in small steps. restAdjust = { exerciseId | 'session:<id>': seconds }.
@@ -43,8 +47,9 @@ export function applyRestAdjust(session, restAdjust) {
  *         before the next stretch), where (a line under the name, "Both legs at once"), setupExercise, learned
  *         (the set's time follows Cameron's pace, see pacing.js) }
  * `pacing` (v1.18) = { exerciseId: { repSeconds, setupSeconds } } from pacing.js; left out, every time comes from the rules.
+ * `engine` (v1.29.0) = engine.js engineTargets() for this week; left out, the Engine shows the plan's starting targets.
  */
-export function buildTimeline({ plan, rules, settings, sessionId, session: custom, week, targets, history, pacing }) {
+export function buildTimeline({ plan, rules, settings, sessionId, session: custom, week, targets, history, pacing, engine }) {
   // v1.8: `session` can be passed in directly (the catch-up session is built on the fly, it is not in plan.json)
   const raw = custom || plan.sessions.find(s => s.id === sessionId);
   if (!raw) throw new Error(`Unknown session ${sessionId}`);
@@ -54,7 +59,7 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
   const t = rules.timing;
   const transitionSeconds = (settings && settings.transitionSeconds) || t.transitionSeconds;
   const steps = [];
-  const ctx = { plan, rules, settings, week, phase, targets: targets || {}, history: history || {}, steps, transitionSeconds, exactSets: !!session.catchUp, pacing: pacing || null };
+  const ctx = { plan, rules, settings, week, phase, targets: targets || {}, history: history || {}, steps, transitionSeconds, exactSets: !!session.catchUp, pacing: pacing || null, engine: engine || null };
 
   const blocks = session.blocks;
   blocks.forEach((block, bi) => {
@@ -75,9 +80,12 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
     const added = steps.length > before;
     if (added && !isLast && blocks[bi + 1].type !== 'iftime') {
       const next = blocks[bi + 1];
+      // v1.29.0: into the Engine, the bell and the sled load to have ready ("Grab the 35 lb kettlebell. ...")
+      const gear = next.type === 'emom' ? emomGear(ctx, next) : '';
       push(ctx, {
         kind: 'transition', blockId: block.id, blockName: block.name, blockType: block.type,
-        name: `Set up for ${nextBlockLabel(plan, next)}`, seconds: transitionSeconds, countdown: true, trimKind: null
+        name: `Set up for ${nextBlockLabel(plan, next)}`, seconds: transitionSeconds, countdown: true, trimKind: null,
+        ...(gear ? { cue: gear } : {})
       });
     }
   });
@@ -398,17 +406,13 @@ function addFinisher(ctx, block) {
   }
 }
 
-// ---- stretch block ----
 // ---- v1.11 EMOM (the Engine): one 60 s timed step per minute, stations in rotation ----
-// block.schedule = [{ weeks, minutes } | { weeks, test: { name, seconds, cue } }]; weeks not listed use block.minutes.
-export function emomMinutesFor(block, week) {
-  const row = (block.schedule || []).find(r => r.weeks.includes(week));
-  if (row && row.test) return { minutes: 0, test: row.test };
-  return { minutes: row ? row.minutes : block.minutes, test: null };
-}
-/** v1.21.0: a station with `alt` = { weeks, name, cue } is swapped for it in those weeks (rower and sled weeks). */
-export function stationFor(st, week) {
-  return st && st.alt && Array.isArray(st.alt.weeks) && st.alt.weeks.includes(week) ? { ...st, name: st.alt.name, cue: st.alt.cue || st.cue } : st;
+// Week minutes (block.schedule) and the rower/sled weeks (station alt) are in engine.js.
+/** v1.29.0: the gear line for the set-up into the Engine this week ('' in a test week or with nothing to load). */
+function emomGear(ctx, block) {
+  const { minutes } = emomMinutesFor(block, ctx.week);
+  if (!minutes) return '';
+  return engineGear((block.stations || []).map(st => { const spec = stationFor(st, ctx.week); return { spec, target: stationTargetFor(spec, ctx.engine) }; }));
 }
 function addEmom(ctx, block) {
   const { minutes, test } = emomMinutesFor(block, ctx.week);
@@ -423,12 +427,18 @@ function addEmom(ctx, block) {
   const rounds = Math.ceil(minutes / n);
   for (let m = 0; m < minutes; m++) {
     const st = stationFor(stations[m % n], ctx.week);
+    // v1.29.0 (Cameron, Dec 9: "For engine, we don't have targets outside of row. Fix."): every station names its
+    // target ("Kettlebell swings, 35 lb × 12"), from his last Engine (engine.js) or the plan's start
+    const target = st.id ? stationTargetFor(st, ctx.engine) : null;
     push(ctx, { kind: 'timed', blockId: block.id, blockName: block.name, blockType: 'emom',
-      name: `Min ${m + 1} of ${minutes}: ${st.name}`, seconds: 60, countdown: true,
+      name: `Min ${m + 1} of ${minutes}: ${target ? stationLabel(st, target) : st.name}`, seconds: 60, countdown: true,
       cue: st.cue || block.cue || '', setIndex: m + 1, setCount: minutes,
-      round: Math.floor(m / n) + 1, roundCount: rounds });
+      round: Math.floor(m / n) + 1, roundCount: rounds,
+      ...(target ? { stationId: st.id, stationName: st.name, measure: st.measure, stationTarget: target } : {}) });
   }
 }
+
+// ---- stretch block ----
 
 // v1.18: a stretch done one side at a time is one step (left, a short change-over, right) so the screen can show
 // both sides; a short change-over step sits between two stretches so each hold gets its full time.

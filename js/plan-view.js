@@ -17,6 +17,7 @@ import { TAGS, thread } from './coach.js';
 import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
 import { stationFor, emomMinutesFor, extraFor } from './builder.js';
+import { engineTargets, stationLabel, targetFor } from './engine.js';
 
 const DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
 const when = iso => { const d = new Date(iso); return `${fmtDate(toISODate(d))}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
@@ -128,10 +129,14 @@ function sessionCard(data, s, onEx) {
         continue;
       }
       rows.push(el('div', { class: 'ex-blk' }, `${b.name} · EMOM ${wk.minutes || b.minutes} min${b.room ? ` · ${b.room}` : ''}`));
+      // v1.29.0: every station with its target for that week (from his last Engine, or the plan's start)
+      const eng = data.rules ? engineTargets({ plan, rules: data.rules, sessions, week }) : null;
       st.forEach((x0, i) => {
         const x = stationFor(x0, week);
+        const label = x.id ? stationLabel(x, targetFor(x, eng)) : x.name;
+        const why = x.id && eng && eng[x.id] && eng[x.id].from === 'log' && eng[x.id].why ? ` Last time: ${eng[x.id].why}.` : '';
         const other = x0.alt ? (x === x0 ? `Weeks ${x0.alt.weeks.join(', ')}: ${x0.alt.name}.` : `Other weeks: ${x0.name}.`) : '';
-        rows.push(el('div', { class: 'ex-emom' }, [el('span', {}, `Minute ${i + 1}: ${x.name}`), x.cue ? el('span', { class: 'muted' }, `${x.cue}${other ? ' ' + other : ''}`) : null]));
+        rows.push(el('div', { class: 'ex-emom', 'data-station': x.id || '' }, [el('span', {}, `Minute ${i + 1}: ${label}`), x.cue || why || other ? el('span', { class: 'muted' }, `${x.cue || ''}${why}${other ? ' ' + other : ''}`.trim()) : null]));
       });
       continue;
     }

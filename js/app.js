@@ -24,6 +24,8 @@ import { el, toast, showModal, closeModal, confirmDialog, installHaptics, setHap
 import { weekRings, ringsCard, proteinRing } from './rings.js';
 import { renderNutritionTab, proteinHomeCard, proteinToday, refreshRemoteNote } from './nutrition-view.js';
 import { flaggedGroups, applyNumberFix, rateSavedSet, impossibleNumber } from './sanity.js';
+import { engineTargets } from './engine.js';
+import { engineCard, engineSummary } from './engine-view.js';
 
 const view = document.getElementById('view');
 let D = null; // { plan, rules, settingsDefaults, architecture }
@@ -827,6 +829,8 @@ async function previewSession(sessionRef, week) {
   const lastTime = lastResults(sessions);
   // v1.18: set and set-up times that follow his pace (pacing.js)
   const pacing = learnPacing({ sessions, plan: D.plan, rules: D.rules, settings });
+  // v1.29.0: each Engine station's target this week, from his last Engine (engine.js)
+  const engine = engineTargets({ plan: D.plan, rules: D.rules, sessions, week });
   // v1.8: a session id from the plan, or a session object (the catch-up session is built on the fly)
   const session = typeof sessionRef === 'string' ? sessionById(D.plan, sessionRef) : sessionRef;
   const phase = phaseForWeek(D.plan, week);
@@ -837,7 +841,7 @@ async function previewSession(sessionRef, week) {
     for (const [id, w] of Object.entries(weights)) if (w != null) t[id] = { ...(t[id] || {}), weight: w };
     return t;
   };
-  let tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, pacing });
+  let tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, pacing, engine });
   for (const st of tl.steps) {
     if (st.kind !== 'set' || st.ramp || !st.exerciseId || st.exerciseId in weights) continue;
     const ex = D.plan.exercises[st.exerciseId];
@@ -851,14 +855,14 @@ async function previewSession(sessionRef, week) {
   // time he has, picked here; null = the whole session
   let shortPick = null;
   const paint = () => {
-    tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), pacing });
+    tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), pacing, engine });
     const fullTl = tl;
     const shorts = shortOptions({ steps: fullTl.steps, rules: D.rules, plan: D.plan });
     const chosen = shortPick != null ? shorts.find(o => o.minutes === shortPick) : null;
     if (!chosen) shortPick = null;
     else tl = shortTimeline(fullTl, chosen);
     // what the learned times change, against the same session built from the rules alone
-    const paceLines = Object.keys(pacing).length ? pacingLines(buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights() }), tl) : [];
+    const paceLines = Object.keys(pacing).length ? pacingLines(buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), engine }), tl) : [];
     const y = window.scrollY;
     view.innerHTML = '';
     const finish = Date.now() + tl.plannedSeconds * 1000;
@@ -905,6 +909,14 @@ async function previewSession(sessionRef, week) {
       b.seconds += st.seconds || 0;
       // v1.27.0: the Extra (this week's EMOM) is listed by name and minutes, and says it is not in the time
       if (st.extraName && st.kind === 'decision') { b.extra = st; continue; }
+      // v1.29.0: the Engine lists each station with its target and how many rounds
+      if (st.blockType === 'emom' && st.kind === 'timed' && !st.iftime) {
+        const key = st.stationId || st.name.replace(/^Min \d+ of \d+:\s*/, '');
+        const e = (b.stations = b.stations || []).find(x => x.key === key);
+        if (e) e.rounds += 1;
+        else b.stations.push({ key, name: st.name.replace(/^Min \d+ of \d+:\s*/, ''), rounds: 1, test: !st.stationId && !st.setIndex });
+        continue;
+      }
       if (st.kind === 'set' && !st.ramp && st.exerciseId) {
         // a baseline work-up comes before the block's sets; list exercises in the order their work sets run
         if (st.baseline) { (b.base = b.base || {})[st.exerciseId] = true; continue; }
@@ -939,6 +951,9 @@ async function previewSession(sessionRef, week) {
         }
         return el('div', { class: 'pre-ex' }, [el('div', {}, [el('div', { class: 'pre-name' }, e.name), el('div', { class: 'pre-sub' }, sub)]), right]);
       });
+      for (const e of b.stations || []) {
+        rows.push(el('div', { class: 'pre-ex pre-engine' }, [el('div', {}, [el('div', { class: 'pre-name' }, e.name), el('div', { class: 'pre-sub' }, e.test ? 'Benchmark' : `${e.rounds} ${e.rounds === 1 ? 'round' : 'rounds'}, one minute each`)]), el('div', { class: 'pre-fixed' }, e.test ? 'Timed' : 'Target')]));
+      }
       const mark = /^[A-Z]$/.test(b.name) ? b.name : (b.type === 'warmup' ? 'W' : (b.type === 'stretch' ? 'S' : (b.type === 'finisher' || b.type === 'emom' ? 'F' : '+')));
       card.appendChild(el('div', { class: 'pre-block' }, [
         el('div', { class: 'row pre-head' }, [el('span', { class: 'pre-mark' + (b.type === 'warmup' || b.type === 'stretch' ? ' soft' : '') }, mark), el('b', {}, title), el('span', { class: 'muted' }, fmtMinutes(b.seconds))]),
@@ -1035,7 +1050,9 @@ async function startSession(session, week, targetsForToday, shortMinutes) {
   const history = lastResults(sessions);
   // v1.18: set and set-up times learned from how the last sessions went (pacing.js)
   const pacing = learnPacing({ sessions, plan: D.plan, rules: D.rules, settings });
-  let timeline = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, history, pacing });
+  // v1.29.0: the Engine's targets this week, from his last Engine
+  const engine = engineTargets({ plan: D.plan, rules: D.rules, sessions, week });
+  let timeline = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, history, pacing, engine });
   // v1.28.0: the short version picked on the start page (the same cuts the page listed)
   if (shortMinutes != null) {
     const opts = shortOptions({ steps: timeline.steps, rules: D.rules, plan: D.plan });
@@ -1126,7 +1143,7 @@ async function onSessionFinished(draft, { restored = false } = {}) {
         onBack('page', () => showTab('home'));
         // v1.18.1: a set the timer logged can be rated here; the summary is drawn again with the rated session
         const summary = rec => renderSummary(view, rec, {
-          prev, rings, syncOn: !!(cfg && cfg.repo && cfg.role !== 'viewer'),
+          prev, rings, syncOn: !!(cfg && cfg.repo && cfg.role !== 'viewer'), plan: D.plan, rules: D.rules,
           onDone: () => showTab('home'),
           onBackup: () => backupNow(settings, D.plan.planVersion),
           onRate: i => rateSetSheet(rec, i, { onSaved: summary })
@@ -1238,12 +1255,42 @@ function showSession(s) {
     el('h2', {}, `${s.sessionName} · ${fmtDate(s.date)}`),
     el('p', { class: 'muted' }, `Week ${s.week} · ${fmtMinutes(s.actualSeconds)} (plan ${fmtMinutes(s.plannedSeconds)})${pausedInGym(s) > 30 ? ` · ${fmtLong(gymSecondsOf(s))} in the gym` : ''}${s.trims && s.trims.length ? ' · ' + s.trims.join('; ') : ''}`),
     s.whatChanged && s.whatChanged.length ? el('div', {}, [el('h3', {}, 'What changed'), el('ul', { class: 'lines' }, s.whatChanged.map(l => el('li', {}, l.text))), rateUnratedButton(s.sets, onRate)]) : null,
+    // v1.29.0: the Engine, each station and its next target; logged or changed here too (the next targets follow it)
+    engineDone(s) ? el('div', { id: 'session-engine' }, [el('h3', { style: 'margin-top:12px' }, 'Engine'), engineSummary(s, D.plan, D.rules),
+      el('button', { class: 'btn small', id: 'engine-edit', style: 'margin-top:8px', onclick: () => editEngineSheet(s) }, s.engine.stations.some(e => e.result) ? 'Change the Engine' : 'Log the Engine')]) : null,
     el('h3', { style: 'margin-top:12px' }, 'Sets'),
     setsTable(s.sets, { onRate }),
     el('div', { class: 'btn-row', style: 'margin-top:12px' }, [
       el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Close'),
       el('button', { class: 'btn', id: 'arch-open', onclick: () => { closeModal(); showTab('architecture'); } }, 'How the app works'),
       el('button', { class: 'btn danger', id: 'session-delete', onclick: () => { closeModal(); removeSession(s); } }, 'Delete')
+    ])
+  ]));
+}
+
+/** v1.29.0: a saved session with Engine stations done (record.engine). */
+const engineDone = s => !!(s && s.engine && (s.engine.stations || []).some(e => e.rounds > 0));
+/**
+ * v1.29.0: log or change a saved session's Engine. The targets are worked out from the sessions each time (engine.js),
+ * so saving the session is all it takes. The computer only views the phone's copy, so it is done on the phone.
+ */
+async function editEngineSheet(s) {
+  const cfg = await getSync();
+  if (cfg && cfg.role === 'viewer') { toast('This computer only views your phone’s log. Log the Engine on your phone.', 4000); return; }
+  const copy = JSON.parse(JSON.stringify(s));
+  const card = engineCard(copy.engine, { plan: D.plan, rules: D.rules, week: copy.week });
+  showModal(el('div', {}, [
+    el('h2', {}, `Engine · ${fmtDate(s.date)}`),
+    card,
+    el('div', { class: 'btn-row', style: 'margin-top:12px' }, [
+      el('button', { class: 'btn ghost', onclick: () => { closeModal(); showSession(s); } }, 'Cancel'),
+      el('button', { class: 'btn primary', id: 'engine-save', onclick: async () => {
+        await putSession(copy);
+        closeModal();
+        toast('Engine saved. Its next targets follow it.', 3500);
+        showSession(copy);
+        if (currentTab === 'progress') renderProgressTab();
+      } }, 'Save')
     ])
   ]));
 }

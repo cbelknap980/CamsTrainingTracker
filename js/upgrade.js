@@ -7,6 +7,7 @@ import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
 import { rerunBeatPlan, rerunLift } from './sanity.js';
 import { epley } from './progression.js';
+import { stationSpec } from './engine.js';
 
 /** a < b for versions like 1.9 and 1.18.1. */
 export function olderThan(a, b) {
@@ -140,7 +141,36 @@ export function upgrade1270({ targets, sessions, plan, rules, settings }) {
   return { targets: next, zeroed: 1, runs: [], sessions: [record] };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }];
+/**
+ * v1.29.0 (Cameron, Dec 9 2026, after his first Engine: "For engine, we don't have targets outside of row. Fix. First
+ * time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)"):
+ * his Dec 9 Lift 2 (week 4, 12 Engine minutes, saved before the app could log the Engine) gets the Engine he told us,
+ * so the targets start from it: the row 15, 14, 14, 12 against the plan's 15 (short in 3 rounds, so 14 next), the
+ * kettlebell 35 lb x 12 and the sled 90 lb x 2 lengths, every round, with no word on how they felt (so they hold).
+ * Only that session, only while it has no Engine log. Returns { targets, zeroed: 0, runs: [], sessions }.
+ */
+export const FIRST_ENGINE = { date: '2026-12-09', sessionId: 'lift2', week: 4, row: [15, 14, 14, 12], rowTarget: 15, reps: 12, kbLb: 35, sledLb: 90, lengths: 2 };
+export function upgrade1290({ targets, sessions, plan }) {
+  const F = FIRST_ENGINE;
+  const none = { targets, zeroed: 0, runs: [], sessions: [] };
+  const src = (sessions || []).find(s => s && s.sessionId === F.sessionId && s.date === F.date && s.week === F.week && !s.engine && s.engineMinutes >= 12);
+  if (!src || !stationSpec(plan, 'row') || !stationSpec(plan, 'kb_swing') || !stationSpec(plan, 'sled')) return none;
+  const record = JSON.parse(JSON.stringify(src));
+  const rounds = F.row.length;
+  const base = { planned: rounds, rounds, from: 'note' };
+  record.engine = {
+    week: F.week, minutes: src.engineMinutes, plannedMinutes: src.engineMinutes, from: 'note',
+    note: 'Cameron, Dec 9: "First time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)"',
+    stations: [
+      { id: 'row', name: 'Row', measure: 'cal', target: { cal: F.rowTarget }, ...base, result: 'missed', values: [...F.row] },
+      { id: 'kb_swing', name: 'Kettlebell swings', measure: 'kb', target: { weight: F.kbLb, reps: F.reps }, ...base, result: 'made', weight: F.kbLb },
+      { id: 'sled', name: 'Sled push', measure: 'sled', target: { weight: F.sledLb, lengths: F.lengths }, ...base, result: 'made', weight: F.sledLb }
+    ]
+  };
+  return { targets, zeroed: 0, runs: [], sessions: [record] };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.29.0', run: upgrade1290 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,
