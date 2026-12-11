@@ -2,8 +2,9 @@
 // rules (progression.js, rules R4) over every session still to come. Cameron, Nov 24: "In plan show what you would
 // estimate my growth to be over the 12 weeks per exercise when I click in."
 // v1.18.8 (Cameron, Nov 24: "What happens if I struggle vs if I do well"): three runs. Main lifts on the weekly rule:
-// "well" (every session Solid or easier, so a step every week), "steady" (every other session Hard, which holds) and
-// "struggle" (a rep short two sessions in three, so a step every third week and no reset). Accessories: "well" (last set
+// "well" (every session Solid or easier, so a step every week), "steady" (a rep short every other session, so a step
+// every other week; v1.28.3: was every other session Hard, but a Hard day now adds a rep or a step) and "struggle" (a
+// rep short two sessions in three, so a step every third week and no reset). Accessories: "well" (last set
 // Solid, two reps a session), "steady" (last set Hard, one rep) and "struggle" (every other session a rep short).
 // Pure functions, no DOM, no storage.
 
@@ -55,7 +56,7 @@ function rangeFor(rules, ex, item, phaseId) {
 /** The three cases: for session i of the lift, the effort on every set and whether the last set falls a rep short. */
 export function scenarios(weekly) {
   return weekly
-    ? { well: { rpe: () => SOLID, short: () => false }, steady: { rpe: i => (i % 2 === 1 ? HARD : SOLID), short: () => false }, struggle: { rpe: () => SOLID, short: i => i % 3 !== 2 } }
+    ? { well: { rpe: () => SOLID, short: () => false }, steady: { rpe: () => SOLID, short: i => i % 2 === 1 }, struggle: { rpe: () => SOLID, short: i => i % 3 !== 2 } }
     : { well: { rpe: () => SOLID, short: () => false }, steady: { rpe: () => HARD, short: () => false }, struggle: { rpe: () => HARD, short: i => i % 2 === 1 } };
 }
 
