@@ -516,14 +516,14 @@ function howCard({ p, ex, exerciseId, place, rules, settings, goal }) {
   const heavy = p && p.mainLift && it && it.reps && rules.phases.heavy ? rules.phases.heavy.mainLiftReps : null;
   const hw = rules.phases.heavy && rules.phases.heavy.weeks ? rules.phases.heavy.weeks : [8, 11];
   const hwTxt = `weeks ${hw[0]} to ${hw[hw.length - 1]}`;
-  const planLine = !it ? '' : (p && p.weekly && heavy
-    ? `${sets} sets. Reps stay at ${(rules.mainLiftTest.weekly || {}).reps || 5} (${heavy[0]} in the heavier ${hwTxt}) and the weight steps up after every clean session.`
-    : `${sets ? `${sets} ${b.type === 'finisher' ? 'rounds' : 'sets'} of ` : ''}${it.reps ? `${repsText(it.reps)} reps` : (ex.timed ? 'a hold' : '')}${heavy ? ` (${heavy[0]} to ${heavy[1]} in the heavier ${hwTxt})` : ''}.`);
   const inc = incrementFor(rules, exerciseId, ex);
+  const planLine = !it ? '' : (p && p.weekly && heavy
+    ? `${sets} sets. Reps stay at ${(rules.mainLiftTest.weekly || {}).reps || 5} (${heavy[0]} in the heavier ${hwTxt}) and the weight steps up after every clean session. After a Hard day it adds a rep when ${fmtWeight(inc)} lb is a big step for the weight, else ${fmtWeight(inc)} lb.`
+    : `${sets ? `${sets} ${b.type === 'finisher' ? 'rounds' : 'sets'} of ` : ''}${it.reps ? `${repsText(it.reps)} reps` : (ex.timed ? 'a hold' : '')}${heavy ? ` (${heavy[0]} to ${heavy[1]} in the heavier ${hwTxt})` : ''}.`);
   const g = goal && goal.push > 0 && p && p.weekly ? goal.push : 0;
   const rules3 = !p || p.kind === 'self' ? [] : (p.weekly
     ? [['Doing well', `all reps made, no set Hard, every week: ${fmtWeight(inc + g)} lb more each time${g ? ` (${fmtWeight(inc)} plus ${fmtWeight(g)} toward your goal)` : ''}.`],
-       ['Steady', 'every other week a set is Hard: the weight holds that week.'],
+       ['Steady', 'a rep short every other week: the weight holds that week.'],
        ['Struggling', 'a rep short two weeks in three: the weight holds, and three misses in a row take 5% off.']]
     : [['Doing well', 'last set Solid: 2 more reps each time (Easy: more weight right away).'],
        ['Steady', 'last set Hard: 1 more rep, then more weight at the top of the range.'],
