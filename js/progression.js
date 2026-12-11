@@ -270,6 +270,16 @@ export function mainLiftNext(target, sets, o) {
     return out('up', up ? (weekly ? 'heavierWeekly' : 'heavierTop') : 'heavier', { ...base, ...(extra ? { pushed: extra } : {}), ...(bigH ? { big: bigH } : {}), ...(up && credited ? { credited: true } : {}) });
   }
   if (S.kind === 'lighter') return S.missed ? flat('miss') : out('hold', 'lighter', base);            // rule 2, lighter
+  // v1.28.3 (rules.mainLiftTest.weekly.hardStep, Cameron Dec 11: "Does it make sense to bias more towards increasing
+  // weight? Like if i was at hard should we add just 5lb next time or a single rep?"): after a Hard day a weekly lift
+  // moves by the smaller step, a rep at the same weight or one weight step. A target above weekly.reps is a rep step
+  // still being worked on: every planned set done at the weight with weekly.reps or more but short of it holds the
+  // target and is not a flat session (the base reps were made).
+  const hs = weekly && weekly.hardStep && weekly.hardStep.on ? weekly.hardStep : null;
+  if (hs && S.missed && S.kind === 'target' && R > want) {
+    const atW = sets.filter(s => usable(s) && s.weight === W);
+    if (atW.length >= planned && atW.every(s => s.reps >= want)) return out('hold', 'repShort', { ...base, want });
+  }
   if (S.missed) return flat('miss');                                                                  // 3d
   if (!allDone) return out('hold', 'notAll', base);                                                   // 3e
   if (weekly && clean) {                                                                              // R5: 3a and 3b for a weekly lift
@@ -277,6 +287,21 @@ export function mainLiftNext(target, sets, o) {
     if (S.reps >= want) { const bigW = bigStepFor(W, R); cur.weight = stepUp(W, inc) + push + bigW; cur.reps = want; return out('up', 'weekly', { ...base, ...(push ? { pushed: push } : {}), ...(bigW ? { big: bigW } : {}), ...(credited ? { credited: true } : {}) }); }
     cur.reps = Math.min(S.reps + 1, want);
     return out('up', 'oneMore', { ...base, ...(credited ? { credited: true } : {}) });
+  }
+  // v1.28.3 hardStep: every rep made, a set Hard, none Maxed. When one weight step is repStepPct or more of the load
+  // moved (bodyweight in on the pull-up), about a rep's worth of strength (NSCA load chart: 5 reps 87%, 6 reps 85%;
+  // Epley 2.9%, Brzycki 3.2%), one more rep at the same weight, up to weekly.reps + 1 inside the plan's range; at that
+  // cap it holds as before. Otherwise one weight step at weekly.reps (never a double step, never a goal push).
+  if (hs && worst <= (hs.upToRpe != null ? hs.upToRpe : 9.9)) {
+    const pct = inc / Math.max(1, W + add);
+    const cap = Math.min(hi, want + 1);
+    const byReps = R < want || pct >= (hs.repStepPct != null ? hs.repStepPct : 0.03);
+    if (byReps) {
+      if (R < cap) { cur.reps = R + 1; cur.stall = 0; return out('up', 'hardRep', { ...base, pct, cap, step: inc }); }
+      return out('hold', 'hard', { ...base, atCap: true });
+    }
+    cur.weight = stepUp(W, inc); cur.reps = want; cur.stall = 0;
+    return out('up', 'hardWeight', { ...base, pct, step: inc });
   }
   if (clean && S.reps >= hi) {                                                                        // 3a
     cur.stall = 0;
@@ -710,6 +735,8 @@ function lineFor(o, { name, detail, stall }) {
   const nextTime = `Next time ${o.weight != null ? `${lb(o.weight)} x ` : ''}${o.reps}.`;
   const flatCount = n => ` Flat sessions in a row: ${n} of ${stall.sessionsBeforeDrop}.`;
   const pushed = o.pushed ? ` That includes ${lb(o.pushed)} extra toward your goal.` : '';
+  // v1.28.3: the weight step as a share of the load moved, to a tenth (2.6%, 5%)
+  const pctTxt = p => `${String(Math.round(p * 1000) / 10)}%`;
   // v1.28.2: why a day with a Hard set still moved (rules.mainLiftTest.weekly.extraRepCredit)
   const credit = o.credited ? ' (a Hard set with an extra rep counts as Solid)' : '';
   switch (o.key) {
@@ -730,7 +757,12 @@ function lineFor(o, { name, detail, stall }) {
       ? { text: `${name}: ${detail}, target met at Solid effort or easier${credit}. ${nextTime}`, reason: 'target met, one more rep' }
       : { text: `${name}: ${detail}. ${o.weight > o.W ? `Next time ${lb(o.weight)}, the weight you used` : 'Same weight'}, aim for ${o.reps} next time.`, reason: `aim for ${o.reps} reps` };
     case 'moreReps': return { text: `${name}: ${detail}, more reps than asked, with a Hard or Maxed set. ${nextTime}`, reason: 'more reps than asked' };
-    case 'hard': return { text: `${name}: ${detail}, a set was Hard or Maxed. Same target next time.`, reason: 'a set was Hard or Maxed' };
+    case 'hard': return o.atCap
+      ? { text: `${name}: ${detail}, a set was Hard at the most reps this lift asks for here. Same target next time; a Solid day (or a Hard set with an extra rep) adds the weight.`, reason: 'Hard at the top reps: holds' }
+      : { text: `${name}: ${detail}, a set was Hard or Maxed. Same target next time.`, reason: 'a set was Hard or Maxed' };
+    case 'hardRep': return { text: `${name}: ${detail}, every rep made with a set Hard. ${lb(o.step)} is ${pctTxt(o.pct)} of the weight you move, more than one rep's worth, so one more rep first. ${nextTime}`, reason: 'Hard day: one more rep' };
+    case 'hardWeight': return { text: `${name}: ${detail}, every rep made with a set Hard. ${lb(o.step)} is only ${pctTxt(o.pct)} of the weight you move, less than one rep's worth, so the weight goes up. ${nextTime}`, reason: 'Hard day: a small weight step' };
+    case 'repShort': return { text: `${name}: ${detail}, every set made ${o.want} or more but not all ${o.R}. Same target next time; it does not count toward a reset.`, reason: 'working on the extra rep' };
     case 'miss': case 'hardFlat': {
       const what = o.key === 'miss' ? `short of ${o.R} at ${lb(o.W)}` : 'made the reps, but a set was Hard or Maxed';
       if (o.week2) return { text: `${name}: ${detail}, ${what}. Baseline weeks: same target, and nothing counts toward a reset yet.`, reason: 'baseline weeks, weight stays' };
