@@ -157,8 +157,34 @@ export function counts(entry) {
   return !!(entry && entry.result && entry.rounds > 0 && !(entry.flag && !entry.numberOk));
 }
 
+/** rules.progressBias when it is switched on (v1.28.5; Cameron, Dec 11: "bias towards progress and let me pull it back"). */
+function bias(rules) {
+  const b = rules && rules.progressBias;
+  return b && b.on ? b : null;
+}
+
+/**
+ * v1.29.0 with rules.progressBias: a station left unanswered with every planned round done (and no number waiting for a
+ * look) counts as done with a little to spare, so it takes the smallest step, the way an unrated last set counts as
+ * Hard on the lifts. Just made it is the pull-back (it holds); after progressBias.unratedInARow steps in a row taken on
+ * no answer (entry.assumed), it holds until he taps one.
+ */
+export function assumable(entry, rules) {
+  return !!(bias(rules) && entry && !entry.result && entry.rounds > 0 && entry.rounds >= (entry.planned || entry.rounds) && !(entry.flag && !entry.numberOk));
+}
+
+/** Does this station decide the next target: answered, or unanswered with every round done while progressBias is on. */
+export function decides(entry, rules) {
+  return counts(entry) || assumable(entry, rules);
+}
+
 /** What a logged station says: { verdict: 'up' | 'hold' | 'down', why, short }. Null when it does not count. */
 export function judgeStation(spec, entry, rules) {
+  if (assumable(entry, rules)) {
+    const cap = bias(rules).unratedInARow || Infinity;
+    if ((entry.assumed || 0) >= cap) return { verdict: 'hold', assumed: true, capped: true, why: `no word on how it felt ${(entry.assumed || 0) + 1} times in a row` };
+    return { verdict: 'up', assumed: true, why: 'every round done, no word on how it felt' };
+  }
   if (!counts(entry)) return null;
   const cfg = (rules && rules.engine) || {};
   if (entry.result === 'spare') return { verdict: 'up', why: 'time to spare every round' };
@@ -222,7 +248,9 @@ export function nextFromEntry(spec, entry, engineRec, rules, upcomingMinutes) {
   const target = stepTarget(spec, base, dir, rules);
   // a step that could not move (top of the reps, the heaviest bell) is a hold
   const moved = JSON.stringify(target) !== JSON.stringify(base);
-  return { target, verdict: moved ? (dir > 0 ? 'up' : 'down') : 'hold', why, short: j.short };
+  // steps taken in a row on no answer (progressBias.unratedInARow); an answer starts the count again
+  const assumed = j.assumed ? (entry.assumed || 0) + (moved && dir > 0 ? 1 : 0) : 0;
+  return { target, verdict: moved ? (dir > 0 ? 'up' : 'down') : 'hold', why, short: j.short, assumed };
 }
 
 /**
@@ -239,12 +267,12 @@ export function engineTargets({ plan, rules, sessions, week }) {
   for (const spec of allStations(block)) {
     let entry = null, rec = null;
     for (const s of withEngine) {
-      const e = s.engine.stations.find(x => x.id === spec.id && counts(x));
+      const e = s.engine.stations.find(x => x.id === spec.id && decides(x, rules));
       if (e) { entry = e; rec = s; break; }
     }
-    if (!entry) { out[spec.id] = { target: startTarget(spec), from: 'plan', verdict: null, why: '' }; continue; }
+    if (!entry) { out[spec.id] = { target: startTarget(spec), from: 'plan', verdict: null, why: '', assumed: 0 }; continue; }
     const n = nextFromEntry(spec, entry, rec.engine, rules, upcoming);
-    out[spec.id] = { target: n.target, from: 'log', verdict: n.verdict, why: n.why, date: rec.date, week: rec.week };
+    out[spec.id] = { target: n.target, from: 'log', verdict: n.verdict, why: n.why, date: rec.date, week: rec.week, assumed: n.assumed };
   }
   return out;
 }
@@ -253,6 +281,12 @@ export function engineTargets({ plan, rules, sessions, week }) {
 export function targetFor(spec, targets) {
   const t = targets && spec && targets[spec.id];
   return t ? t.target : startTarget(spec);
+}
+
+/** How many steps in a row the station's target took on no answer (engineTargets), for the workout to carry. */
+export function assumedFor(spec, targets) {
+  const t = targets && spec && targets[spec.id];
+  return (t && t.assumed) || 0;
 }
 
 /**
@@ -265,7 +299,7 @@ export function engineDraft(steps, week) {
   const byId = {};
   const order = [];
   for (const x of mine) {
-    if (!byId[x.stationId]) { byId[x.stationId] = { id: x.stationId, name: x.stationName, measure: x.measure, target: x.stationTarget || null, planned: 0, rounds: 0, result: null }; order.push(x.stationId); }
+    if (!byId[x.stationId]) { byId[x.stationId] = { id: x.stationId, name: x.stationName, measure: x.measure, target: x.stationTarget || null, planned: 0, rounds: 0, result: null, ...(x.stationAssumed ? { assumed: x.stationAssumed } : {}) }; order.push(x.stationId); }
     const e = byId[x.stationId];
     e.planned += 1;
     if (x.done && !x.skipped) e.rounds += 1;
@@ -303,7 +337,7 @@ export function engineLines(record, plan, rules) {
     const next = targetText(spec, n.target);
     const target = targetText(spec, fill(spec, entry.target));
     let text;
-    if (!counts(entry)) {
+    if (!decides(entry, rules)) {
       text = entry.flag && !entry.numberOk ? `${spec.name}: a number needs a look, so ${next} again next time.` : `${spec.name}: not logged, so ${next} again next time.`;
     } else {
       const did = entry.result === 'missed' ? `${entryText(spec, entry)} against ${target}` : entryText(spec, entry);

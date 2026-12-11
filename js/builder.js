@@ -3,7 +3,7 @@
 
 import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad } from './data.js';
 import { effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
-import { emomMinutesFor, stationFor, stationLabel, targetFor as stationTargetFor, engineGear } from './engine.js';
+import { emomMinutesFor, stationFor, stationLabel, targetFor as stationTargetFor, assumedFor, engineGear } from './engine.js';
 
 // v1.29.0: the Engine's week and station helpers live in engine.js; Plan and the tests still import them from here
 export { emomMinutesFor, stationFor };
@@ -436,7 +436,7 @@ function addEmom(ctx, block) {
       name: `Min ${m + 1} of ${minutes}: ${target ? stationLabel(st, target) : st.name}`, seconds: 60, countdown: true,
       cue: st.cue || block.cue || '', setIndex: m + 1, setCount: minutes,
       round: Math.floor(m / n) + 1, roundCount: rounds,
-      ...(target ? { stationId: st.id, stationName: st.name, measure: st.measure, stationTarget: target } : {}) });
+      ...(target ? { stationId: st.id, stationName: st.name, measure: st.measure, stationTarget: target, ...(assumedFor(st, ctx.engine) ? { stationAssumed: assumedFor(st, ctx.engine) } : {}) } : {}) });
   }
 }
 

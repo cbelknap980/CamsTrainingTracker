@@ -67,7 +67,7 @@ try:
     pg.click('#plan-seg [data-pane="sessions"]'); pg.wait_for_timeout(250)
     pg.click('#plan-chips [data-pick="lift2"]'); pg.wait_for_timeout(250)
     txt = pg.locator('#view').inner_text()
-    check('Plan (week 5): Echo bike 11 cal, kettlebell 35 lb × 12, leg raises × 8 + 5 slam balls', 'Minute 1: Echo bike, 11 cal' in txt and 'Minute 2: Kettlebell swings, 35 lb × 12' in txt and 'Minute 3: Leg raises × 8 + 5 slam balls' in txt, txt[txt.find('Engine'):txt.find('Engine') + 400])
+    check('Plan (week 5): Echo bike 11 cal, kettlebell 40 lb × 12 (35 on Dec 9 with no word: the smallest step), leg raises × 8 + 5 slam balls', 'Minute 1: Echo bike, 11 cal' in txt and 'Minute 2: Kettlebell swings, 40 lb × 12' in txt and 'Last time: every round done, no word on how it felt.' in txt and 'Minute 3: Leg raises × 8 + 5 slam balls' in txt, txt[txt.find('Engine'):txt.find('Engine') + 400])
     shot(pg, 'plan-week5', True)
     ctx.close()
 
@@ -84,7 +84,7 @@ try:
     pg.reload(); pg.wait_for_selector('#review-engine')
     card = pg.locator('#review-engine')
     check('Review: an Engine card with the three stations, their targets, and 3 to answer', card.locator('.eng-st').count() == 3 and 'Row, 14 cal' in card.inner_text() and 'Kettlebell swings, 35 lb × 12' in card.inner_text() and 'Sled push, 90 lb, 2 lengths' in card.inner_text() and '3 to answer' in card.inner_text(), card.inner_text()[:400])
-    check('unanswered: each says it stays the same next time', station(pg, 'row').locator('.eng-next').inner_text() == 'Week 6: 14 cal again (not answered yet)', station(pg, 'row').locator('.eng-next').inner_text())
+    check('unanswered with every round done: it says the smallest step it takes if left blank', station(pg, 'row').locator('.eng-next').inner_text() == 'Week 6: up to 15 cal if left blank', station(pg, 'row').locator('.eng-next').inner_text())
     check('the bell and the sled load are filled in with the target', station(pg, 'kb_swing').locator('input.eng-weight-in').input_value() == '35' and station(pg, 'sled').locator('input.eng-weight-in').input_value() == '90')
     card.scroll_into_view_if_needed(); shot(pg, 'review-empty')
 

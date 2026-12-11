@@ -5,7 +5,7 @@
 // until he says it is right. The next target is shown under each station as he answers.
 
 import { el } from './ui.js';
-import { stationSpec, stationLabel, targetText, countOf, unitOf, hasWeight, fill, engineNumberCheck, nextFromEntry, nextWeekOfStation, emomMinutesFor, engineBlock, engineLines, counts } from './engine.js';
+import { stationSpec, stationLabel, targetText, countOf, unitOf, hasWeight, fill, engineNumberCheck, nextFromEntry, nextWeekOfStation, emomMinutesFor, engineBlock, engineLines, counts, decides, assumable } from './engine.js';
 
 const CHOICES = [
   { key: 'spare', label: 'Time to spare', hint: '10 s+ left', cls: 'effort-easy' },
@@ -38,7 +38,7 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
       el('div', {}, [el('b', {}, title), el('div', { class: 'muted', style: 'font-size:var(--t-small)' }, `${engine.minutes} min · ${left ? `${left} to answer` : 'all answered'}`)]),
       el('span', { class: 'verdict ' + (left ? 'set' : 'up') }, left ? 'Sets next targets' : '✓ Logged')
     ]));
-    card.appendChild(el('p', { class: 'muted eng-help', style: 'margin:6px 0 4px' }, 'One tap a station. Time to spare moves it up, Just made it keeps it, Missed some takes each round’s number. Left blank, it stays the same.'));
+    card.appendChild(el('p', { class: 'muted eng-help', style: 'margin:6px 0 4px' }, 'One tap a station. Time to spare moves it up, Just made it keeps it, Missed some takes each round’s number. Left blank with every round done, it takes the smallest step up.'));
     for (const entry of stations) card.appendChild(stationBlock(entry));
   };
   const changed = () => { paint(); if (onChange) onChange(); };
@@ -98,7 +98,8 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
     }
     const n = nextPreview(entry, engine, plan, rules, week);
     if (n) {
-      const word = !counts(entry) ? `${n.text} again (${entry.flag && !entry.numberOk ? 'a number needs a look' : 'not answered yet'})` : (n.verdict === 'up' ? `up to ${n.text}` : (n.verdict === 'down' ? `down to ${n.text}` : `${n.text} again`));
+      const blank = !entry.result && assumable(entry, rules) ? ' if left blank' : '';
+      const word = !decides(entry, rules) ? `${n.text} again (${entry.flag && !entry.numberOk ? 'a number needs a look' : 'not answered yet'})` : (n.verdict === 'up' ? `up to ${n.text}${blank}` : (n.verdict === 'down' ? `down to ${n.text}` : `${n.text} again${blank}`));
       box.appendChild(el('div', { class: 'eng-next' }, [el('span', { class: 'muted' }, n.week ? `Week ${n.week}: ` : 'Next time: '), el('b', {}, word)]));
     }
     return box;

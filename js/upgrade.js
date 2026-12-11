@@ -168,7 +168,8 @@ export function upgrade1285({ targets, sessions, rules, plan, settings }) {
  * time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)"):
  * his Dec 9 Lift 2 (week 4, 12 Engine minutes, saved before the app could log the Engine) gets the Engine he told us,
  * so the targets start from it: the row 15, 14, 14, 12 against the plan's 15 (short in 3 rounds, so 14 next), the
- * kettlebell 35 lb x 12 and the sled 90 lb x 2 lengths, every round, with no word on how they felt (so they hold).
+ * kettlebell 35 lb x 12 and the sled 90 lb x 2 lengths, every round, with no word on how they felt: left unanswered,
+ * so with rules.progressBias (v1.28.5) they take the smallest step (40 lb bell, 100 lb sled); a tap on Just made it holds.
  * Only that session, only while it has no Engine log. Returns { targets, zeroed: 0, runs: [], sessions }.
  */
 export const FIRST_ENGINE = { date: '2026-12-09', sessionId: 'lift2', week: 4, row: [15, 14, 14, 12], rowTarget: 15, reps: 12, kbLb: 35, sledLb: 90, lengths: 2 };
@@ -185,8 +186,8 @@ export function upgrade1290({ targets, sessions, plan }) {
     note: 'Cameron, Dec 9: "First time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)"',
     stations: [
       { id: 'row', name: 'Row', measure: 'cal', target: { cal: F.rowTarget }, ...base, result: 'missed', values: [...F.row] },
-      { id: 'kb_swing', name: 'Kettlebell swings', measure: 'kb', target: { weight: F.kbLb, reps: F.reps }, ...base, result: 'made', weight: F.kbLb },
-      { id: 'sled', name: 'Sled push', measure: 'sled', target: { weight: F.sledLb, lengths: F.lengths }, ...base, result: 'made', weight: F.sledLb }
+      { id: 'kb_swing', name: 'Kettlebell swings', measure: 'kb', target: { weight: F.kbLb, reps: F.reps }, ...base, result: null, weight: F.kbLb },
+      { id: 'sled', name: 'Sled push', measure: 'sled', target: { weight: F.sledLb, lengths: F.lengths }, ...base, result: null, weight: F.sledLb }
     ]
   };
   return { targets, zeroed: 0, runs: [], sessions: [record] };

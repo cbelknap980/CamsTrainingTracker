@@ -31,7 +31,7 @@ import { extraSecondsOf } from '../js/logger.js';
 import { shortenToFit, shortOptions, workLeft } from '../js/builder.js';
 import { sessionNumbers } from '../js/share-card.js';
 // v1.29.0
-import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allStations, startTarget, stationLabel, sledPlates, engineGear, engineNumberCheck, judgeStation, nextFromEntry, counts } from '../js/engine.js';
+import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allStations, startTarget, stationLabel, sledPlates, engineGear, engineNumberCheck, judgeStation, nextFromEntry, counts, decides, assumable } from '../js/engine.js';
 import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
 
 const plan = JSON.parse(readFileSync(new URL('../data/plan.json', import.meta.url)));
@@ -2199,16 +2199,26 @@ console.log('v1.29.0 Engine targets');
   const sessions = [rec, other];
   const t5 = engineTargets({ plan, rules, sessions, week: 5 });
   const t6 = engineTargets({ plan, rules, sessions, week: 6 });
-  check('targets from his Dec 9: week 5 Echo bike 11 (plan), bell 35 × 12, leg raises 8; week 6 row 14 (short in 3 of 4 at 15), sled 90', t5.bike.target.cal === 11 && t5.bike.from === 'plan' && t5.kb_swing.target.weight === 35 && t5.kb_swing.target.reps === 12 && t5.leg_raise.target.reps === 8 && t6.row.target.cal === 14 && t6.row.verdict === 'down' && t6.sled.target.weight === 90 && t6.sled.verdict === 'hold', { t5, t6 });
+  check('targets from his Dec 9: week 5 Echo bike 11 (plan), bell 40 × 12 (35 every round, no word: the smallest step), leg raises 8; week 6 row 14 (short in 3 of 4 at 15), sled 100', t5.bike.target.cal === 11 && t5.bike.from === 'plan' && t5.kb_swing.target.weight === 40 && t5.kb_swing.target.reps === 12 && t5.kb_swing.assumed === 1 && t5.leg_raise.target.reps === 8 && t6.row.target.cal === 14 && t6.row.verdict === 'down' && t6.row.assumed === 0 && t6.sled.target.weight === 100 && t6.sled.verdict === 'up', { t5, t6 });
+  const t5off = engineTargets({ plan, rules: rulesNoBias, sessions, week: 5 }), t6off = engineTargets({ plan, rules: rulesNoBias, sessions, week: 6 });
+  check('... with progressBias off, the bell and the sled stay at the plan start (35, 90) and the row still drops to 14', t5off.kb_swing.target.weight === 35 && t5off.kb_swing.from === 'plan' && t6off.sled.target.weight === 90 && t6off.row.target.cal === 14, { t5off, t6off });
   const lines = engineLines(rec, plan, rules).map(l => l.text);
-  check('Session done lines for Dec 9', lines[0] === 'Row: 15, 14, 14, 12 cal against 15 cal. Short in 3 of 4 rounds, so down to 14 cal in week 6.' && lines[1] === 'Kettlebell swings: 35 lb × 12. No word on how it felt, so 35 lb × 12 again in week 5.' && lines[2] === 'Sled push: 90 lb, 2 lengths. No word on how it felt, so 90 lb, 2 lengths again in week 6.', lines);
+  check('Session done lines for Dec 9', lines[0] === 'Row: 15, 14, 14, 12 cal against 15 cal. Short in 3 of 4 rounds, so down to 14 cal in week 6.' && lines[1] === 'Kettlebell swings: 35 lb × 12. Every round done, no word on how it felt, so up to 40 lb × 12 in week 5.' && lines[2] === 'Sled push: 90 lb, 2 lengths. Every round done, no word on how it felt, so up to 100 lb, 2 lengths in week 6.', lines);
 
   // the rules, one station at a time
   const spec = id => stationSpec(plan, id);
   const e = (id, target, more) => ({ id, rounds: 4, planned: 4, target, ...more });
   const nx = (id, entry, minutesDone = 12, upcoming = 12) => nextFromEntry(spec(id), entry, { minutes: minutesDone }, rules, upcoming);
   check('Time to spare: row +1 cal, the next bell up (35 to 40), sled +10 lb, leg raises +1', nx('row', e('row', { cal: 14 }, { result: 'spare' })).target.cal === 15 && nx('kb_swing', e('kb_swing', { weight: 35, reps: 12 }, { result: 'spare', weight: 35 })).target.weight === 40 && nx('sled', e('sled', { weight: 90, lengths: 2 }, { result: 'spare', weight: 90 })).target.weight === 100 && nx('leg_raise', e('leg_raise', { reps: 8 }, { result: 'spare' })).target.reps === 9);
-  check('Just made it holds; not answered holds', nx('row', e('row', { cal: 14 }, { result: 'made' })).target.cal === 14 && nx('row', e('row', { cal: 14 }, { result: 'made' })).verdict === 'hold' && nx('row', e('row', { cal: 14 }, { result: null })).verdict === 'hold' && !counts(e('row', { cal: 14 }, { result: null })));
+  check('Just made it holds (the pull-back)', nx('row', e('row', { cal: 14 }, { result: 'made' })).target.cal === 14 && nx('row', e('row', { cal: 14 }, { result: 'made' })).verdict === 'hold');
+  const blankRow = (more) => e('row', { cal: 14 }, { result: null, ...more });
+  check('progressBias: not answered with every round done takes the smallest step (row 14 to 15), counted as a step on no answer', nx('row', blankRow()).target.cal === 15 && nx('row', blankRow()).verdict === 'up' && nx('row', blankRow()).assumed === 1 && decides(blankRow(), rules) && !counts(blankRow()));
+  check('... a station cut short, or with a number waiting for a look, does not decide; with progressBias off a blank never does', !decides(blankRow({ rounds: 3 }), rules) && !decides(blankRow({ flag: 'x' }), rules) && !decides(blankRow(), rulesNoBias) && nx('row', blankRow(), 12, 12).target.cal === 15);
+  const capN = rules.progressBias.unratedInARow;
+  check(`... after ${capN} steps in a row on no answer it holds until he taps one; any answer starts the count again`, nx('row', blankRow({ assumed: capN - 1 })).target.cal === 15 && nx('row', blankRow({ assumed: capN - 1 })).assumed === capN && nx('row', blankRow({ assumed: capN })).verdict === 'hold' && nx('row', blankRow({ assumed: capN })).assumed === capN && /no word on how it felt 4 times in a row/.test(nx('row', blankRow({ assumed: capN })).why) && nx('row', e('row', { cal: 14 }, { result: 'spare', assumed: capN })).assumed === 0 && nx('row', e('row', { cal: 14 }, { result: 'spare', assumed: capN })).target.cal === 15);
+  const tlA = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 5, targets: {}, engine: t5 });
+  const dA = engineDraft(tlA.steps.map(x => ({ ...x, done: true })), 5);
+  check('the workout carries the count: the bell\'s minutes say 40 lb and its draft entry has assumed 1, the others none', tlA.steps.filter(x => x.stationId === 'kb_swing').every(x => x.stationAssumed === 1 && /40 lb × 12$/.test(x.name)) && dA.stations.find(x => x.id === 'kb_swing').assumed === 1 && !('assumed' in dA.stations.find(x => x.id === 'bike')), dA.stations);
   check('Missed some: short in one round holds, in two or more steps down one, over in every round goes up', nx('row', e('row', { cal: 14 }, { result: 'missed', values: [14, 14, 14, 13] })).target.cal === 14 && nx('row', e('row', { cal: 14 }, { result: 'missed', values: [14, 13, 14, 12] })).target.cal === 13 && nx('row', e('row', { cal: 14 }, { result: 'missed', values: [16, 15, 15, 15] })).target.cal === 15);
   check('the bell he used counts: 40 lb with time to spare goes to 45; missed with the 40 comes back to 35', nx('kb_swing', e('kb_swing', { weight: 35, reps: 12 }, { result: 'spare', weight: 40 })).target.weight === 45 && nx('kb_swing', e('kb_swing', { weight: 40, reps: 12 }, { result: 'missed', weight: 40, values: [12, 10, 9, 12] })).target.weight === 35);
   check('leg raises stop at 10 and never drop under 6; the heaviest bell stays', nx('leg_raise', e('leg_raise', { reps: 10 }, { result: 'spare' })).target.reps === 10 && nx('leg_raise', e('leg_raise', { reps: 10 }, { result: 'spare' })).verdict === 'hold' && nx('leg_raise', e('leg_raise', { reps: 6 }, { result: 'missed', values: [5, 5, 6, 4] })).target.reps === 6 && nx('kb_swing', e('kb_swing', { weight: 70, reps: 12 }, { result: 'spare', weight: 70 })).target.weight === 70);
