@@ -32,6 +32,10 @@ def open_at(browser, iso, errors):
     pg.goto(BASE); pg.wait_for_selector('#view')
     pg.evaluate("b => import('./js/store.js').then(m => m.importAll(b))", DATA)
     pg.reload(); pg.wait_for_timeout(700)
+    # the one-time upgrades run after load; wait until they have finished (dataVersion is set last)
+    for _ in range(50):
+        if pg.evaluate("() => Promise.all([import('./js/store.js'), import('./js/data.js')]).then(([s, d]) => s.kvGet('dataVersion').then(v => v === d.APP_VERSION))"): break
+        pg.wait_for_timeout(100)
     return ctx, pg
 
 try:
@@ -68,7 +72,8 @@ try:
     pg.evaluate("() => import('./js/ui.js').then(m => m.closeModal())"); pg.wait_for_timeout(100)
     pg.click('[data-pick="lift3"]'); pg.wait_for_timeout(100)
     pg.click('.ex-row[data-ex="power_clean"]'); pg.wait_for_selector('#lift-sheet')
-    check('power clean: says the app does not raise it by itself', 'nothing to chart' in pg.locator('#lift-sheet').inner_text())
+    pc = pg.locator('#lift-sheet').inner_text()
+    check('power clean: follows the weight he uses, +5 lb when every double is Easy, nothing to chart (v1.28.5)', 'no line to chart' in pc and 'every double is Easy' in pc, pc[:300])
     ctx.close()
 
     print('Lift 1: easy ramp-ups, and rating a set that went by')
