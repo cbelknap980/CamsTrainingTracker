@@ -1707,7 +1707,7 @@ export class Player {
         stepper('r', p.holdSeconds ? 'seconds' : 'reps', rec.reps != null ? `${rec.reps}` : '?', p.holdSeconds ? (p.perSide ? 's / side' : 'seconds') : (p.perSide ? '/ side' : 'reps'),
           () => change({ reps: Math.max(0, (rec.reps || 0) - 1) }), () => change({ reps: (rec.reps || 0) + 1 }))
       ]),
-      p.holdSeconds || slim ? null : effortChips(this.rules, rec.unconfirmed ? null : rec.rpe, lvl => change({ rpe: lvl.rpe }))
+      slim ? null : effortChips(this.rules, rec.unconfirmed ? null : rec.rpe, lvl => change({ rpe: lvl.rpe }))   // v1.28.5: holds too (Maxed keeps the time)
     ]);
   }
   /**
@@ -2197,7 +2197,7 @@ export class Player {
     const bar = ex && ex.equipment === 'barbell' && this.rules.rampUp ? this.rules.rampUp.barWeightLb : null;
     if (!isBw) panel.appendChild(field(ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight (lb)'), 'in-weight', wVal, wStep || 2.5, bar));
     panel.appendChild(field(s.holdSeconds ? 'Seconds' : 'Reps', 'in-reps', rVal, 1));
-    if (!s.holdSeconds && !s.ramp) {
+    if (!s.ramp) {
       const chips = effortChips(this.rules, pVal, lvl => {
         this.pendingRpe = lvl.rpe;
         chips.querySelectorAll('.effort-chip').forEach(b => b.classList.toggle('on', b.dataset.key === lvl.key));

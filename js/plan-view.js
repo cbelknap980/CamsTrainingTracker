@@ -102,7 +102,7 @@ export function rowNumbers(data, it, b, t, phaseId) {
   const ex = data.plan.exercises[it.exercise] || { name: it.exercise };
   const n = nextNumbers(data, it, b, t, phaseId);
   let reps = '';
-  if (ex.timed || n.hold) reps = 'hold';
+  if (ex.timed || n.hold) reps = n.hold ? `${n.hold} s${it.perSide || ex.perSide ? '/side' : ''}` : 'hold';   // v1.28.5: the seconds, which now grow
   else if (n.reps != null) reps = String(n.reps);
   else if (n.range) reps = repsText(n.range);
   const weight = n.weight != null ? `${ex.equipment === 'weighted_bw' ? '+' : ''}${fmtWeight(n.weight)} lb` : (ex.equipment === 'bodyweight' || ex.timed || n.hold ? 'bw' : '');

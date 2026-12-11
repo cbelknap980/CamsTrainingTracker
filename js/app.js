@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { Player, playTones } from './player.js';
 import { learnPacing, pacingLines, pacingConfig } from './pacing.js';
 import { saveSession, renderSummary, renderReview, setsTable, rateUnratedButton, gymSecondsOf, pausedInGym, isUnchecked, fmtLong } from './logger.js';
-import { epley, targetFromBenchmark, estimateStart, incrementFor, heavyStartDue, heavyStartTarget, flatWords, stalledLifts } from './progression.js';
+import { epley, targetFromBenchmark, estimateStart, incrementFor, heavyStartDue, heavyStartTarget, flatWords, stalledLifts, progressBias } from './progression.js';
 import { getTargets, setTarget, setTargets, replaceTarget, getSessions, getRuns, deleteSession, putSession, getInProgress, clearInProgress, getPendingReview, setPendingReview, clearPendingReview, getSettings, saveSettings, setSettingsDefaults, wipeAll, getPairTotals, setPairTotals, pairWeightsOnFile, doublePairWeights, kvGet, getCheckins, addCheckin, getCoachApplied, setCoachApplied, newId } from './store.js';
 import { backupNow, downloadBackup, restoreFromFile, exportExcel } from './export.js';
 import { renderArchitecture } from './architecture.js';
@@ -631,7 +631,7 @@ function mainLiftsCard(targets, settings, flags = [], sessions = []) {
     ]);
   });
   return el('div', { class: 'card', id: 'next-targets' }, [
-    el('h3', {}, ['Main lifts', infoBtn('Main lifts', `Next time is the weight and reps the app will ask for the next time you do the lift. It comes from your last session: every set made at Solid or easier adds weight (5 lb) and the reps stay at 5, or 3 in the heavier weeks. A Hard day that made every rep takes the smaller step: one more rep when 5 lb is 3% or more of the weight (at today's weights: press, push press, front squat), else 5 lb (squat, and the pull-up with your bodyweight in); at 6 reps (4 in the heavier weeks, 5 on the push press) it waits for a Solid day. A Hard set that went past the reps asked (6 when 5 were asked) counts as Solid. A Maxed set or a missed rep holds the weight. ${flatWords(D.rules)} The power clean follows the weight you use; the app never raises it. e1RM is your estimated one-rep max from your best set. Tap a lift to change its target by hand, or to enter a benchmark (the weight you can do for 5 with 2 left). Pull-up weights are the weight you add.`)]),
+    el('h3', {}, ['Main lifts', infoBtn('Main lifts', `Next time is the weight and reps the app will ask for the next time you do the lift. It comes from your last session: every set made at Solid or easier adds weight (5 lb) and the reps stay at 5, or 3 in the heavier weeks. A Hard day that made every rep takes the smaller step: one more rep when 5 lb is 3% or more of the weight (at today's weights: press, push press, front squat), else 5 lb (squat, and the pull-up with your bodyweight in); at 6 reps (4 in the heavier weeks, 5 on the push press) it waits for a Solid day. A Hard set that went past the reps asked (6 when 5 were asked) counts as Solid, and a last set you did not rate counts as Hard. A Maxed set or a missed rep holds the weight. ${flatWords(D.rules)} The power clean follows the weight you use, and 5 lb more when every double was Easy. e1RM is your estimated one-rep max from your best set. Tap a lift to change its target by hand, or to enter a benchmark (the weight you can do for 5 with 2 left). Pull-up weights are the weight you add.`)]),
     el('table', { class: 'tgt-table' }, [el('tr', {}, [el('th', {}, 'Lift'), el('th', { class: 'num' }, 'Next time')]), ...rows]),
     el('p', { class: 'muted', style: 'margin-top:8px' }, 'Other lifts show their targets on the start page of that day\'s workout.')
   ]);
@@ -648,7 +648,7 @@ function stallCard(list) {
     renderHome();
   };
   return el('div', { class: 'card check-card', id: 'stall-note' }, [
-    el('h3', {}, ['Holding steady', infoBtn('Holding steady', ['A main lift moves after every day that makes its reps: Solid or easier (2 or more left) adds 5 lb, and a Hard day (1 left) adds a rep or 5 lb, whichever is the smaller step for that weight. It holds after a Maxed set, a missed rep, an unrated last set, or a Hard day already at the top reps. Hard and Maxed days do not count toward a reset, so a lift can sit at the same numbers for a while.', 'After three sessions in a row the app asks. Keep going keeps the target; it is the right pick when your reps are climbing or the sets feel close. Try 4 reps drops one rep: the next Solid session adds the rep back, then the weight.'])]),
+    el('h3', {}, ['Holding steady', infoBtn('Holding steady', ['A main lift moves after every day that makes its reps: Solid or easier (2 or more left) adds 5 lb, and a Hard day (1 left) adds a rep or 5 lb, whichever is the smaller step for that weight. It holds after a Maxed set, a missed rep, or a Hard day already at the top reps. A last set you did not rate counts as Hard. Hard and Maxed days do not count toward a reset, so a lift can sit at the same numbers for a while.', 'After three sessions in a row the app asks. Keep going keeps the target; it is the right pick when your reps are climbing or the sets feel close. Try 4 reps drops one rep: the next Solid session adds the rep back, then the weight.'])]),
     ...list.map(s => el('div', { class: 'stall-row', 'data-ex': s.exerciseId }, [
       el('p', { style: 'margin:0 0 8px' }, [el('b', {}, s.name), ` has asked for ${fmtWeight(s.weight)} lb x ${s.reps} for ${s.sessions} sessions running.`]),
       el('div', { class: 'btn-row', style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
@@ -747,7 +747,7 @@ function rateSetSheet(record, index, { onSaved, onCancel } = {}) {
     const t = r.target || {};
     const nextText = t.weight != null ? `${weightWithPair(ex, t.weight)} × ${t.reps}` : `${t.reps} reps`;
     toast(r.why === 'latest'
-      ? (r.stillUnrated ? `Rated. ${r.stillUnrated} more ${name} ${r.stillUnrated === 1 ? 'set' : 'sets'} to rate before its target moves` : `${name} rated. Next time ${nextText}`)
+      ? (r.stillUnrated ? (progressBias(D.rules) ? `Rated. Next time ${nextText}; the last ${name} set is still not rated, so it counts as Hard` : `Rated. ${r.stillUnrated} more ${name} ${r.stillUnrated === 1 ? 'set' : 'sets'} to rate before its target moves`) : `${name} rated. Next time ${nextText}`)
       : (r.why === 'hand' ? `Rated. You set ${name}'s next target yourself, so it stays`
         : (r.why === 'coach' ? `Rated. The coach has set ${name}'s next target since, so it stays` : `Rated. A later session has set ${name}'s target since`)), 4500);
     if (onSaved) onSaved(r.record);

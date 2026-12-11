@@ -60,6 +60,24 @@
     "solidUpTo": 8.7,
     "solidReps": 2
   },
+  "progressBias": {
+    "description": "v1.28.5 (Cameron, Dec 11 2026: \"why hav3 we not been increasing side plank times?... I think in general we need to bias towards more progression. Lets impliment this rule across all workout (in a logical way, example dont add 5lb to lateral raise everyweek). Essentially bias towards progress and let me pull it back (w/ max functionality)\"). Four changes, each switched off by deleting its key. unratedAs: a lift whose last work set has no effort picked (the timer logged it) no longer holds; the sets he did not rate count as Hard (1 rep left, RPE 9), the smallest step each rule takes: a main lift adds a rep or 5 lb (mainLiftTest.weekly.hardStep), an accessory or bodyweight move adds a rep, a hold adds stepSeconds. Since Dec 1, 24 of 38 of his lift decisions held only because the last set was not rated; he rates about half his last sets (40 of 79). Hard and not Solid because lifters guess they are closer to failure than they are by about a rep (Halperin et al. 2022, Sports Med, meta-analysis), the plan asks 0 to 2 reps left on these lifts, and Hard is the step that still leaves room (Zourdos et al. 2016, JSCR, RIR scale). A missed rep or a Maxed set he picked still holds. unratedInARow: after that many steps in a row taken on sets nobody rated, an unrated session holds again until a rated one, so a lift can't run away on a missed rep the timer logged as made. maxedHolds: a Maxed last set (0 left) keeps an accessory or bodyweight move at the reps made (the target when he made fewer) and the same weight, as Maxed already does on main lifts; it was one more rep. This is his brake: RPE-based programs hold or cut the load when a set comes in over the effort asked (Helms et al. 2018, Front Physiol; Tuchscherer's RTS chart). bodyweightExtraTopReps: a bodyweight move (ab wheel) keeps adding reps past the top of its range up to this many more before the app says to make it harder; growth is similar from about 6 to 30 reps taken close to failure (Schoenfeld et al. 2017, JSCR; Lopez et al. 2021, MSSE; ACSM 2009 position stand: progress reps, then resistance or a harder version). holds: a timed hold (side plank) was never progressed (the app said to add seconds yourself, with no way to). Every round held for the full time adds stepSeconds a side next time (an Easy last round easySteps steps), up to maxSeconds; a round cut short or a Maxed last round keeps the time. Young adults hold a side bridge about 81 to 85 s on each side (McGill et al. 1999, Arch Phys Med Rehabil, 75 subjects) and 88 to 92 s (Evans et al. 2007, J Sci Med Sport), so 25 s is well inside his range. A 6-week core program went 30, 40, 50 s on the side bridge, +10 s every two weeks at 3 sessions a week (J Hum Kinet 2018, vol 65, futsal players); his once a week +5 s is slower. Past about 30 to 45 s of good form, coaches add a harder version instead of more time (NASM plank progressions), and the plan's cue is the Copenhagen plank, progressed by levels at 20 s holds (Polglass et al. 2019, BMJ Open SEM). So the time stops at maxSeconds and the app says to switch. cleanEasyStep: the power clean still follows the doubles he picks, and every double rated Easy (fast, 4+ left) adds stepLb; the plan asks for fast doubles at RPE 7, so Solid or harder does not add. Simulated weeks 5 to 11 (true max +0.5 to 1% a week, half the last sets rated, misses typed in): the squat, front squat and pull-up end about 5 lb higher in estimated max than with the old rules, most accessories 1 to 2 reps or a step higher, the side plank 45 s, at about one more Maxed or missed set every two to three weeks on each main lift. Never rating and never typing a miss would outrun him (pull-up +75 x 3 by week 11); with the three-in-a-row guard the same worst case ends at +55 x 3 and the squat at 225 x 3, about one missed set a week more on those lifts.",
+    "on": true,
+    "unratedAs": 9,
+    "unratedInARow": 3,
+    "maxedHolds": true,
+    "bodyweightExtraTopReps": 5,
+    "holds": {
+      "stepSeconds": 5,
+      "easySteps": 2,
+      "maxSeconds": 45,
+      "next": "Copenhagen plank"
+    },
+    "cleanEasyStep": {
+      "on": true,
+      "stepLb": 5
+    }
+  },
   "accessoryRule": {
     "description": "Add reps up to the top of the range first, then the smallest weight jump for that equipment.",
     "repsFirst": true

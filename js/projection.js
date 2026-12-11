@@ -122,7 +122,8 @@ export const CASES = ['well', 'steady', 'struggle'];
 export function projectExercise({ plan, rules, settings, sessions, targets, exerciseId, today, current }) {
   const ex = plan.exercises[exerciseId];
   const stored = targets && targets[exerciseId];
-  if (!ex || !stored || (stored.weight == null && stored.reps == null)) return null;
+  // v1.28.5: a timed hold now keeps its seconds as reps; it has no 12-week line (its page says how it grows)
+  if (!ex || ex.timed || !stored || (stored.weight == null && stored.reps == null)) return null;
   // the power clean follows the doubles he picks (rules R4 rule 9): nothing to run forward
   if (isExcluded(rules, exerciseId, ex)) return { kind: 'self', now: { weight: stored.weight, reps: stored.reps, e1rm: e1rmOf(ex, stored, settings) } };
   const target = { ...stored, weight: snapLoad(rules, ex, stored.weight) };
