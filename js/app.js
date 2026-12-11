@@ -17,6 +17,7 @@ import { weekRuns, runLine, openRunDays } from './runs.js';
 import { importFromGarmin } from './garmin.js';
 import { getSync, saveSync, clearSync, parseRepo, checkAccess, pushNow, pullNow, pullCoach, startAutoSync, setupLink, readSetupLink, SYNC_FILE, queueFoodOp, foodOutboxState, pullFoodInbox, sendFoodOps } from './sync.js';
 import { renderPlan } from './plan-view.js';
+import { openLiftDetail } from './lift-detail.js';
 import { runUpgrades } from './upgrade.js';
 import { changesFor, replyFor, pendingAdjustments, withRest, keepsOwnTarget, staleAdjustment } from './coach.js';
 import { ownTargetFlagged } from './lift-goal.js';
@@ -1060,8 +1061,18 @@ async function startSession(session, week, targetsForToday, shortMinutes) {
     if (o) timeline = shortTimeline(timeline, o);
   }
   await askNotificationPermission(settings);
-  player = new Player({ timeline, plan: D.plan, rules: D.rules, settings, targets, container: view, onFinish: onSessionFinished, sessions, pacing });
+  player = new Player({ timeline, plan: D.plan, rules: D.rules, settings, targets, container: view, onFinish: onSessionFinished, sessions, pacing, onLiftPlan: openWorkoutLiftPlan });
   transition(() => { window.scrollTo(0, 0); player.start(); }, 'fwd');
+}
+
+/**
+ * v1.28.4 (Cameron, Dec 11, mid-workout): a lift's 12 weeks from the workout screen. The Plan tab's lift page, read-only
+ * (no Edit or goal changes mid-session), with inWorkout = { sessionId, week, now } from the player. Read fresh from
+ * the store, so it shows what the Plan tab would.
+ */
+async function openWorkoutLiftPlan(exerciseId, inWorkout) {
+  const [settings, targets, sessions] = await Promise.all([getSettings(), getTargets(), getSessions()]);
+  openLiftDetail({ plan: D.plan, rules: D.rules, goals: D.goals, settings, targets, sessions, today: new Date() }, exerciseId, { canWrite: false, sessionId: inWorkout.sessionId, inWorkout });
 }
 
 // Asked from the Start tap (a user gesture), only while the answer is still 'default'.
@@ -1086,7 +1097,7 @@ function offerResume(saved, { stale = false } = {}) {
         const targets = await getTargets();
         const sessions = await getSessions();
         const pacing = learnPacing({ sessions, plan: D.plan, rules: D.rules, settings });
-        player = new Player({ timeline: tl, plan: D.plan, rules: D.rules, settings, targets, container: view, onFinish: onSessionFinished, sessions, pacing });
+        player = new Player({ timeline: tl, plan: D.plan, rules: D.rules, settings, targets, container: view, onFinish: onSessionFinished, sessions, pacing, onLiftPlan: openWorkoutLiftPlan });
         player.resume(saved);
       } }, 'Resume'),
       el('button', { class: stale ? 'btn primary' : 'btn', id: 'resume-save', onclick: async () => {
