@@ -33,6 +33,8 @@ import { sessionNumbers } from '../js/share-card.js';
 
 const plan = JSON.parse(readFileSync(new URL('../data/plan.json', import.meta.url)));
 const rules = JSON.parse(readFileSync(new URL('../data/rules.json', import.meta.url)));
+// v1.28.5: the rules as they were before rules.progressBias (an unrated last set held the lift), for the tests of those rules
+const rulesNoBias = JSON.parse(JSON.stringify(rules)); delete rulesNoBias.progressBias;
 const settings = JSON.parse(readFileSync(new URL('../data/settings.json', import.meta.url)));
 
 let failures = 0;
@@ -173,12 +175,12 @@ check('v1.18.2 flat words read from the rules: short of the target reps only', f
 {
   const un = { unconfirmed: true };
   const pass = [ws('back_squat', 185, 6, 8, [4, 6]), ws('back_squat', 185, 6, 8, [4, 6]), ws('back_squat', 185, 6, 8, [4, 6], un)];
-  const held = applyProgression({ session: mkSession(3, pass), targets: { back_squat: { weight: 185, reps: 6, stall: 1 } }, rules, plan, settings });
-  check('v1.18 R4 rule 1: a pass with one set the timer logged (no effort picked) holds: same weight, reps and flat count', held.targets.back_squat.weight === 185 && held.targets.back_squat.reps === 6 && held.targets.back_squat.stall === 1 && held.lines[0].verdict === 'hold' && held.lines[0].reason === 'effort not rated' && /no effort picked/.test(held.lines[0].text), [held.targets.back_squat, held.lines[0]]);
-  const miss = applyProgression({ session: mkSession(3, [ws('back_squat', 185, 3, 10, [4, 6]), ws('back_squat', 185, 6, 8, [4, 6]), ws('back_squat', 185, 6, 8, [4, 6], un)]), targets: { back_squat: { weight: 185, reps: 5, stall: 2 } }, rules, plan, settings });
-  check('v1.18 R4 rule 1: it comes before a miss (no drop, count stays 2)', miss.targets.back_squat.weight === 185 && miss.targets.back_squat.stall === 2, miss.targets.back_squat);
-  const acc = applyProgression({ session: mkSession(3, [ws('curl', 30, 12, 7, [10, 12], un), ws('curl', 30, 12, 7, [10, 12], un), ws('curl', 30, 12, 7, [10, 12], un)]), targets: { curl: { weight: 30, reps: 12 } }, rules, plan, settings });
-  check('v1.18 R4 rule 1: accessories hold too', acc.targets.curl.weight === 30 && acc.targets.curl.reps === 12, acc.targets.curl);
+  const held = applyProgression({ session: mkSession(3, pass), targets: { back_squat: { weight: 185, reps: 6, stall: 1 } }, rules: rulesNoBias, plan, settings });
+  check('v1.18 R4 rule 1 (progressBias off): a pass with one set the timer logged (no effort picked) holds: same weight, reps and flat count', held.targets.back_squat.weight === 185 && held.targets.back_squat.reps === 6 && held.targets.back_squat.stall === 1 && held.lines[0].verdict === 'hold' && held.lines[0].reason === 'effort not rated' && /no effort picked/.test(held.lines[0].text), [held.targets.back_squat, held.lines[0]]);
+  const miss = applyProgression({ session: mkSession(3, [ws('back_squat', 185, 3, 10, [4, 6]), ws('back_squat', 185, 6, 8, [4, 6]), ws('back_squat', 185, 6, 8, [4, 6], un)]), targets: { back_squat: { weight: 185, reps: 5, stall: 2 } }, rules: rulesNoBias, plan, settings });
+  check('v1.18 R4 rule 1 (progressBias off): it comes before a miss (no drop, count stays 2)', miss.targets.back_squat.weight === 185 && miss.targets.back_squat.stall === 2, miss.targets.back_squat);
+  const acc = applyProgression({ session: mkSession(3, [ws('curl', 30, 12, 7, [10, 12], un), ws('curl', 30, 12, 7, [10, 12], un), ws('curl', 30, 12, 7, [10, 12], un)]), targets: { curl: { weight: 30, reps: 12 } }, rules: rulesNoBias, plan, settings });
+  check('v1.18 R4 rule 1 (progressBias off): accessories hold too', acc.targets.curl.weight === 30 && acc.targets.curl.reps === 12, acc.targets.curl);
   const rated = applyProgression({ session: mkSession(3, pass.map(x => ({ ...x, unconfirmed: undefined }))), targets: { back_squat: { weight: 185, reps: 6, stall: 1 } }, rules, plan, settings });
   check('v1.18 R4 rule 1: once rated, the same sets move the target as usual', rated.targets.back_squat.weight === 190, rated.targets.back_squat);
 }
@@ -204,7 +206,9 @@ r = applyProgression({ session: mkSession(6, [ws('back_squat', 190, 6, 8, [4, 6]
 check('week 6 pass, 190 x 6 on a 190 x 4 target -> v1.18.16 two reps over: double step to 200 x 5 (no heavy switch yet, week 7 is light)', r.targets.back_squat.weight === 200 && r.targets.back_squat.reps === 5, r.targets.back_squat);
 // power clean excluded
 r = applyProgression({ session: mkSession(3, [ws('power_clean', 135, 2, 7, [2, 2]), ws('power_clean', 135, 2, 7, [2, 2]), ws('power_clean', 135, 2, 7, [2, 2]), ws('power_clean', 135, 2, 7, [2, 2])]), targets: { power_clean: { weight: 135, reps: 2 } }, rules, plan, settings });
-check('v1.18.1 R4 rule 9: the power clean follows its doubles and is never raised by the app', r.targets.power_clean.weight === 135 && /never raises the clean/.test(r.lines[0].text), r.lines[0]);
+check('v1.18.1 R4 rule 9: the power clean follows its doubles (RPE 7 doubles: no raise; v1.28.5 only all-Easy adds 5)', r.targets.power_clean.weight === 135 && /every double Easy/.test(r.lines[0].text), r.lines[0]);
+r = applyProgression({ session: mkSession(3, [1, 2, 3, 4].map(() => ws('power_clean', 135, 2, 7, [2, 2]))), targets: { power_clean: { weight: 135, reps: 2 } }, rules: rulesNoBias, plan, settings });
+check('... with progressBias off: never raised by the app', r.targets.power_clean.weight === 135 && /never raises the clean/.test(r.lines[0].text), r.lines[0]);
 r = applyProgression({ session: mkSession(1, [ws('power_clean', 155, 2, 8, [2, 2], { baseline: true }), ws('power_clean', 155, 2, 7, [2, 2])]), targets: {}, rules, plan, settings });
 check('v1.18.1 R4 rule 9: a clean baseline of 155 is the target itself (no 90%)', r.targets.power_clean.weight === 155 && /That is the target/.test(r.lines[0].text), [r.targets.power_clean, r.lines[0].text]);
 // v1.18.1 (R4 rule 7): the first heavy-week session of a main lift starts 5% over, at 3 reps, once
@@ -532,13 +536,13 @@ console.log('v1.9 muscle groups and coach check-ins');
   const t6b = { weight: 185, reps: 6 };
   const un = mkRec('u1', 3, [W(185, 6, 8, { target: t6b, setIndex: 1 }), W(185, 6, 8, { target: t6b, setIndex: 2 }), W(185, 6, 8, { target: t6b, setIndex: 3, unconfirmed: true })], '2026-12-01T17:00:00Z');
   const au = save(un, { back_squat: { weight: 185, reps: 6, stall: 1, source: 'engine' } });
-  check('v1.18.1 rate after Save: saved unrated, the squat holds at 185 x 6, count 1', au.back_squat.weight === 185 && au.back_squat.stall === 1 && /no effort picked/.test(un.whatChanged[0].text), [au.back_squat, un.whatChanged[0].text]);
+  check('v1.18.1 rate after Save: saved unrated, v1.28.5 counts it as Hard: the squat takes the small step, 190 x 5, count 0', au.back_squat.weight === 190 && au.back_squat.reps === 5 && au.back_squat.stall === 0 && /no effort picked, so it counts as Hard/.test(un.whatChanged[0].text), [au.back_squat, un.whatChanged[0].text]);
   const rated = rateSavedSet({ sessions: [un], targets: au, recordId: 'u1', index: 2, rpe: 8, plan, rules, settings });
   check('v1.18.1 rate after Save: rated Solid, the session counts: 190 x 5 (v1.18.6), count 0, the line says it was rated later', rated.why === 'latest' && rated.retargeted && rated.target.weight === 190 && rated.target.reps === 5 && rated.target.stall === 0 && !rated.record.sets[2].unconfirmed && rated.record.sets[2].rpe === 8 && /rated after saving/.test(rated.record.whatChanged[0].text) && un.sets[2].unconfirmed === true, [rated.target, rated.record.whatChanged[0]]);
   const two = mkRec('u2', 3, [W(185, 6, 8, { target: t6b, setIndex: 1 }), W(185, 6, 8, { target: t6b, setIndex: 2, unconfirmed: true }), W(185, 6, 8, { target: t6b, setIndex: 3, unconfirmed: true })], '2026-12-01T17:00:00Z');
   const a2 = save(two, { back_squat: { weight: 185, reps: 6, stall: 1 } });
   const one = rateSavedSet({ sessions: [two], targets: a2, recordId: 'u2', index: 1, rpe: 8, plan, rules, settings });
-  check('v1.18.1 rate after Save: one of two rated, the other still holds it (185 x 6, count 1)', one.stillUnrated === 1 && one.target.weight === 185 && one.target.stall === 1 && !/rated after saving/.test(one.record.whatChanged[0].text), [one.target, one.record.whatChanged[0].text]);
+  check('v1.18.1 rate after Save: one of two rated, the other still unrated counts as Hard (v1.28.5): 190 x 5', one.stillUnrated === 1 && one.target.weight === 190 && one.target.reps === 5 && !/rated after saving/.test(one.record.whatChanged[0].text), [one.target, one.record.whatChanged[0].text]);
   const both = rateSavedSet({ sessions: [one.record], targets: { back_squat: one.target }, recordId: 'u2', index: 2, rpe: 9, plan, rules, settings });
   check('v1.18.2 rate after Save: the second rated Hard: every set made 6 with a Hard set; v1.28.3 hardStep: 5 lb is under 3% of 185, so 190 x 5 and the count clears', both.stillUnrated === 0 && both.target.weight === 190 && both.target.reps === 5 && both.target.stall === 0, both.target);
   const newer = mkRec('u3', 4, [W(190, 4, 8, { target: { weight: 190, reps: 4 }, setIndex: 1 })], '2026-12-08T17:00:00Z');
@@ -1149,8 +1153,10 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('R5 squat: a 6-rep target steps up and settles at 5 reps (190 x 5)', t.weight === 190 && t.reps === 5, t);
   t = go('back_squat', 3, { weight: 190, reps: 4 }, [[190, 4, 8], [190, 4, 8], [190, 4, 8]], [4, 6]);
   check('R5 squat: a 4-rep target gains a rep before weight (190 x 5)', t.weight === 190 && t.reps === 5, t);
+  t = applyProgression({ session: mkSession(3, [[195, 5, 8], [195, 5, 8], [195, 5, 8, { unconfirmed: true }]].map(([w, r, e, x]) => ws('back_squat', w, r, e, [4, 6], x))), targets: { back_squat: { weight: 195, reps: 5, stall: 0 } }, rules: rulesNoBias, plan, settings }).targets.back_squat;
+  check('R5 squat (progressBias off): an unrated set still holds the target (R4 rule 1)', t.weight === 195 && t.reps === 5, t);
   t = go('back_squat', 3, { weight: 195, reps: 5 }, [[195, 5, 8], [195, 5, 8], [195, 5, 8, { unconfirmed: true }]], [4, 6]);
-  check('R5 squat: an unrated set still holds the target (R4 rule 1)', t.weight === 195 && t.reps === 5, t);
+  check('R5 squat (v1.28.5): an unrated last set counts as Hard, 5 lb is under a rep: 200 x 5', t.weight === 200 && t.reps === 5, t);
   t = go('back_squat', 3, { weight: 195, reps: 5 }, [[195, 5, 8], [195, 5, 8], [null, null, null, { done: false, skipped: true }]], [4, 6]);
   check('R5 squat: two of three sets done holds', t.weight === 195 && t.reps === 5, t);
   t = go('back_squat', 3, { weight: 195, reps: 5 }, [[200, 5, 8], [200, 5, 8], [200, 5, 8]], [4, 6]);
@@ -1181,7 +1187,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 9, U], [50, 10, 9, U], [50, 10, 9]], [10, 12]);
   check('last set rated Hard, earlier sets unrated: the curl moves a rep (50 x 11); it used to hold', t.weight === 50 && t.reps === 11, t);
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 9], [50, 10, 9], [50, 10, 9, U]], [10, 12]);
-  check('last set unrated: the curl still holds at 50 x 10', t.weight === 50 && t.reps === 10, t);
+  check('last set unrated: v1.28.5 counts it as Hard, one rep (50 x 11); it held before', t.weight === 50 && t.reps === 11, t);
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 9, U], [50, 10, 9, U], [50, 10, 8]], [10, 12]);
   check('last set Solid: two more reps (50 x 12)', t.weight === 50 && t.reps === 12, t);
   t = go('curl', 3, { weight: 50, reps: 11 }, [[50, 11, 8], [50, 11, 8], [50, 11, 8]], [10, 12]);
@@ -1189,7 +1195,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 9], [50, 10, 9], [50, 10, 6]], [10, 12]);
   check('last set Easy: v1.18.15 60 is out of reach from 50 x 10 (predicts 7 with the Easy bonus), so three more reps (50 x 13)', t.weight === 50 && t.reps === 13, t);
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 6], [50, 10, 6], [50, 10, 10]], [10, 12]);
-  check('Easy early, Maxed last: the last set decides, one rep (50 x 11)', t.weight === 50 && t.reps === 11, t);
+  check('Easy early, Maxed last: the last set decides; v1.28.5 Maxed holds (50 x 10), it was one rep', t.weight === 50 && t.reps === 10, t);
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 8], [50, 10, 8], [50, 8, 6]], [10, 12]);
   check('a missed rep never earns more than one rep, whatever the rating (50 x 9 -> clamps to 10)', t.weight === 50 && t.reps === 10, t);
   t = go('curl', 3, { weight: 50, reps: 10 }, [[50, 10, 6], [50, 10, 6], [null, null, null, { done: false, skipped: true }]], [10, 12]);
@@ -1233,7 +1239,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const lr = proj('lateral_raise', { weight: 30, reps: 12 });
   check('lateral raise: no more 30 -> 80; one dumbbell step at most (40)', lr.end.well.weight <= 40, lr.end.well);
   const aw = proj('ab_wheel', { reps: 10 });
-  check('ab wheel: reps only, doing well reaches the top of the range', aw.kind === 'reps' && aw.end.well.reps === 12, aw.end);
+  check('ab wheel: reps only, doing well reaches the top of the range plus 5 (v1.28.5: 17)', aw.kind === 'reps' && aw.end.well.reps === 17, aw.end);
   const noCap = JSON.parse(JSON.stringify(rules)); delete noCap.projection;
   const free = projectExercise({ plan, rules: noCap, settings: { ...settings, startDate: '2026-11-16' }, sessions: [], targets: { lateral_raise: { weight: 30, reps: 12 } }, exerciseId: 'lateral_raise', today });
   check('without rules.projection the lines run free (the cap is what holds them)', free.end.well.weight > 40, free.end.well);
@@ -1469,7 +1475,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
 
 {
   console.log('\nv1.18.15: audit fixes (rules.accessoryJump, lastSetRating.unratedHeavierFollows; with beatPlan off, as they shipped)');
-  const r1815 = JSON.parse(JSON.stringify(rules)); r1815.lastSetRating.beatPlan = false;
+  const r1815 = JSON.parse(JSON.stringify(rules)); r1815.lastSetRating.beatPlan = false; delete r1815.progressBias;
   const go = (id, t, sets, range, week = 3) => applyProgression({ session: mkSession(week, sets.map(([w, r, e, x]) => ws(id, w, r, e, range, x))), targets: { [id]: { ...t } }, rules: r1815, plan, settings }).targets[id];
   const U = { unconfirmed: true };
   let t = go('curl', { weight: 50, reps: 10 }, [[60, 10, 8, U], [60, 10, 9, U], [60, 10, 9, U]], [10, 12]);
@@ -1523,7 +1529,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('coach change based on the latest session applies', !staleAdjustment({ exerciseId: 'curl', weight: 60, basedOn: '2026-11-24T23:53:55.873Z' }, ss));
   check('coach change older than a saved session of that lift is left out', staleAdjustment({ exerciseId: 'curl', weight: 60, basedOn: '2026-11-20T00:00:00Z' }, ss));
   check('coach change with no basedOn applies as before; another lift\'s session does not count', !staleAdjustment({ exerciseId: 'curl', weight: 60 }, ss) && !staleAdjustment({ exerciseId: 'rdl', weight: 200, basedOn: '2026-11-20T00:00:00Z' }, ss));
-  const off = JSON.parse(JSON.stringify(rules)); off.accessoryJump.on = false; off.lastSetRating.unratedHeavierFollows = false; off.lastSetRating.beatPlan = false;
+  const off = JSON.parse(JSON.stringify(rules)); off.accessoryJump.on = false; off.lastSetRating.unratedHeavierFollows = false; off.lastSetRating.beatPlan = false; delete off.progressBias;
   const o1 = applyProgression({ session: mkSession(3, [1, 2, 3].map(() => ws('curl', 30, 12, 9, [10, 12]))), targets: { curl: { weight: 30, reps: 12 } }, rules: off, plan, settings }).targets.curl;
   const o2 = applyProgression({ session: mkSession(3, [1, 2, 3].map(() => ws('curl', 60, 10, 9, [10, 12], U))), targets: { curl: { weight: 50, reps: 10 } }, rules: off, plan, settings }).targets.curl;
   check('switched off, both rules go back to v1.18.14 (40 x 10; unrated holds at 50)', o1.weight === 40 && o1.reps === 10 && o2.weight === 50, [o1, o2]);
@@ -1582,7 +1588,9 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 5, 8], [30, 6, 9], [30, 5, 8], [30, 5, 8]], R);
   check('pull-up: +30 x 5, 6 at Hard, 5, 5 -> +35 x 5', r.targets.weighted_pullup.weight === 35 && r.targets.weighted_pullup.reps === 5, r.targets.weighted_pullup);
   r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 5, 8, U], [30, 5, 8, U], [30, 5, 9], [30, 5, 8, U]], R);
-  check('his Dec 9 pull-ups (5 x 4, set 3 Hard, the rest unrated): still hold at +30 x 5', r.targets.weighted_pullup.weight === 30 && r.targets.weighted_pullup.reps === 5, r.targets.weighted_pullup);
+  check('his Dec 9 pull-ups (5 x 4, set 3 Hard, the rest unrated): v1.28.5 counts the unrated sets as Hard, +35 x 5 (they held before)', r.targets.weighted_pullup.weight === 35 && r.targets.weighted_pullup.reps === 5, r.targets.weighted_pullup);
+  r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 5, 8, U], [30, 5, 8, U], [30, 5, 9], [30, 5, 8, U]], R, 4, rulesNoBias);
+  check('... with progressBias off they still hold at +30 x 5', r.targets.weighted_pullup.weight === 30 && r.targets.weighted_pullup.reps === 5, r.targets.weighted_pullup);
   r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 6, 9], [30, 6, 9], [30, 4, 8], [30, 5, 8]], R);
   check('a missed rep still holds and counts one flat session', r.targets.weighted_pullup.weight === 30 && r.targets.weighted_pullup.stall === 1, r.targets.weighted_pullup);
   r = run('back_squat', { weight: 225, reps: 3, heavyStart: { week: 8, from: { weight: 215, reps: 5 } } }, [[225, 4, 9], [225, 4, 9], [225, 4, 9]], [3, 5], 9);
@@ -1633,7 +1641,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   r = run('strict_press', { weight: 100, reps: 5 }, [[100, 5, 9], [100, 5, 9], [100, 4, 9], [100, 5, 9]], R46);
   check('a missed rep on a Hard day still holds and counts flat', T(r, 'strict_press').weight === 100 && T(r, 'strict_press').reps === 5 && T(r, 'strict_press').stall === 1, T(r, 'strict_press'));
   r = run('strict_press', { weight: 100, reps: 5 }, [[100, 5, 9], [100, 5, 9], [100, 5, 9], [100, 5, 8, U]], R46);
-  check('an unrated last set still holds (rule 1), Hard sets or not', T(r, 'strict_press').weight === 100 && T(r, 'strict_press').reps === 5, T(r, 'strict_press'));
+  check('an unrated last set counts as Hard (v1.28.5): 5 lb is 5% of 100, so a rep (100 x 6)', T(r, 'strict_press').weight === 100 && T(r, 'strict_press').reps === 6, T(r, 'strict_press'));
   r = run('back_squat', { weight: 200, reps: 5 }, [[200, 5, 8], [200, 5, 9], [200, 5, 9]], R46);
   check('squat 200 x 5 with Hard sets: 5 lb is 2.5%, so 205 x 5 (no double step)', T(r, 'back_squat').weight === 205 && T(r, 'back_squat').reps === 5 && /5 lb is only 2.5% of the weight you move, less than one rep's worth/.test(r.lines[0].text), [T(r, 'back_squat'), r.lines[0].text]);
   r = run('back_squat', { weight: 200, reps: 4 }, [[200, 4, 9], [200, 4, 9], [200, 4, 9]], R46);
@@ -1749,18 +1757,18 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   r = go('lateral_raise', { weight: 30, reps: 12 }, [[30, 14, 9, U], [30, 14, 9, U], [30, 14, 9, U]], [12, 15]);
   check('more reps than asked at the same weight, all unrated: counts too (30 x 14 -> 30 x 15)', r.targets.lateral_raise.weight === 30 && r.targets.lateral_raise.reps === 15, r.targets.lateral_raise);
   r = go('lateral_raise', { weight: 30, reps: 12 }, [[30, 12, 9, U], [30, 12, 9, U], [30, 12, 9, U]], [12, 15]);
-  check('exactly the plan, all unrated: still holds (nothing beaten)', r.targets.lateral_raise.weight === 30 && r.targets.lateral_raise.reps === 12 && !r.lines[0].beat, r.targets.lateral_raise);
+  check('exactly the plan, all unrated: not a beat; v1.28.5 counts it as Hard, one rep (30 x 13)', r.targets.lateral_raise.weight === 30 && r.targets.lateral_raise.reps === 13 && !r.lines[0].beat && r.lines[0].assumed, r.targets.lateral_raise);
   r = go('cs_row', { weight: 55, reps: 8 }, [[60, 8, 8, U], [60, 8, 8, U], [60, 7, 8, U]], [8, 10]);
-  check('one set short of the target reps: not a beat, holds', r.targets.cs_row.weight === 55 && r.targets.cs_row.reps === 8 && !r.lines[0].beat, r.targets.cs_row);
+  check('one set short of the target reps: not a beat; counted as Hard it follows the 60 he used at 7 + 1 reps (60 x 8)', r.targets.cs_row.weight === 60 && r.targets.cs_row.reps === 8 && !r.lines[0].beat, r.targets.cs_row);
   r = go('cs_row', { weight: 55, reps: 8 }, [[60, 8, 8, U], [60, 8, 8, U], [null, null, null, { done: false, skipped: true }]], [8, 10]);
-  check('a planned set skipped (2 of 3 done): not a beat', r.targets.cs_row.weight === 55 && !r.lines[0].beat, r.targets.cs_row);
+  check('a planned set skipped (2 of 3 done): not a beat (counted as Hard: 60, one rep, as a rated Hard set would)', r.targets.cs_row.weight === 60 && r.targets.cs_row.reps === 9 && !r.lines[0].beat, r.targets.cs_row);
   r = go('back_squat', { weight: 185, reps: 5 }, [[195, 5, 8, U], [195, 5, 8, U], [195, 5, 8, U]], [4, 6]);
   check('main lift done heavier, last set unrated (guess Solid): steps up from what he did, 200 x 5', r.targets.back_squat.weight === 200 && r.targets.back_squat.reps === 5 && r.targets.back_squat.stall === 0, r.targets.back_squat);
   r = go('back_squat', { weight: 185, reps: 5 }, [[195, 5, 9], [195, 5, 9], [195, 5, 8, U]], [4, 6]);
   check('main lift done heavier with sets he rated Hard: the weight he used, no step (195 x 5)', r.targets.back_squat.weight === 195 && r.targets.back_squat.reps === 5, r.targets.back_squat);
   r = go('cs_row', { weight: 55, reps: 8 }, [[60, 8, 9], [60, 8, 9], [60, 8, 9]], [8, 10]);
   check('last set rated: the normal rule, no beat note (60 x 9 on Hard)', r.targets.cs_row.weight === 60 && r.targets.cs_row.reps === 9 && !r.lines[0].beat, r.targets.cs_row);
-  const offB = JSON.parse(JSON.stringify(rules)); offB.lastSetRating.beatPlan = false;
+  const offB = JSON.parse(JSON.stringify(rules)); offB.lastSetRating.beatPlan = false; delete offB.progressBias;
   const o = applyProgression({ session: mkSession(3, [ws('cs_row', 55, 8, 6, [8, 10]), ws('cs_row', 60, 8, 8, [8, 10], U), ws('cs_row', 60, 8, 8, [8, 10], U)]), targets: { cs_row: { weight: 55, reps: 8 } }, rules: offB, plan, settings }).targets.cs_row;
   check('beatPlan false: back to holding at 55 x 8', o.weight === 55 && o.reps === 8, o);
 
@@ -2207,6 +2215,115 @@ console.log('\nv1.28.4: the 12 weeks from the workout');
   const none = new Player({ timeline: tl, plan, rules, settings: st, targets: tg, container: null, onFinish: () => {} });
   check('with no page to open (old callers), nothing is offered', none.liftPlanId(p.steps[work]) === null);
   if (!hadDoc2) delete globalThis.document;
+}
+
+
+{
+  console.log('\nv1.28.5: bias toward progress (rules.progressBias; Cameron, Dec 11: "why hav3 we not been increasing side plank times?... bias towards progress and let me pull it back")');
+  const { progressBias, holdSecondsFor, targetRepBounds } = await import('../js/progression.js');
+  const { rerunProgressBias } = await import('../js/sanity.js');
+  const { upgrade1285 } = await import('../js/upgrade.js');
+  const U = { unconfirmed: true };
+  const T = (res, id) => res.targets[id];
+  const L = (res, id) => res.lines.find(l => l.exerciseId === id);
+  const go = (id, t, sets, range, o = {}) => applyProgression({ session: mkSession(o.week || 4, sets.map(([w, r, e, x]) => ws(id, w, r, e, range, x)), o.extra), targets: { [id]: { stall: 0, ...t } }, rules: o.rules || rules, plan, settings });
+  const hold = (secs, rpe, x) => ({ exerciseId: 'side_plank', weight: null, reps: secs, rpe, holdSeconds: x && x.asked || secs, perSide: true, repRange: [secs, secs], done: true, ...(x || {}) });
+  const plank = (t, sets, o = {}) => applyProgression({ session: mkSession(o.week || 4, sets, o.extra), targets: { side_plank: t }, rules: o.rules || rules, plan, settings });
+  check('the rule is on in rules.json, and deleting it switches it off', !!progressBias(rules) && !progressBias(rulesNoBias));
+
+  // timed holds: the side plank
+  let r = plank({}, [hold(25, 9), hold(25, 9), hold(25, 9)]);
+  check('side plank, his Dec 11 (3 rounds at 25 s a side, nothing rated): 30 s a side next time', T(r, 'side_plank').reps === 30 && L(r, 'side_plank').verdict === 'up' && /Next time 30 s a side/.test(L(r, 'side_plank').text), [T(r, 'side_plank'), L(r, 'side_plank')]);
+  const ex = plan.exercises.side_plank;
+  check('... the next workout asks 30 s (the plan says 25)', holdSecondsFor(rules, ex, 25, T(r, 'side_plank')) === 30 && holdSecondsFor(rulesNoBias, ex, 25, T(r, 'side_plank')) === 25);
+  const tl = buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 5, targets: { side_plank: { reps: 30 } } });
+  const ps = tl.steps.filter(x => x.exerciseId === 'side_plank' && x.kind === 'set');
+  check('... the workout\'s side plank rounds are 30 s a side, timed for both sides', ps.length === 3 && ps.every(x => x.holdSeconds === 30 && x.target.reps === 30 && x.seconds >= 60), ps.map(x => [x.holdSeconds, x.seconds]));
+  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9), hold(30, 6)]);
+  check('last round Easy: two steps, 40 s', T(r, 'side_plank').reps === 40, T(r, 'side_plank'));
+  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9), hold(30, 10)]);
+  check('last round Maxed: the time holds at 30 s (his brake)', T(r, 'side_plank').reps === 30 && L(r, 'side_plank').verdict === 'hold', [T(r, 'side_plank'), L(r, 'side_plank').text]);
+  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9), hold(22, 9, { asked: 30 })]);
+  check('a round cut short (22 of 30): holds at 30 s', T(r, 'side_plank').reps === 30 && /shorter than 30 s/.test(L(r, 'side_plank').text), L(r, 'side_plank').text);
+  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9), { ...hold(30, null), done: false, skipped: true }]);
+  check('a round skipped: holds at 30 s', T(r, 'side_plank').reps === 30, T(r, 'side_plank'));
+  r = plank({ reps: 45 }, [hold(45, 9), hold(45, 9), hold(45, 9)]);
+  check('at 45 s: stays at 45 and says to try the Copenhagen plank', T(r, 'side_plank').reps === 45 && /Copenhagen plank/.test(L(r, 'side_plank').text), L(r, 'side_plank').text);
+  r = plank({ reps: 40 }, [hold(40, 6), hold(40, 6), hold(40, 6)]);
+  check('Easy at 40: two steps would pass 45, so 45', T(r, 'side_plank').reps === 45, T(r, 'side_plank'));
+  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9)], { week: 7 });
+  check('light week: same time', T(r, 'side_plank').reps === 30 && L(r, 'side_plank').verdict === 'hold', T(r, 'side_plank'));
+  r = plank({}, [hold(25, 9), hold(25, 9), hold(25, 9)], { rules: rulesNoBias });
+  check('rule off: nothing moves, as before', T(r, 'side_plank').reps == null && L(r, 'side_plank').verdict === 'none');
+
+  // an unrated last set counts as Hard
+  r = go('lateral_raise', { weight: 30, reps: 13 }, [[30, 13, 9, U], [30, 13, 9, U], [30, 13, 9, U]], [12, 15]);
+  check('his Dec 11 lateral raise (30 x 13, nothing rated): 30 x 14, and the line says why', T(r, 'lateral_raise').weight === 30 && T(r, 'lateral_raise').reps === 14 && L(r, 'lateral_raise').assumed && /counts as Hard/.test(L(r, 'lateral_raise').text), L(r, 'lateral_raise').text);
+  r = go('lateral_raise', { weight: 30, reps: 13 }, [[30, 13, 9, U], [30, 13, 9, U], [30, 12, 9, U]], [12, 15]);
+  check('... a missed rep typed on an unrated set: holds at 30 x 13', T(r, 'lateral_raise').weight === 30 && T(r, 'lateral_raise').reps === 13, T(r, 'lateral_raise'));
+  r = go('cs_row', { weight: 60, reps: 10 }, [[60, 10, 8, U], [60, 10, 8, U], [60, 10, 8, U]], [8, 10]);
+  check('his Dec 10 row (60 x 10, the top of 8-10, nothing rated): one machine step at the predicted reps, 65 x 6', T(r, 'cs_row').weight === 65 && T(r, 'cs_row').reps === 6, T(r, 'cs_row'));
+  r = go('weighted_pullup', { weight: 30, reps: 5 }, [[30, 5, 8, U], [30, 5, 8, U], [30, 5, 9], [30, 5, 8, U]], [4, 6]);
+  check('his Dec 9 pull-ups: +35 x 5 (5 lb is 2.6% of 195, under a rep)', T(r, 'weighted_pullup').weight === 35 && T(r, 'weighted_pullup').reps === 5, T(r, 'weighted_pullup'));
+  r = go('push_press', { weight: 120, reps: 5 }, [[120, 5, 8, U], [120, 5, 8, U], [120, 5, 8, U]], [3, 5]);
+  check('push press at 120 x 5 unrated: Hard at its top reps holds; a Solid rating moves it', T(r, 'push_press').weight === 120 && T(r, 'push_press').reps === 5, T(r, 'push_press'));
+  r = go('rdl', { weight: 195, reps: 7 }, [[195, 7, 8, U], [195, 7, 8], [195, 7, 10]], [6, 8]);
+  check('a rated last set still decides: Maxed on the RDL holds at 195 x 7', T(r, 'rdl').weight === 195 && T(r, 'rdl').reps === 7 && !L(r, 'rdl').assumed, T(r, 'rdl'));
+
+  // the guard: three steps in a row on no rating, then it waits for a rating
+  let t = { weight: 200, reps: 5, stall: 0 };
+  const sq = [[null, 5, 8, U], [null, 5, 8, U], [null, 5, 8, U]];
+  const steps = [];
+  for (let i = 0; i < 4; i++) { const res = applyProgression({ session: mkSession(4, sq.map(([, rp, e, x]) => ws('back_squat', t.weight, rp, e, [4, 6], x))), targets: { back_squat: t }, rules, plan, settings }); t = res.targets.back_squat; steps.push(`${t.weight}x${t.reps}:${t.assumed || 0}`); if (i === 3) var lastLine = res.lines[0]; }
+  check('squat never rated: 205, 210, 215, then it holds and asks for a rating', steps.join(' ') === '205x5:1 210x5:2 215x5:3 215x5:3' && /Rate the last set/.test(lastLine.text), [steps, lastLine && lastLine.text]);
+  const res = applyProgression({ session: mkSession(4, [ws('back_squat', 215, 5, 8, [4, 6]), ws('back_squat', 215, 5, 8, [4, 6]), ws('back_squat', 215, 5, 8, [4, 6])]), targets: { back_squat: t }, rules, plan, settings });
+  check('... a rated Solid session moves it (220) and clears the count', res.targets.back_squat.weight === 220 && !res.targets.back_squat.assumed, res.targets.back_squat);
+
+  // Maxed is the brake on accessories and bodyweight moves
+  r = go('curl', { weight: 60, reps: 11 }, [[60, 11, 9], [60, 11, 9], [60, 11, 10]], [10, 12]);
+  check('curl 60 x 11, last set Maxed: same target (it was one more rep)', T(r, 'curl').weight === 60 && T(r, 'curl').reps === 11 && /Maxed adds nothing/.test(L(r, 'curl').text), [T(r, 'curl'), L(r, 'curl').text]);
+  r = go('curl', { weight: 60, reps: 11 }, [[60, 11, 9], [60, 11, 9], [60, 10, 10]], [10, 12]);
+  check('... Maxed and a rep short: the target stays 60 x 11', T(r, 'curl').weight === 60 && T(r, 'curl').reps === 11, T(r, 'curl'));
+  r = go('curl', { weight: 60, reps: 11 }, [[60, 13, 9], [60, 13, 9], [60, 13, 10]], [10, 12]);
+  check('... Maxed at 13 when 11 was asked: 60 x 13, what he made, no more', T(r, 'curl').weight === 60 && T(r, 'curl').reps === 13, T(r, 'curl'));
+  r = go('lateral_raise', { weight: 30, reps: 20 }, [[30, 20, 9], [30, 20, 9], [30, 20, 10]], [12, 15]);
+  check('... Maxed at the top: no dumbbell jump (30 x 20)', T(r, 'lateral_raise').weight === 30 && T(r, 'lateral_raise').reps === 20, T(r, 'lateral_raise'));
+
+  // bodyweight moves climb past the range
+  check('ab wheel range 10-12 may ask up to 17', JSON.stringify(targetRepBounds(rules, plan.exercises.ab_wheel, [10, 12], { reps: 12 })) === '[10,17]' && JSON.stringify(targetRepBounds(rulesNoBias, plan.exercises.ab_wheel, [10, 12], { reps: 12 })) === '[10,12]');
+  r = go('ab_wheel', { weight: null, reps: 12 }, [[null, 12, 9], [null, 12, 9], [null, 12, 9]], [10, 12]);
+  check('ab wheel 3 x 12, Hard: 13 next time (it stopped at 12)', T(r, 'ab_wheel').reps === 13, T(r, 'ab_wheel'));
+  r = go('ab_wheel', { weight: null, reps: 12 }, [[null, 12, 9], [null, 12, 9], [null, 12, 10]], [10, 12]);
+  check('ab wheel Maxed: holds at 12', T(r, 'ab_wheel').reps === 12 && L(r, 'ab_wheel').verdict === 'hold', T(r, 'ab_wheel'));
+  r = go('ab_wheel', { weight: null, reps: 17 }, [[null, 17, 9], [null, 17, 9], [null, 17, 9]], [10, 12]);
+  check('ab wheel at 17: stays and says to make it harder', T(r, 'ab_wheel').reps === 17 && /make it harder/.test(L(r, 'ab_wheel').text), L(r, 'ab_wheel').text);
+  r = go('ab_wheel', { weight: null, reps: 10 }, [[null, 10, 9, U], [null, 10, 9, U], [null, 10, 9, U]], [10, 12]);
+  check('his ab wheel, unrated at 10: 11', T(r, 'ab_wheel').reps === 11, T(r, 'ab_wheel'));
+
+  // the power clean
+  r = go('power_clean', { weight: 165, reps: 2 }, [[165, 2, 6], [165, 2, 6], [165, 2, 6], [165, 2, 6]], [2, 2]);
+  check('clean, every double Easy: 170 next time', T(r, 'power_clean').weight === 170 && /every double Easy/.test(L(r, 'power_clean').text), [T(r, 'power_clean'), L(r, 'power_clean').text]);
+  r = go('power_clean', { weight: 165, reps: 2 }, [[165, 2, 6], [165, 2, 6], [165, 2, 8], [165, 2, 6]], [2, 2]);
+  check('clean with one Solid double: stays at the weight used (165)', T(r, 'power_clean').weight === 165, T(r, 'power_clean'));
+  r = go('power_clean', { weight: 165, reps: 2 }, [[165, 2, 7, U], [165, 2, 7, U], [165, 2, 7, U], [165, 2, 7, U]], [2, 2]);
+  check('clean not rated: stays (counted as Hard, not Easy)', T(r, 'power_clean').weight === 165, T(r, 'power_clean'));
+  r = go('power_clean', { weight: 165, reps: 2 }, [[175, 2, 6], [175, 2, 6], [175, 2, 6], [175, 2, 6]], [2, 2]);
+  check('clean done at 175, all Easy: 180', T(r, 'power_clean').weight === 180, T(r, 'power_clean'));
+
+  // the one-time pass on saved sessions
+  const rec = (id, start, sets, before) => ({ id, sessionId: 'lift3', week: 4, phase: { id: 'build' }, startedAt: start, endedAt: start.replace('T16', 'T17'), status: 'complete', sets, targetsBefore: before, whatChanged: [] });
+  const dec11 = rec('d11', '2026-12-11T16:00:00Z', [hold(25, 9), hold(25, 9), hold(25, 9), ...[1, 2, 3].map(() => ws('rope_pushdown', 90, 10, 9, [10, 15], U)), ...[1, 2, 3].map(() => ws('calf_raise', 105, 12, 9, [10, 15]))],
+    { side_plank: { weight: null, reps: null, stall: 0 }, rope_pushdown: { weight: 90, reps: 10, stall: 0 }, calf_raise: { weight: 105, reps: 12, stall: 0 } });
+  const tg = { side_plank: {}, rope_pushdown: { weight: 90, reps: 10, source: 'engine', updated: '2026-12-11T17:00:00Z' }, calf_raise: { weight: 105, reps: 13, source: 'engine', updated: '2026-12-11T17:00:00Z' } };
+  const up = upgrade1285({ targets: tg, sessions: [dec11], rules, plan, settings });
+  check('upgrade: side plank 30 s, rope pushdown 90 x 11; the rated calf raise is left alone', up.targets.side_plank.reps === 30 && up.targets.rope_pushdown.reps === 11 && up.targets.calf_raise.reps === 13 && up.lifts.length === 2, up.lifts);
+  check('... the session\'s lines say it was worked out again', /Dec 11 progress rule/.test(up.sessions[0].whatChanged.find(l => l.exerciseId === 'side_plank').text));
+  const again = upgrade1285({ targets: up.targets, sessions: up.sessions, rules, plan, settings });
+  check('... a second run changes nothing', again.lifts.length === 0);
+  const coach = upgrade1285({ targets: { ...tg, rope_pushdown: { weight: 95, reps: 8, source: 'coach', updated: '2026-12-11T20:00:00Z' } }, sessions: [dec11], rules, plan, settings });
+  check('... a target the coach set since that session stays', coach.targets.rope_pushdown.weight === 95 && coach.targets.rope_pushdown.reps === 8);
+  const noTarget = rerunProgressBias({ sessions: [dec11], targets: {}, plan, rules, settings });
+  check('... a hold with no target stored yet still gets one', noTarget.targets.side_plank && noTarget.targets.side_plank.reps === 30, noTarget.targets);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

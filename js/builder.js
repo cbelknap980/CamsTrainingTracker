@@ -2,7 +2,7 @@
 // Pure functions, no DOM, no storage. Tested in tests/builder.test.mjs.
 
 import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad } from './data.js';
-import { effectiveTarget, targetRepBounds } from './progression.js';
+import { effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 
 /**
  * v1.9: coach check-ins move rest times in small steps. restAdjust = { exerciseId | 'session:<id>': seconds }.
@@ -378,20 +378,22 @@ function addFinisher(ctx, block) {
       if (item.rounds && !item.rounds.includes(r)) return;
       const ex = ctx.plan.exercises[item.exercise];
       const repRange = item.reps ? [...item.reps] : null;
-      const target = item.seconds ? { weight: null, reps: item.seconds } : targetFor(ctx, item.exercise, repRange);
+      // v1.28.5 (rules.progressBias.holds): a hold asks for its stored target's seconds, which grow after each session
+      const secs = item.seconds ? holdSecondsFor(ctx.rules, ex, item.seconds, ctx.targets[item.exercise]) : null;
+      const target = secs ? { weight: null, reps: secs } : targetFor(ctx, item.exercise, repRange);
       const perSide = !!(item.perSide || (ex && ex.perSide));
       // v1.18: a hold done one side at a time is left, a short change-over, then right (the player splits the clock)
-      const holdPlan = perSide ? item.seconds * 2 + (ctx.rules.timing.holdSwitchSeconds || 0) + 4 : item.seconds + 10;
+      const holdPlan = perSide ? secs * 2 + (ctx.rules.timing.holdSwitchSeconds || 0) + 4 : secs + 10;
       push(ctx, {
         kind: 'set', blockId: block.id, blockName: block.name, blockType: 'finisher', name: ex.name,
         exerciseId: item.exercise, setIndex: r, setCount: rounds, round: r, roundCount: rounds,
-        target, repRange: item.seconds ? [item.seconds, item.seconds] : repRange,
+        target, repRange: secs ? [secs, secs] : repRange,
         effort: item.effort, effortText: effortText(item.effort), rpeDefault: effortToRpe(item.effort),
-        holdSeconds: item.seconds || null, perSide,
-        ...(item.seconds
+        holdSeconds: secs || null, perSide,
+        ...(secs
           ? { seconds: holdPlan, tips: (ex && ex.tips) || [], equipment: equipmentFor(ex) }
           : timedSet(ctx, ex, target.reps, perSide, item.exercise)),
-        countdown: !!item.seconds, cue: ex.cue || '', protectedBlock: !!block.protected
+        countdown: !!secs, cue: ex.cue || '', protectedBlock: !!block.protected
       });
     });
     if (r < rounds) rest(ctx, block, block.roundRestSeconds, 'finisherRound', { round: r, roundCount: rounds, name: `Rest, round ${r} of ${rounds} done` });

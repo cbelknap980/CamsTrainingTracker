@@ -155,13 +155,15 @@ function nextCard(st, { ex, exerciseId, stored, place, canWrite, opts, draw, set
   const big = has
     ? el('div', { class: 'ln-nums' }, [
       t.weight != null ? el('b', { class: 'ln-w' }, [wTxt(ex, t.weight), el('small', {}, ' lb')]) : null,
-      el('span', { class: 'ln-sr' }, `${sets ? `${sets} × ` : ''}${t.reps != null ? t.reps : (it && it.reps ? repsText(it.reps) : '')}${t.weight == null ? ' reps' : ''}`)
+      el('span', { class: 'ln-sr' }, ex.timed   // v1.28.5: a hold shows its seconds
+        ? `${sets ? `${sets} × ` : ''}${n && n.hold ? n.hold : t.reps} s${(it && it.perSide) || ex.perSide ? ' a side' : ''}`
+        : `${sets ? `${sets} × ` : ''}${t.reps != null ? t.reps : (it && it.reps ? repsText(it.reps) : '')}${t.weight == null ? ' reps' : ''}`)
     ])
     : el('div', { class: 'ln-nums' }, el('span', { class: 'muted' }, 'No target yet. It starts from the first session you log.'));
   put(card, 
     el('div', { class: 'row lc-top' }, [
       el('h3', {}, now ? 'Today' : 'Next time'),
-      canWrite && has && st.edit !== 'target' ? el('button', { type: 'button', class: 'lift-btn', id: 'lift-edit', onclick: () => { st.edit = 'target'; st.ok = false; st.draftT = { weight: t.weight != null ? t.weight : '', reps: t.reps != null ? t.reps : '' }; draw(); document.getElementById('lift-t-weight')?.focus(); } }, 'Edit') : null
+      canWrite && has && !ex.timed && st.edit !== 'target' ? el('button', { type: 'button', class: 'lift-btn', id: 'lift-edit', onclick: () => { st.edit = 'target'; st.ok = false; st.draftT = { weight: t.weight != null ? t.weight : '', reps: t.reps != null ? t.reps : '' }; draw(); document.getElementById('lift-t-weight')?.focus(); } }, 'Edit') : null
     ]),
     big,
     el('div', { class: 'muted small ln-sub' }, [pairText(ex, t.weight) ? `${pairText(ex, t.weight)} lb · ` : '', rest, rest && src ? ' · ' : '', src].join(''))
@@ -242,9 +244,10 @@ function tickStep(span) {
 function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw }) {
   const card = el('div', { class: 'lift-card lift-chart', id: 'lift-chart' });
   if (!p || p.kind === 'self') {
+    const H = rules && rules.progressBias && rules.progressBias.on ? rules.progressBias.holds : null;
     put(card, el('h3', {}, 'Next 12 weeks'), el('p', { class: 'muted', style: 'margin:0' }, p && p.kind === 'self'
-      ? 'The power clean moves when you go heavier on your doubles. The app does not raise it by itself, so there is nothing to chart.'
-      : 'No target yet, so there is nothing to chart. It starts from the first session you log.'));
+      ? (rules && rules.progressBias && rules.progressBias.on && rules.progressBias.cleanEasyStep ? 'The power clean follows the weight you use on your doubles, and adds 5 lb when every double is Easy, so there is no line to chart.' : 'The power clean moves when you go heavier on your doubles. The app does not raise it by itself, so there is nothing to chart.')
+      : (ex && ex.timed && H ? `A hold has no chart. It grows ${H.stepSeconds} s a side after each session where you hold every round, up to ${H.maxSeconds} s, then the ${H.next || 'harder version'}.` : 'No target yet, so there is nothing to chart. It starts from the first session you log.')));
     return card;
   }
   const mode = p.kind === 'reps' ? 'weight' : view.mode;
@@ -530,16 +533,17 @@ function howCard({ p, ex, exerciseId, place, rules, settings, goal }) {
   const hw = rules.phases.heavy && rules.phases.heavy.weeks ? rules.phases.heavy.weeks : [8, 11];
   const hwTxt = `weeks ${hw[0]} to ${hw[hw.length - 1]}`;
   const inc = incrementFor(rules, exerciseId, ex);
+  const holds = (rules.progressBias && rules.progressBias.on && rules.progressBias.holds) || null;   // v1.28.5: holds grow
   const planLine = !it ? '' : (p && p.weekly && heavy
     ? `${sets} sets. Reps stay at ${(rules.mainLiftTest.weekly || {}).reps || 5} (${heavy[0]} in the heavier ${hwTxt}) and the weight steps up after every clean session. After a Hard day it adds a rep when ${fmtWeight(inc)} lb is a big step for the weight, else ${fmtWeight(inc)} lb.`
-    : `${sets ? `${sets} ${b.type === 'finisher' ? 'rounds' : 'sets'} of ` : ''}${it.reps ? `${repsText(it.reps)} reps` : (ex.timed ? 'a hold' : '')}${heavy ? ` (${heavy[0]} to ${heavy[1]} in the heavier ${hwTxt})` : ''}.`);
+    : `${sets ? `${sets} ${b.type === 'finisher' ? 'rounds' : 'sets'} of ` : ''}${it.reps ? `${repsText(it.reps)} reps` : (ex.timed ? 'a hold' : '')}${heavy ? ` (${heavy[0]} to ${heavy[1]} in the heavier ${hwTxt})` : ''}.${ex.timed && holds ? ` Every round held for the full time adds ${holds.stepSeconds} s${it.perSide || ex.perSide ? ' a side' : ''} next time, up to ${holds.maxSeconds} s; then the ${holds.next || 'harder version'}. A round cut short or a Maxed last round keeps the time.` : ''}`);
   const g = goal && goal.push > 0 && p && p.weekly ? goal.push : 0;
   const rules3 = !p || p.kind === 'self' ? [] : (p.weekly
     ? [['Doing well', `all reps made, no set Hard, every week: ${fmtWeight(inc + g)} lb more each time${g ? ` (${fmtWeight(inc)} plus ${fmtWeight(g)} toward your goal)` : ''}.`],
        ['Steady', 'a rep short every other week: the weight holds that week.'],
        ['Struggling', 'a rep short two weeks in three: the weight holds, and three misses in a row take 5% off.']]
     : [['Doing well', 'last set Solid: 2 more reps each time (Easy: more weight right away).'],
-       ['Steady', 'last set Hard: 1 more rep, then more weight at the top of the range.'],
+       ['Steady', 'last set Hard or not rated: 1 more rep, then more weight at the top of the range. Maxed: same target.'],
        ['Struggling', 'a rep short every other session.']]);
   const cap = Math.round((((rules.projection || {}).maxGain || {})[p && p.mainLift ? 'main' : 'accessory'] || 0) * 100);
   put(card, 
