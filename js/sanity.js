@@ -129,11 +129,11 @@ export function rerunLift({ record, exerciseId, plan, rules, settings }) {
 
 // what a re-run decides about the target; bests and e1RM are worked out over every session instead. A heavy-start
 // mark the re-run did not keep is taken off, so the next heavy-week screen applies it from the corrected target.
-const RERUN_KEYS = ['weight', 'reps', 'stall', 'short', 'jumpedTo', 'heavyStart', 'source', 'baselineWeight', 'baselineE1rm', 'updated', 'sessionId'];
+const RERUN_KEYS = ['weight', 'reps', 'stall', 'short', 'jumpedTo', 'assumed', 'heavyStart', 'source', 'baselineWeight', 'baselineE1rm', 'updated', 'sessionId'];
 function takeRerun(cur, t) {
   for (const k of RERUN_KEYS) {
     if (k in t) cur[k] = t[k] && typeof t[k] === 'object' ? JSON.parse(JSON.stringify(t[k])) : t[k];
-    else if (k === 'heavyStart' || k === 'short' || k === 'jumpedTo') delete cur[k];
+    else if (k === 'heavyStart' || k === 'short' || k === 'jumpedTo' || k === 'assumed') delete cur[k];
   }
 }
 
@@ -248,6 +248,22 @@ export function rerunBeatPlan({ sessions, targets, plan, rules, settings }) {
  */
 export function rerunExtraRepCredit({ sessions, targets, plan, rules, settings }) {
   return rerunLatestWhere({ sessions, targets, plan, rules, settings, decides: line => !!line.credited, note: 'worked out again with the Dec 11 rule' });
+}
+
+/**
+ * v1.28.5 (rules.progressBias; Cameron, Dec 11: "why hav3 we not been increasing side plank times?... bias towards
+ * progress"): the one-time pass for sessions saved before the rule. Each lift's latest session is worked out again from
+ * the target it had going in; where a last set nobody rated now counts as Hard, or a hold now adds seconds, and the next
+ * target comes out different, the target and the session's what-changed line take the new result. A target he or the
+ * coach set since that session stays as it is. A Maxed set that now holds an accessory changes nothing already moved.
+ * Returns { targets, sessions, lifts } like rerunBeatPlan.
+ */
+export function rerunProgressBias({ sessions, targets, plan, rules, settings }) {
+  const withHolds = JSON.parse(JSON.stringify(targets || {}));
+  for (const [id, ex] of Object.entries((plan && plan.exercises) || {})) {
+    if (ex && ex.timed && !withHolds[id] && (sessions || []).some(s => loggedLift(s, id))) withHolds[id] = {};
+  }
+  return rerunLatestWhere({ sessions, targets: withHolds, plan, rules, settings, decides: line => !!(line.assumed || (line.hold && line.verdict === 'up')), note: 'worked out again with the Dec 11 progress rule' });
 }
 
 /** Each lift's latest session worked out again; kept where `decides(line)` and the target comes out different. */

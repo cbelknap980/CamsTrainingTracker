@@ -5,7 +5,7 @@
 import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
-import { rerunBeatPlan, rerunExtraRepCredit, rerunLift } from './sanity.js';
+import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift } from './sanity.js';
 import { epley } from './progression.js';
 
 /** a < b for versions like 1.9 and 1.18.1. */
@@ -152,7 +152,17 @@ export function upgrade1282({ targets, sessions, rules, plan, settings }) {
   return { targets: out.targets, zeroed: out.lifts.length, runs: [], sessions: out.sessions, lifts: out.lifts };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }];
+/**
+ * v1.28.5 (rules.progressBias): each lift's latest session worked out again where its last set was not rated (now
+ * counted as Hard) or it was a timed hold (now adds seconds). His Dec 11 data: most accessories one rep, the pull-up
+ * +35 x 5, the side plank 30 s a side.
+ */
+export function upgrade1285({ targets, sessions, rules, plan, settings }) {
+  const out = rerunProgressBias({ sessions, targets, plan, rules, settings });
+  return { targets: out.targets, zeroed: out.lifts.length, runs: [], sessions: out.sessions, lifts: out.lifts };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,

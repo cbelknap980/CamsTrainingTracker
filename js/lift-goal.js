@@ -4,7 +4,7 @@
 // look at, and it can't change the plan until he says it is right.
 // Pure functions, no DOM, no storage.
 
-import { epley, goalMax, incrementFor, isExcluded, weeklyFor, bodyweightOf, effectiveTarget, targetRepBounds } from './progression.js';
+import { epley, goalMax, incrementFor, isExcluded, weeklyFor, bodyweightOf, effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { fmtWeight, dumbbellOk, snapLoad, weekNumber } from './data.js';
 
@@ -45,7 +45,7 @@ export function nextNumbers({ plan, rules, settings }, it, b, t, phaseId) {
   else sets = cut(it.sets || null);
   const heavy = phaseId === 'heavy' && ex.mainLift && ex.autoProgress !== false && it.reps && rules ? rules.phases.heavy.mainLiftReps : null;
   const range = heavy ? [...heavy] : (it.reps ? [...it.reps] : null);
-  if (it.seconds) return { sets, reps: null, range, weight: null, hold: it.seconds };
+  if (it.seconds) return { sets, reps: null, range, weight: null, hold: holdSecondsFor(rules, ex, it.seconds, t) };   // v1.28.5: the hold's own target
   const eff = t && rules ? (effectiveTarget({ rules, plan, settings, exerciseId: it.exercise, target: t, phaseId }) || t) : t;
   const weight = eff && eff.weight != null ? snapLoad(rules, ex, eff.weight) : null;
   let reps = eff && eff.reps != null ? eff.reps : null;

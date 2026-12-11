@@ -26,6 +26,26 @@ export function weeklyFor(rules, exerciseId) {
   return w && Array.isArray(w.exercises) && w.exercises.includes(exerciseId) ? w : null;
 }
 
+/**
+ * v1.28.5 (Cameron, Dec 11: "bias towards progress and let me pull it back"): rules.progressBias when it is switched
+ * on, else null. An unrated last set counts as Hard (unratedAs), a Maxed one holds an accessory (maxedHolds), bodyweight
+ * moves climb past their range (bodyweightExtraTopReps), timed holds add seconds (holds), the clean steps on Easy.
+ */
+export function progressBias(rules) {
+  const b = rules && rules.progressBias;
+  return b && b.on ? b : null;
+}
+
+/**
+ * v1.28.5: the seconds a timed hold asks for: its stored target (rules.progressBias.holds moves it after each session),
+ * else the plan's seconds, never past holds.maxSeconds. With the rule off, always the plan's seconds.
+ */
+export function holdSecondsFor(rules, ex, planSeconds, target) {
+  const H = progressBias(rules) && progressBias(rules).holds;
+  if (!H || !ex || !ex.timed || !target || !okNum(target.reps) || target.reps <= 0) return planSeconds;
+  return H.maxSeconds ? Math.min(target.reps, Math.max(H.maxSeconds, planSeconds || 0)) : target.reps;
+}
+
 /** v1.18.7: rules.lastSetRating when it is switched on (decides: true), else null. */
 export function lastSetRule(rules) {
   const r = rules && rules.lastSetRating;
@@ -332,12 +352,22 @@ export function cleanNext(target, sets, o) {
   while (ws.length < planned) ws.push(-Infinity);
   ws.sort((a, b) => a - b);
   const med = ws[Math.floor((ws.length - 1) / 2)];
+  // v1.28.5 (rules.progressBias.cleanEasyStep): every double done and every one rated Easy (fast, 4+ left) at the weight
+  // he used: stepLb more next time. The plan asks for fast doubles at RPE 7, so Solid or harder only follows.
+  const ce = o.bias && o.bias.cleanEasyStep && o.bias.cleanEasyStep.on ? o.bias.cleanEasyStep : null;
+  const done = sets.filter(s => usable(s) && s.reps >= range[0]);
+  const allEasy = ce && Number.isFinite(med) && done.length >= planned && done.every(s => okNum(s.rpe) && s.rpe <= (o.easyUpTo != null ? o.easyUpTo : 6.9));
+  if (allEasy) {
+    const from = cur.weight;
+    cur.weight = stepUp(med, ce.stepLb || 5); cur.stall = 0;
+    return out('up', 'cleanEasy', { W: from, used: med });
+  }
   if (Number.isFinite(med) && med !== cur.weight) {
     const from = cur.weight;
     cur.weight = med; cur.stall = 0;
     return out(med > from ? 'up' : 'drop', 'cleanFollows', { W: from });
   }
-  return out('hold', 'cleanHold', { W: cur.weight });
+  return out('hold', 'cleanHold', { W: cur.weight, easyStep: !!ce });
 }
 
 /**
@@ -352,7 +382,10 @@ export function accessoryNext(target, sets, o) {
   const J = o.jump || null;
   const bounds = o.bounds || range;
   const cur = { weight: target.weight == null ? null : target.weight, reps: target.reps == null ? lo : target.reps, short: target.short || 0 };
-  const out = (verdict, key, extra) => ({ ...cur, reps: clampTo(cur.reps, cur.weight == null || !inc ? range : bounds), verdict, key, lo0: lo, ...(extra || {}) });
+  // v1.28.5 (rules.progressBias): a bodyweight move climbs past the top of its range by bodyweightExtraTopReps
+  const B = o.bias || null;
+  const bwTop = hi + (B && B.bodyweightExtraTopReps ? B.bodyweightExtraTopReps : 0);
+  const out = (verdict, key, extra) => ({ ...cur, reps: clampTo(cur.reps, cur.weight == null || !inc ? [lo, bwTop] : bounds), verdict, key, lo0: lo, ...(extra || {}) });
   const bw = cur.weight == null || !inc;
   const good = sets.filter(s => s && okNum(s.reps) && (bw || okNum(s.weight)));
   if (!good.length) return out('hold', 'nothing');
@@ -367,11 +400,18 @@ export function accessoryNext(target, sets, o) {
   const more = solid ? (L.solidReps || 2) : 1;
   const week2 = phase === 'baseline' && !L;
   const clean = good.every(s => !okNum(s.rpe) || s.rpe <= maxRpe);
+  // v1.28.5 (rules.progressBias.maxedHolds; Cameron: "let me pull it back (w/ max functionality)"): a Maxed last set
+  // (0 left) adds nothing: same weight, and the reps he made (the target's, when he made fewer). It was one more rep.
+  const maxed = !!(B && B.maxedHolds && lastRpe != null && lastRpe > 9.9);
   if (bw) {
     const rs = Math.min(...good.map(s => s.reps));
-    const allTop = good.length >= planned && rs >= hi;
-    cur.reps = allTop ? hi : Math.min(rs + (easy ? Math.max(more, L.solidReps || 2) : more), hi);
-    return out(cur.reps > (target.reps || 0) ? 'up' : 'hold', 'bodyweight', { allTop, lo, hi });
+    const allTop = good.length >= planned && rs >= bwTop;
+    if (maxed && !allTop) {
+      cur.reps = Math.max(target.reps != null ? target.reps : lo, Math.min(rs, bwTop));
+      return out(cur.reps > (target.reps || 0) ? 'up' : 'hold', 'maxedHold', { lo, hi, R: target.reps });
+    }
+    cur.reps = allTop ? bwTop : Math.min(rs + (easy ? Math.max(more, L.solidReps || 2) : more), bwTop);
+    return out(cur.reps > (target.reps || 0) ? 'up' : 'hold', 'bodyweight', { allTop, lo, hi: bwTop });
   }
   const W = cur.weight;
   const R = clampTo(cur.reps, bounds);                                // under the bottom only just after a jump (bounds)
@@ -408,6 +448,10 @@ export function accessoryNext(target, sets, o) {
     return out('hold', 'farShort', { W, R, short: cur.short });
   }
   cur.short = 0;
+  if (maxed) {
+    cur.reps = S.kind === 'target' ? Math.max(R, S.reps) : S.reps;
+    return out(cur.weight > W ? 'up' : 'hold', 'maxedHold', { W, R });
+  }
   // the next weight: only when the sets just done say he can make at least (bottom - minBelowBottom) reps there; the
   // reps it asks for are the bottom of the range, or fewer when that is what the numbers predict (lateral raises 15 -> 20)
   const jumpTo = (reps, bonus) => {
@@ -490,6 +534,9 @@ export function stalledLifts({ sessions, targets, plan, rules, settings }) {
  */
 export function targetRepBounds(rules, ex, range, target) {
   const J = rules && rules.accessoryJump;
+  // v1.28.5 (rules.progressBias.bodyweightExtraTopReps): a bodyweight move may ask past the top of its range
+  const B = progressBias(rules);
+  if (range && B && B.bodyweightExtraTopReps && ex && !ex.mainLift && !ex.timed && ex.equipment === 'bodyweight') return [range[0], range[1] + B.bodyweightExtraTopReps];
   if (!range || !J || !J.on || !ex || ex.mainLift || ex.timed || ex.equipment === 'bodyweight') return range;
   // under the bottom only at the weight a jump just set (another session's lighter range still shows its own bottom)
   const low = target && target.jumpedTo != null && target.jumpedTo === target.weight ? Math.max(1, Math.ceil(range[0] / 2)) : range[0];
@@ -541,7 +588,7 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     const cur = next[id] || {};
     // null: the lift had no target going in (a re-run then starts it from what was logged, as the save did)
     const t0 = targets && targets[id];
-    before[id] = t0 ? { weight: t0.weight != null ? t0.weight : null, reps: t0.reps != null ? t0.reps : null, stall: t0.stall || 0, ...(t0.short ? { short: t0.short } : {}), ...(t0.jumpedTo != null ? { jumpedTo: t0.jumpedTo } : {}), ...(t0.heavyStart ? { heavyStart: { ...t0.heavyStart } } : {}) } : null;
+    before[id] = t0 ? { weight: t0.weight != null ? t0.weight : null, reps: t0.reps != null ? t0.reps : null, stall: t0.stall || 0, ...(t0.short ? { short: t0.short } : {}), ...(t0.jumpedTo != null ? { jumpedTo: t0.jumpedTo } : {}), ...(t0.assumed ? { assumed: t0.assumed } : {}), ...(t0.heavyStart ? { heavyStart: { ...t0.heavyStart } } : {}) } : null;
     const inc = incrementFor(rules, id, ex);
     // v1.18.5: a dumbbell target the rack can't make (2 x 27.5) is read, and kept, as the nearest one it can
     if (cur.weight != null) cur.weight = snapLoad(rules, ex, cur.weight);
@@ -571,9 +618,41 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
       continue;
     }
 
-    // holds (side plank etc.): nothing to progress
+    // holds (side plank etc.). v1.28.5 (rules.progressBias.holds; Cameron, Dec 11: "why hav3 we not been increasing side
+    // plank times?"): every round held for the full time adds stepSeconds a side, up to maxSeconds; before, nothing moved
     if (ex.timed) {
-      say(`${name}: ${done.length} of ${planned.length} ${planned.length === 1 ? 'round' : 'rounds'} done. Progress by adding seconds when it feels easy.`, 'none', 'timed hold');
+      const H = progressBias(rules) && progressBias(rules).holds;
+      const caught = session.catchUpInfo && session.catchUpInfo[id] && session.catchUpInfo[id].hadDone;
+      if (!H || !done.length || caught) {
+        say(`${name}: ${done.length} of ${planned.length} ${planned.length === 1 ? 'round' : 'rounds'} done. Progress by adding seconds when it feels easy.`, 'none', 'timed hold');
+        next[id] = cur;
+        continue;
+      }
+      const asked = (planned.find(s => okNum(s.holdSeconds)) || {}).holdSeconds || cur.reps || 0;
+      const T = okNum(cur.reps) && cur.reps > 0 ? cur.reps : asked;
+      const side = planned.some(s => s.perSide) ? ' a side' : '';
+      const sec = n => `${n} s${side}`;
+      const rounds = `${done.length} of ${planned.length} ${planned.length === 1 ? 'round' : 'rounds'}`;
+      const full = done.length >= planned.length && done.every(s => okNum(s.reps) && s.reps >= asked);
+      const last = done[done.length - 1];
+      const lastRpe = last && okNum(last.rpe) ? last.rpe : null;
+      const max = Math.max(H.maxSeconds || Infinity, asked);
+      let verdict = 'hold', why, text;
+      if (phase === 'light') { why = 'lighter week'; text = `${name}: ${rounds} at ${sec(asked)}. Lighter week, same time next time.`; }
+      else if (!full) { why = 'a round cut short: time holds'; text = `${name}: ${rounds}, ${done.some(s => okNum(s.reps) && s.reps < asked) ? 'a round shorter than' : 'not every round at'} ${sec(asked)}. Same time next time.`; }
+      else if (lastRpe != null && lastRpe > 9.9) { why = 'last round Maxed: time holds'; text = `${name}: ${rounds} at ${sec(asked)}, last round Maxed. Same time next time.`; }
+      else if (asked >= max) { why = `at ${max} s: try the ${H.next || 'harder version'}`; text = `${name}: ${rounds} at ${sec(asked)}, the most the plan asks. Time for the ${H.next || 'harder version'} instead of a longer hold.`; }
+      else {
+        const steps = lastRpe != null && lastRpe <= 6.9 ? (H.easySteps || 1) : 1;
+        const n = Math.min(max, asked + steps * (H.stepSeconds || 5));
+        cur.reps = n; cur.weight = null; verdict = 'up';
+        why = steps > 1 ? 'Easy: two steps longer' : `every round held: +${n - asked} s`;
+        text = `${name}: ${rounds} at ${sec(asked)}${steps > 1 ? ', last round Easy' : ''}. Next time ${sec(n)}.`;
+      }
+      if (verdict === 'hold') { cur.reps = T; cur.weight = null; }
+      cur.source = 'engine'; cur.updated = session.endedAt; cur.sessionId = session.id;
+      say(text, verdict, why);
+      lines[lines.length - 1].hold = true;
       next[id] = cur;
       continue;
     }
@@ -675,6 +754,20 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
         beatNote = ' You beat the plan, so the sets you did not rate count at the effort the plan asked for.';
       }
     }
+    // v1.28.5 (rules.progressBias.unratedAs; Cameron, Dec 11: "bias towards progress and let me pull it back"): the
+    // sets he did not rate count as Hard (1 left), so the lift takes the smallest step its rule has instead of holding.
+    // A missed rep, a Maxed set he picked, the light week and the rest of the rules still apply as rated.
+    // Guard: after unratedInARow steps in a row taken on no rating (cur.assumed), an unrated session holds again until a
+    // rated one, so a lift can't run away from him on numbers nobody checked (a missed rep the timer logged as made).
+    let unratedNote = '', assumedStep = false, assumedCap = false;
+    const bias = progressBias(rules);
+    if (unrated && lastRule && bias && okNum(bias.unratedAs)) {
+      if ((cur.assumed || 0) < (bias.unratedInARow || Infinity)) {
+        judged = judged.map(s => (s.unconfirmed ? { ...s, unconfirmed: false, rpe: bias.unratedAs } : s));
+        unrated = 0; assumedStep = true;
+        unratedNote = ' The last set had no effort picked, so it counts as Hard (1 left): the smaller step.';
+      } else assumedCap = true;
+    }
     // v1.18.15 (audit Nov 25, approved by Cameron: his curl held at 50 after 60 x 10 on every set): with the last set
     // unrated, a lift done heavier than its target on every planned set, with the target reps or more, takes the weight
     // he used and keeps the reps. Nothing is added on a guessed effort.
@@ -695,7 +788,8 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
       }
     }
     if (unrated) {
-      say(`${name}: ${detail}. ${unrated === 1 ? 'One set had' : `${unrated} sets had`} no effort picked, so the target stays the same next time.${heavyNote}`, 'hold', 'effort not rated');
+      if (assumedCap) say(`${name}: ${detail}. The last set had no effort picked, and the last ${cur.assumed} steps were taken on sets nobody rated, so it holds this time. Rate the last set and it moves again.${heavyNote}`, 'hold', `${cur.assumed} unrated steps in a row: rate it`);
+      else say(`${name}: ${detail}. ${unrated === 1 ? 'One set had' : `${unrated} sets had`} no effort picked, so the target stays the same next time.${heavyNote}`, 'hold', 'effort not rated');
       if (heavyNote) { cur.source = 'engine'; cur.updated = session.endedAt; cur.sessionId = session.id; }
       next[id] = cur;
       continue;
@@ -704,18 +798,22 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     const target = { weight: cur.weight, reps: cur.reps, stall: cur.stall || 0 };
     const opts = { phase, range, planned: planned.length, inc, maxRpe: rules.mainLiftTest.maxRpe, weekly: weeklyFor(rules, id) };
     let outcome;
-    if (isExcluded(rules, id, ex)) outcome = cleanNext(target, judged, opts);                                      // rule 9
+    if (isExcluded(rules, id, ex)) outcome = cleanNext(target, judged, { ...opts, bias: progressBias(rules) });     // rule 9
     else if (ex.mainLift) outcome = mainLiftNext(target, judged, { ...opts, add: isBw ? bodyweightOf(settings) : 0, floor: ex.equipment === 'barbell' ? rules.rampUp.barWeightLb : 0, stall: stallRules, push: goalPushFor(rules, id, ex, settings, target) });
     else {
       const jr = rules.accessoryJump && rules.accessoryJump.on ? rules.accessoryJump : null;
-      outcome = accessoryNext({ ...target, short: cur.short || 0 }, judged, { ...opts, lastSet: lastRule, jump: jr, bounds: targetRepBounds(rules, ex, range, cur) });   // rule 10
+      outcome = accessoryNext({ ...target, short: cur.short || 0 }, judged, { ...opts, lastSet: lastRule, jump: jr, bounds: targetRepBounds(rules, ex, range, cur), bias: progressBias(rules) });   // rule 10
     }
     // R4 rule 13: the v1.19 all-out check goes here, on `outcome`, after these rules and before the target is written.
 
     const text = lineFor(outcome, { name, detail, stall: stallRules });
-    say(`${text.text}${beatNote}${heavyNote}`, outcome.verdict, beatNote ? `you beat the plan: ${text.reason}` : text.reason);
+    say(`${text.text}${beatNote}${unratedNote}${heavyNote}`, outcome.verdict, beatNote ? `you beat the plan: ${text.reason}` : (unratedNote ? `not rated, counted as Hard: ${text.reason}` : text.reason));
     if (beatNote) lines[lines.length - 1].beat = true;
+    if (unratedNote) lines[lines.length - 1].assumed = true;
     if (outcome.credited) lines[lines.length - 1].credited = true;
+    // v1.28.5: count steps taken on no rating in a row; a rated session clears the count
+    if (assumedStep && (outcome.weight !== target.weight || outcome.reps !== target.reps)) cur.assumed = (cur.assumed || 0) + 1;
+    else if (!assumedStep) delete cur.assumed;
     cur.weight = snapLoad(rules, ex, outcome.weight);
     cur.reps = outcome.reps;
     if (ex.mainLift) cur.stall = outcome.stall;
@@ -776,9 +874,13 @@ function lineFor(o, { name, detail, stall }) {
     case 'backOff': return { text: `${name}: ${detail}, well short of ${o.R} at ${lb(o.W)} two sessions running. ${nextTime}`, reason: 'well short twice: one step down' };
     case 'backOffLighter': return { text: `${name}: ${detail}, lighter than the ${lb(o.W)} target two sessions running, so the target comes down to what you used. ${nextTime}`, reason: 'done lighter twice: follows you' };
     case 'cleanFollows': return { text: `${name}: ${detail}. The target follows the weight you used: ${lb(o.weight)} next time.`, reason: 'follows the weight used' };
-    case 'cleanHold': return { text: `${name}: ${detail}. The app never raises the clean; add weight yourself when every double is fast.`, reason: 'your call: raise when crisp' };
+    case 'cleanHold': return o.easyStep
+      ? { text: `${name}: ${detail}. Same weight next time; rate every double Easy and it adds 5 lb, or go heavier yourself and it follows.`, reason: 'follows your doubles' }
+      : { text: `${name}: ${detail}. The app never raises the clean; add weight yourself when every double is fast.`, reason: 'your call: raise when crisp' };
+    case 'cleanEasy': return { text: `${name}: ${detail}, every double Easy. ${lb(o.weight)} next time; rate a double Solid or harder and it stays at the weight you used.`, reason: 'every double Easy: more weight' };
+    case 'maxedHold': return { text: `${name}: ${detail}, last set Maxed. ${o.weight != null && o.W != null && o.weight > o.W ? `Next time ${lb(o.weight)}, the weight you used` : 'Same weight'}, ${o.reps} reps next time: Maxed adds nothing.`, reason: 'last set Maxed: holds' };
     case 'bodyweight': return o.allTop
-      ? { text: `${name}: ${detail}, all sets at ${o.hi}. Bodyweight move; add load or a harder version when you can.`, reason: `all sets at ${o.hi}; add load` }
+      ? { text: `${name}: ${detail}, all sets at ${o.hi}. Bodyweight move at its most reps; make it harder (slower, longer reach, or load) when you can.`, reason: `all sets at ${o.hi}; make it harder` }
       : { text: `${name}: ${detail}. Aim for ${o.reps} next time.`, reason: `aim for ${o.reps} reps` };
     case 'week2': return { text: `${name}: ${detail}. Baseline weeks, weight stays${o.weight > o.W ? ` at the ${lb(o.weight)} you used` : ''}; aim for ${o.reps} next time.`, reason: 'baseline weeks, weight stays' };
     default: return { text: `${name}: ${detail}. ${nextTime}`, reason: o.key || '' };
