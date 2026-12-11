@@ -1551,7 +1551,9 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   t = go('back_squat', SQ, [[205, 5, 6], [205, 5, 6], [205, 5, 6]], R);
   check('heavier than the target, all Easy: follows and takes two steps (215 x 5)', t.weight === 215 && t.reps === 5, t);
   t = go('back_squat', SQ, [[205, 7, 9], [205, 7, 9], [205, 7, 9]], R);
-  check('heavier, Hard, extra reps: follows the weight, reps stay 5', t.weight === 205 && t.reps === 5, t);
+  check('heavier, Hard, extra reps: v1.28.2 the extra reps make Hard count as Solid, one step from 205 (210 x 5), never two', t.weight === 210 && t.reps === 5, t);
+  t = go('back_squat', SQ, [[205, 5, 9], [205, 5, 9], [205, 5, 9]], R);
+  check('heavier, Hard, no extra reps: follows the weight, reps stay 5', t.weight === 205 && t.reps === 5, t);
   t = go('strict_press', { weight: 95, reps: 5 }, [[95, 5, 6], [95, 5, 6], [95, 5, 6], [95, 5, 6]], R);
   check('strict press all Easy: 105 x 5', t.weight === 105 && t.reps === 5, t);
   t = go('back_squat', SQ, [[195, 5, 6, { unconfirmed: true }], [195, 5, 6, { unconfirmed: true }], [195, 5, 6]], R);
@@ -1563,6 +1565,49 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const off = JSON.parse(JSON.stringify(rules)); delete off.mainLiftTest.weekly.bigStep;
   const o = applyProgression({ session: mkSession(3, [1, 2, 3].map(() => ws('back_squat', 195, 5, 6, R))), targets: { back_squat: { ...SQ, stall: 0 } }, rules: off, plan, settings }).targets.back_squat;
   check('without bigStep: one step as before (200)', o.weight === 200, o);
+}
+
+{
+  console.log('\nv1.28.2: a Hard set past the reps asked counts as Solid (rules mainLiftTest.weekly.extraRepCredit)');
+  const U = { unconfirmed: true };
+  const run = (id, t, sets, range, week = 4, r = rules) => applyProgression({ session: mkSession(week, sets.map(([w, rp, e, x]) => ws(id, w, rp, e, range, x))), targets: { [id]: { stall: 0, ...t } }, rules: r, plan, settings });
+  const P = { weight: 95, reps: 5 }, R = [4, 6];
+  let r = run('strict_press', P, [[95, 5, 8], [95, 6, 8], [95, 6, 9], [95, 5, 8, U]], R);
+  check('his Dec 9 press (5 Solid, 6 Solid, 6 Hard, 5 unrated): 100 x 5, and the line says why', r.targets.strict_press.weight === 100 && r.targets.strict_press.reps === 5 && r.lines[0].credited && /counts as Solid/.test(r.lines[0].text), [r.targets.strict_press, r.lines[0].text]);
+  r = run('strict_press', P, [[95, 5, 9], [95, 5, 9], [95, 5, 9], [95, 5, 8]], R);
+  check('Hard at exactly the reps asked still holds (his Nov 25 press)', r.targets.strict_press.weight === 95 && r.targets.strict_press.reps === 5 && !r.lines[0].credited, r.targets.strict_press);
+  r = run('strict_press', P, [[95, 5, 8], [95, 6, 8], [95, 6, 9], [95, 5, 9]], R);
+  check('one Hard set with extra reps and another Hard at 5: holds', r.targets.strict_press.weight === 95, r.targets.strict_press);
+  r = run('strict_press', P, [[95, 5, 8], [95, 7, 10], [95, 5, 8], [95, 5, 8]], R);
+  check('Maxed still holds, even 2 reps over', r.targets.strict_press.weight === 95 && r.targets.strict_press.reps === 5, r.targets.strict_press);
+  r = run('strict_press', P, [[95, 6, 9], [95, 6, 9], [95, 6, 9], [95, 7, 9]], R);
+  check('Hard with 2 extra on the last set: one step only (100), the double step needs Solid or Easy', r.targets.strict_press.weight === 100 && r.targets.strict_press.reps === 5, r.targets.strict_press);
+  r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 5, 8], [30, 6, 9], [30, 5, 8], [30, 5, 8]], R);
+  check('pull-up: +30 x 5, 6 at Hard, 5, 5 -> +35 x 5', r.targets.weighted_pullup.weight === 35 && r.targets.weighted_pullup.reps === 5, r.targets.weighted_pullup);
+  r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 5, 8, U], [30, 5, 8, U], [30, 5, 9], [30, 5, 8, U]], R);
+  check('his Dec 9 pull-ups (5 x 4, set 3 Hard, the rest unrated): still hold at +30 x 5', r.targets.weighted_pullup.weight === 30 && r.targets.weighted_pullup.reps === 5, r.targets.weighted_pullup);
+  r = run('weighted_pullup', { weight: 30, reps: 5 }, [[30, 6, 9], [30, 6, 9], [30, 4, 8], [30, 5, 8]], R);
+  check('a missed rep still holds and counts one flat session', r.targets.weighted_pullup.weight === 30 && r.targets.weighted_pullup.stall === 1, r.targets.weighted_pullup);
+  r = run('back_squat', { weight: 225, reps: 3, heavyStart: { week: 8, from: { weight: 215, reps: 5 } } }, [[225, 4, 9], [225, 4, 9], [225, 4, 9]], [3, 5], 9);
+  check('heavy weeks: 4 at Hard on a 3-rep target counts as Solid (225 x 3 -> 230 x 3)', r.targets.back_squat.weight === 230 && r.targets.back_squat.reps === 3, r.targets.back_squat);
+  const off = JSON.parse(JSON.stringify(rules)); delete off.mainLiftTest.weekly.extraRepCredit;
+  const acc = [['rdl', { weight: 195, reps: 7 }, [[195, 8, 9], [195, 8, 9], [195, 8, 9]], [6, 8]], ['curl', { weight: 60, reps: 10 }, [[60, 11, 9], [60, 11, 9], [60, 11, 9]], [10, 12]], ['incline_db_press', { weight: 120, reps: 7 }, [[120, 8, 9], [120, 8, 9], [120, 8, 9]], [6, 10]]];
+  check('accessories are not on this rule: same result with and without it', acc.every(([id, t, sets, rr]) => JSON.stringify(run(id, t, sets, rr).targets[id]) === JSON.stringify(run(id, t, sets, rr, 4, off).targets[id])));
+  r = run('strict_press', P, [[95, 5, 8], [95, 6, 8], [95, 6, 9], [95, 5, 8, U]], R, 4, off);
+  check('without extraRepCredit: the Dec 9 press holds at 95 x 5 as before', r.targets.strict_press.weight === 95 && r.targets.strict_press.reps === 5, r.targets.strict_press);
+
+  // the one-time pass, on his real Dec 9 Lift 2 as saved (press and pull-up sets, targets going in)
+  const { upgrade1282 } = await import('../js/upgrade.js');
+  const dec9 = { ...mkSession(4, [ws('strict_press', 95, 5, 8, R, { target: P, edited: true }), ws('weighted_pullup', 30, 5, 8, R, { target: { weight: 30, reps: 5 }, ...U }), ws('strict_press', 95, 6, 8, R, { target: P, edited: true }), ws('weighted_pullup', 30, 5, 8, R, { target: { weight: 30, reps: 5 }, ...U }), ws('strict_press', 95, 6, 9, R, { target: P }), ws('weighted_pullup', 30, 5, 9, R, { target: { weight: 30, reps: 5 }, edited: true }), ws('strict_press', 95, 5, 8, R, { target: P, ...U }), ws('weighted_pullup', 30, 5, 8, R, { target: { weight: 30, reps: 5 }, ...U })]), id: 'ses_mxh3neaz_amx1m', date: '2026-12-09', startedAt: '2026-12-10T04:14:08.345Z', endedAt: '2026-12-10T05:11:22.666Z', targetsBefore: { strict_press: { weight: 95, reps: 5, stall: 0 }, weighted_pullup: { weight: 30, reps: 5, stall: 0 } }, whatChanged: [{ exerciseId: 'strict_press', text: 'Strict press: 4 x 5/6/6/5 at 95 lb, a set was Hard or Maxed. Same target next time.', verdict: 'hold' }, { exerciseId: 'weighted_pullup', text: 'old', verdict: 'hold' }] };
+  const tg = { strict_press: { weight: 95, reps: 5, stall: 0, source: 'engine', updated: '2026-12-10T05:11:22.666Z', sessionId: 'ses_mxh3neaz_amx1m', bestE1rm: 115 }, weighted_pullup: { weight: 30, reps: 5, stall: 0, source: 'coach', updated: '2026-11-25T22:06:57.911Z' } };
+  const snap = JSON.stringify([dec9, tg]);
+  const up = upgrade1282({ targets: tg, sessions: [dec9], rules, plan, settings });
+  const pl = up.sessions[0] && up.sessions[0].whatChanged.find(x => x.exerciseId === 'strict_press');
+  check('upgrade 1.28.2: his press moves to 100 x 5, pull-ups stay +30 x 5, the session line says why', up.targets.strict_press.weight === 100 && up.targets.strict_press.reps === 5 && up.targets.weighted_pullup.weight === 30 && up.targets.weighted_pullup.reps === 5 && up.zeroed === 1 && pl && /counts as Solid/.test(pl.text) && up.targets.strict_press.bestE1rm === 115, [up.targets.strict_press, up.lifts, pl && pl.text]);
+  const again = upgrade1282({ targets: up.targets, sessions: [up.sessions[0]], rules, plan, settings });
+  check('upgrade 1.28.2: the input is not changed and a second run changes nothing', JSON.stringify([dec9, tg]) === snap && again.zeroed === 0, again.lifts);
+  const mine = upgrade1282({ targets: { ...tg, strict_press: { ...tg.strict_press, weight: 95, reps: 4, source: 'you', updated: '2026-12-11T16:00:00Z' } }, sessions: [dec9], rules, plan, settings });
+  check('upgrade 1.28.2: "Try 4 reps" picked on the Holding steady card is his own target and stays (95 x 4)', mine.zeroed === 0 && mine.targets.strict_press.weight === 95 && mine.targets.strict_press.reps === 4, mine.targets.strict_press);
 }
 
 {

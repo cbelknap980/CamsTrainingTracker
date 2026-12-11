@@ -630,7 +630,7 @@ function mainLiftsCard(targets, settings, flags = [], sessions = []) {
     ]);
   });
   return el('div', { class: 'card', id: 'next-targets' }, [
-    el('h3', {}, ['Main lifts', infoBtn('Main lifts', `Next time is the weight and reps the app will ask for the next time you do the lift. It comes from your last session: every set made at Solid or easier adds weight (5 lb, 2.5 on the strict press) and the reps stay at 5, or 3 in the heavier weeks; a Hard or Maxed set, or a missed rep, holds the weight. ${flatWords(D.rules)} The power clean follows the weight you use; the app never raises it. e1RM is your estimated one-rep max from your best set. Tap a lift to change its target by hand, or to enter a benchmark (the weight you can do for 5 with 2 left). Pull-up weights are the weight you add.`)]),
+    el('h3', {}, ['Main lifts', infoBtn('Main lifts', `Next time is the weight and reps the app will ask for the next time you do the lift. It comes from your last session: every set made at Solid or easier adds weight (5 lb) and the reps stay at 5, or 3 in the heavier weeks; a Hard or Maxed set, or a missed rep, holds the weight. A Hard set that went past the reps asked (6 when 5 were asked) counts as Solid: it had 2 left at 5. ${flatWords(D.rules)} The power clean follows the weight you use; the app never raises it. e1RM is your estimated one-rep max from your best set. Tap a lift to change its target by hand, or to enter a benchmark (the weight you can do for 5 with 2 left). Pull-up weights are the weight you add.`)]),
     el('table', { class: 'tgt-table' }, [el('tr', {}, [el('th', {}, 'Lift'), el('th', { class: 'num' }, 'Next time')]), ...rows]),
     el('p', { class: 'muted', style: 'margin-top:8px' }, 'Other lifts show their targets on the start page of that day\'s workout.')
   ]);
@@ -647,7 +647,7 @@ function stallCard(list) {
     renderHome();
   };
   return el('div', { class: 'card check-card', id: 'stall-note' }, [
-    el('h3', {}, ['Holding steady', infoBtn('Holding steady', ['A Hard day that makes every rep keeps the weight where it is and does not count toward a reset, so a lift can sit at the same numbers for a while.', 'After three sessions in a row the app asks. Keep going is fine if the sets feel close. One rep fewer (or one step lighter) usually gets it moving: the next Solid session adds the rep back, then the weight.'])]),
+    el('h3', {}, ['Holding steady', infoBtn('Holding steady', ['A main lift adds weight after a day where every set made its reps at Solid or easier (2 or more reps left). A Hard set (1 left) holds the weight unless it went past the reps asked, and so does a missed rep. A Hard day does not count toward a reset, so a lift can sit at the same numbers for a while.', 'After three sessions in a row the app asks. Keep going keeps the target; it is the right pick when your reps are climbing or the sets feel close. Try 4 reps drops one rep: the next Solid session adds the rep back, then the weight.'])]),
     ...list.map(s => el('div', { class: 'stall-row', 'data-ex': s.exerciseId }, [
       el('p', { style: 'margin:0 0 8px' }, [el('b', {}, s.name), ` has asked for ${fmtWeight(s.weight)} lb x ${s.reps} for ${s.sessions} sessions running.`]),
       el('div', { class: 'btn-row', style: 'display:flex;gap:8px;flex-wrap:wrap' }, [

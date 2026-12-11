@@ -235,6 +235,23 @@ export function rateSavedSet({ sessions, targets, recordId, index, rpe, plan, ru
  * Returns { targets, sessions (the records that changed, new objects), lifts: [{ exerciseId, from, to }] }.
  */
 export function rerunBeatPlan({ sessions, targets, plan, rules, settings }) {
+  return rerunLatestWhere({ sessions, targets, plan, rules, settings, decides: line => !!line.beat, note: '' });
+}
+
+/**
+ * v1.28.2 (rules.mainLiftTest.weekly.extraRepCredit; Cameron, Dec 11: "i was surprised we werent going up"): the
+ * one-time pass for sessions saved before the rule. Each lift's latest session is worked out again from the target it
+ * had going in; when the new rule decides it (a Hard set past the reps asked now counts as Solid) and the next target
+ * comes out different, the target and the session's what-changed line take the new result. His Dec 9 press: 95 x 5,
+ * 6, 6, 5 held at 95 x 5 and now asks 100 x 5. A target he or the coach set since that session stays as it is.
+ * Returns { targets, sessions, lifts } like rerunBeatPlan.
+ */
+export function rerunExtraRepCredit({ sessions, targets, plan, rules, settings }) {
+  return rerunLatestWhere({ sessions, targets, plan, rules, settings, decides: line => !!line.credited, note: 'worked out again with the Dec 11 rule' });
+}
+
+/** Each lift's latest session worked out again; kept where `decides(line)` and the target comes out different. */
+function rerunLatestWhere({ sessions, targets, plan, rules, settings, decides, note }) {
   const next = JSON.parse(JSON.stringify(targets || {}));
   const all = (sessions || []).map(s => JSON.parse(JSON.stringify(s)));
   const touched = new Map();
@@ -244,12 +261,12 @@ export function rerunBeatPlan({ sessions, targets, plan, rules, settings }) {
     const cur = next[id];
     if (!record || !cur || setSince(cur, record)) continue;
     const run = rerunLift({ record, exerciseId: id, plan, rules, settings });
-    if (!run.line || !run.line.beat) continue;
+    if (!run.line || !decides(run.line)) continue;
     const t = run.target || {};
     if (t.weight === cur.weight && t.reps === cur.reps) continue;
     lifts.push({ exerciseId: id, from: { weight: cur.weight, reps: cur.reps }, to: { weight: t.weight, reps: t.reps } });
     takeRerun(cur, t);
-    putLine(record, id, run.line, '');
+    putLine(record, id, run.line, note);
     touched.set(record.id, record);
   }
   return { targets: next, sessions: [...touched.values()], lifts };

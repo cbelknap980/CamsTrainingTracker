@@ -5,7 +5,7 @@
 import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
-import { rerunBeatPlan, rerunLift } from './sanity.js';
+import { rerunBeatPlan, rerunExtraRepCredit, rerunLift } from './sanity.js';
 import { epley } from './progression.js';
 import { stationSpec } from './engine.js';
 
@@ -142,6 +142,18 @@ export function upgrade1270({ targets, sessions, plan, rules, settings }) {
 }
 
 /**
+ * v1.28.2 (rules.mainLiftTest.weekly.extraRepCredit; Cameron, Dec 11 2026: "Didnt we do 95x5lb last upper day?... i
+ * was surprised we werent going up"): each weekly main lift's latest session is worked out again under the rule, so
+ * his Dec 9 strict press (95 x 5, 6, 6, 5, the 6 on set 3 rated Hard: held at 95 x 5) asks 100 x 5. Only when the rule
+ * decides it and he or the coach has not set the target since; a pick on the Holding steady card ("Try 4 reps") is
+ * his own target and stays. Returns { targets, zeroed (lifts changed), runs: [], sessions, lifts }.
+ */
+export function upgrade1282({ targets, sessions, rules, plan, settings }) {
+  const out = rerunExtraRepCredit({ sessions, targets, plan, rules, settings });
+  return { targets: out.targets, zeroed: out.lifts.length, runs: [], sessions: out.sessions, lifts: out.lifts };
+}
+
+/**
  * v1.29.0 (Cameron, Dec 9 2026, after his first Engine: "For engine, we don't have targets outside of row. Fix. First
  * time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)"):
  * his Dec 9 Lift 2 (week 4, 12 Engine minutes, saved before the app could log the Engine) gets the Engine he told us,
@@ -170,7 +182,7 @@ export function upgrade1290({ targets, sessions, plan }) {
   return { targets, zeroed: 0, runs: [], sessions: [record] };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.29.0', run: upgrade1290 }];
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.29.0', run: upgrade1290 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,

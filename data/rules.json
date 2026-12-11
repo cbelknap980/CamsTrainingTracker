@@ -32,6 +32,11 @@
         "steps": 2,
         "easyUpTo": 6.9,
         "extraReps": 2
+      },
+      "extraRepCredit": {
+        "description": "v1.28.2 (Cameron, Dec 11 2026: \"Didnt we do 95x5lb last upper day?... i was surprised we werent going up\"): on a weekly lift, a set rated Hard (1 rep left, RPE up to upToRpe) that went past the reps asked had 2 left at the reps asked, which is Solid, so the step-up test counts it as Solid. His Dec 9 press, 95 x 5, 6, 6, 5 with the 6 on set 3 rated Hard, held for it; the nightly review had told him to stop at 5 to move, so an extra rep held him back. Maxed (0 left) still holds, a credited set never earns bigStep's double step, and a missed rep still holds. Sources: Zourdos et al. 2016 (JSCR, the reps-in-reserve RPE scale: RPE 9 = 1 left, 8 = 2 left), Helms et al. 2016 (Strength Cond J, applying it: reps and RPE together set the load), Tuchscherer's RTS chart (6 at RPE 9 and 5 at RPE 8 are the same share of a max). Deleting extraRepCredit restores the old reading.",
+        "on": true,
+        "upToRpe": 9.9
       }
     }
   },
