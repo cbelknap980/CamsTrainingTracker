@@ -9,6 +9,8 @@
 // a red paused state, Left and Right on their own clocks, a ready tap before each exercise, each bar change and
 // the stretch block, what comes next with reps and weight, the whole plan one tap away, louder beeps, reps in
 // every voice line, Equipment taken inside a finisher, and set times that follow his pace (pacing.js).
+// v1.28.4 (Cameron, Dec 11, mid-workout): a lift's name on the set and in Up next opens its 12 weeks (the Plan tab's
+// lift page, read-only, through onLiftPlan from app.js), so he can see where the weight and reps go between sets.
 // State lives in `this.s` and is saved to IndexedDB on every change so a session can be resumed.
 
 import { trimToFit, shortenToFit, shortOptions, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed } from './builder.js';
@@ -106,9 +108,9 @@ export function fitText(node, min) {
 }
 
 export class Player {
-  constructor({ timeline, plan, rules, settings, targets, container, onFinish, sessions, pacing }) {
+  constructor({ timeline, plan, rules, settings, targets, container, onFinish, sessions, pacing, onLiftPlan }) {
     this.plan = plan; this.rules = rules; this.settings = settings; this.targets = targets || {};
-    this.container = container; this.onFinish = onFinish;
+    this.container = container; this.onFinish = onFinish; this.onLiftPlan = onLiftPlan || null;
     // v1.18: saved sessions and what pacing.js learned from them (set times that follow Cameron's pace)
     this.history = sessions || []; this.pacing = pacing || null;
     this.s = {
@@ -1292,6 +1294,42 @@ export class Player {
   }
 
   // ---- menu (L5) ----
+  // ---- v1.28.4: the lift's 12 weeks, from the workout ----
+  /** The lift a set step belongs to, when it has a target to run forward (warm-up drills, stretches and the Engine have none). */
+  liftPlanId(st) {
+    if (!this.onLiftPlan || !st || st.kind !== 'set' || !st.exerciseId) return null;
+    const ex = this.plan.exercises[st.exerciseId], t = this.targets[st.exerciseId];
+    return ex && t && (t.weight != null || t.reps != null) ? st.exerciseId : null;
+  }
+  /**
+   * The lifts the screen is about, one set step each: the set under way or the next one, then the set just done (on
+   * a rest in a superset that is the other lift: push press just done, the row up next).
+   */
+  liftPlanSteps() {
+    const out = [];
+    for (const st of [this.step, this.steps[this.s.idx + 1], this.steps[this.lastSetIdx()]]) {
+      if (this.liftPlanId(st) && !out.some(o => o.exerciseId === st.exerciseId)) out.push(st);
+    }
+    return out.slice(0, 2);
+  }
+  openLiftPlan(st) {
+    const id = this.liftPlanId(st);
+    if (!id) return;
+    haptic('tap');
+    // Today: what this workout asks of the lift (its work sets, not the ramp-ups), as it stands after any trim
+    const work = this.steps.filter(x => x.kind === 'set' && x.exerciseId === id && !x.ramp);
+    const first = (st.ramp ? work[0] : st) || st;
+    const tg = first.target || {};
+    const tl = this.s.timeline;
+    this.onLiftPlan(id, { sessionId: tl.sessionId, week: tl.week, now: { weight: tg.weight != null ? tg.weight : null, reps: tg.reps != null ? tg.reps : null, sets: work.length || null } });
+  }
+  /** The lift's name as a button that opens its 12 weeks, with a small chart mark so it reads as tappable. */
+  liftName(st, text) {
+    const label = el('span', { class: 'sn-text' }, text);
+    if (!this.liftPlanId(st)) return label;
+    return el('button', { type: 'button', class: 'sn-plan', 'aria-label': `${text}: the next 12 weeks`, onclick: () => this.openLiftPlan(st) }, [label, el('span', { class: 'sn-chart', 'aria-hidden': 'true' }, icon('progress'))]);
+  }
+
   openMenu() {
     const paused = this.s.pausedAt != null;
     const p = this.projection();
@@ -1302,11 +1340,13 @@ export class Player {
     // Offered only when there is a swap (it stepped back first and then found none, dropping the set)
     const canSwap = this.swapChoices(this.swapAt()).length > 0;
     const cue = this.cueStep();
+    const lifts = this.liftPlanSteps();
     showModal(el('div', {}, [
       el('div', { class: 'menu' }, [
         item(paused ? 'play' : 'pause', paused ? 'Resume' : 'Pause', () => (paused ? this.unpause() : this.pause())),
         item('list', 'Whole workout: sets and weights', () => this.openPlan()),
         cue ? item('plan', `Cues: ${cue.name}`, () => this.openCues(cue), 'cues-item') : null,
+        ...lifts.map(st => item('progress', `Next 12 weeks: ${this.plan.exercises[st.exerciseId].name}`, () => this.openLiftPlan(st), 'lift-plan-item')),
         this.s.idx > 0 ? item('back', 'Back one step', () => this.back()) : null,
         canSwap ? item('skip', 'Equipment taken: do something else now', () => this.openSwap(), 'swap-item') : null,
         // v1.28.0: always on offer while there is something to cut, not only when behind
@@ -1911,7 +1951,7 @@ export class Player {
     }
     const ex = this.plan.exercises[x.exerciseId];
     up.appendChild(head(this.whereText(x)));
-    up.appendChild(el('div', { class: 'step-name' }, x.name));
+    up.appendChild(el('div', { class: 'step-name' }, this.liftName(x, x.name)));
     up.appendChild(this.targetLine(x, ex));
     const words = this.effortWords(x);
     const lvl = effortLevel(this.rules, x.rpeDefault);
@@ -1995,7 +2035,7 @@ export class Player {
       paused ? this.pausedBanner() : null, this.pill(kind, 'work', paused),
       where && !paused ? el('div', { class: 'step-where' }, where) : null
     ]));
-    main.appendChild(el('div', { class: 'step-name big' }, [el('span', { class: 'sn-text' }, s.name), s.pr ? el('span', { class: 'pr-badge' }, 'PR') : null]));
+    main.appendChild(el('div', { class: 'step-name big' }, [this.liftName(s, s.name), s.pr ? el('span', { class: 'pr-badge' }, 'PR') : null]));
     main.appendChild(this.heroReadout(s, ex));
     if (sided) main.appendChild(this.sidesPanel(s));
     // v1.21.0: a lift marked slow in plan.json says how, and to use the whole timer

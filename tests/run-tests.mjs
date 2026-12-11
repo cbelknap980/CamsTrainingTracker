@@ -2106,5 +2106,53 @@ console.log('v1.28.1 Equipment taken everywhere (Cameron, Dec 7: "I dont always 
   if (!hadDoc) delete globalThis.document;
 }
 
+// v1.28.4: a lift's 12 weeks from the workout (Cameron, Dec 11, mid-workout: "I want to see the progression plan in
+// workout... how weight and reps increase over next weeks"). Made-up numbers.
+console.log('\nv1.28.4: the 12 weeks from the workout');
+{
+  const { projectExercise, occurrences } = await import('../js/projection.js');
+  const st = { ...settings, startDate: '2026-11-16', bodyweightLb: 165 };
+  const tg = { push_press: { weight: 120, reps: 5, stall: 0 }, back_squat: { weight: 200, reps: 5, stall: 0 }, db_row: { weight: 70, reps: 8 } };
+  const fri = new Date(2026, 11, 11, 9, 0), sat = new Date(2026, 11, 12, 9, 0);
+  const cur = { sessionId: 'lift3', week: 4 };
+  const proj = (today, current, sessions = [], id = 'push_press') => projectExercise({ plan, rules, settings: st, sessions, targets: tg, exerciseId: id, today, current });
+  check('Friday of week 4 (Lift 3 day): the workout\'s 12 weeks are the Plan tab\'s, the same numbers', JSON.stringify(proj(fri, cur)) === JSON.stringify(proj(fri)) && proj(fri).weeks[0].week === 4);
+  const late = proj(sat, cur), plain = proj(sat);
+  check('Lift 3 done late, on Saturday: without the workout the 12 weeks would start at week 5', plain.weeks[0].week === 5 && plain.weeks[0].lift.well.weight === 120, plain.weeks[0]);
+  check('... from the workout they start with today\'s session (week 4 at 120 x 5) and week 5 is one step up (125 x 5)', late.weeks[0].week === 4 && late.weeks[0].lift.well.weight === 120 && late.weeks[0].lift.well.reps === 5 && late.weeks[1].lift.well.weight === 125, late.weeks.slice(0, 2).map(w => w.lift.well));
+  const occ = occurrences({ plan, settings: st, sessions: [], exerciseId: 'push_press', today: sat, current: cur });
+  check('... the session under way is first, marked current, once', occ[0].current === true && occ[0].week === 4 && occ.filter(o => o.week === 4).length === 1, occ.slice(0, 2));
+  const logged = [{ sessionId: 'lift3', week: 4, sets: [] }];
+  check('a session already saved is never counted again', proj(sat, cur, logged).weeks[0].week === 5);
+  check('a lift that is not in the session under way is not touched (back squat during Lift 3)', JSON.stringify(proj(sat, cur, [], 'back_squat')) === JSON.stringify(proj(sat, undefined, [], 'back_squat')));
+  const all = proj(sat, cur).weeks.flatMap(w => ['well', 'steady', 'struggle'].flatMap(c => [w[c].weight, w.lift[c].weight]));
+  check('every weight on the 12 weeks is on a 5 lb step', all.every(w => w == null || w % 5 === 0), all.filter(w => w % 5));
+
+  // the player: which lifts the screen offers, and what it hands to the page
+  const hadDoc2 = 'document' in globalThis;
+  if (!hadDoc2) globalThis.document = { getElementById: () => null, hidden: false };
+  const tl = buildTimeline({ plan, rules, settings: st, sessionId: 'lift3', week: 4, targets: tg });
+  const calls = [];
+  const p = new Player({ timeline: tl, plan, rules, settings: st, targets: tg, container: null, onFinish: () => {}, onLiftPlan: (id, w) => calls.push([id, w]) });
+  const at = i => { p.steps.forEach((x, j) => { x.done = j < i; if (x.kind === 'set') x.record = j < i ? { done: true, exerciseId: x.exerciseId } : undefined; }); p.s.idx = i; };
+  const drill = p.steps.findIndex(x => x.blockType === 'warmup');
+  at(drill);
+  check('a warm-up drill has no 12 weeks to show', p.liftPlanId(p.steps[drill]) === null);
+  const ramp = p.steps.findIndex(x => x.kind === 'set' && x.exerciseId === 'push_press' && x.ramp);
+  const work = p.steps.findIndex(x => x.kind === 'set' && x.exerciseId === 'push_press' && !x.ramp);
+  at(work);
+  p.openLiftPlan(p.steps[work]);
+  const [id, w] = calls.pop() || [];
+  check('on a push press set: the page opens for the push press with this workout\'s numbers (3 x 5 at 120, Lift 3, week 4)', id === 'push_press' && w.sessionId === 'lift3' && w.week === 4 && w.now.weight === 120 && w.now.reps === 5 && w.now.sets === 3, w);
+  if (ramp >= 0) { p.openLiftPlan(p.steps[ramp]); const r = calls.pop(); check('from a ramp-up: Today is still the work sets (120 x 5), not the ramp weight', r && r[1].now.weight === 120 && r[1].now.reps === 5, r); }
+  const restAfter = p.steps.findIndex((x, j) => j > work && x.kind !== 'set');
+  at(restAfter);
+  const offered = p.liftPlanSteps().map(x => x.exerciseId);
+  check('on the rest after push press set 1 (superset): the row up next and the push press just done, both on offer', offered.length === 2 && offered.includes('db_row') && offered.includes('push_press'), offered);
+  const none = new Player({ timeline: tl, plan, rules, settings: st, targets: tg, container: null, onFinish: () => {} });
+  check('with no page to open (old callers), nothing is offered', none.liftPlanId(p.steps[work]) === null);
+  if (!hadDoc2) delete globalThis.document;
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

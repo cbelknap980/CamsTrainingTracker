@@ -15,8 +15,12 @@ const SOLID = 8;
 // a Solid or Easy last set moves them faster than either line (rules.lastSetRating).
 const HARD = 9;
 
-/** Every session from `today` to the end of week 12 that has this exercise and is not logged yet, in order. */
-export function occurrences({ plan, settings, sessions, exerciseId, today }) {
+/**
+ * Every session from `today` to the end of week 12 that has this exercise and is not logged yet, in order.
+ * v1.28.4: `current` ({ sessionId, week }) is the workout under way. It counts as today's session even when its day on
+ * the calendar has gone by (a session done late in the week), so the 12 weeks seen from the workout start from it.
+ */
+export function occurrences({ plan, settings, sessions, exerciseId, today, current }) {
   const out = [];
   const start = parseISODate(settings.startDate);
   const end = new Date(start); end.setDate(start.getDate() + 12 * 7);
@@ -31,6 +35,13 @@ export function occurrences({ plan, settings, sessions, exerciseId, today }) {
     for (const b of s.blocks) {
       const item = (b.items || []).find(it => it.exercise === exerciseId);
       if (item) { out.push({ week, date: toISODate(d), sessionId: id, item, block: b }); break; }
+    }
+  }
+  const cs = current && current.week >= 1 && current.week <= 12 ? plan.sessions.find(x => x.id === current.sessionId) : null;
+  if (cs && !out.some(o => o.sessionId === cs.id && o.week === current.week) && !(sessions || []).some(x => x.sessionId === cs.id && x.week === current.week)) {
+    for (const b of cs.blocks) {
+      const item = (b.items || []).find(it => it.exercise === exerciseId);
+      if (item) { out.unshift({ week: current.week, date: toISODate(today), sessionId: cs.id, item, block: b, current: true }); break; }
     }
   }
   return out;
@@ -107,14 +118,14 @@ export const CASES = ['well', 'steady', 'struggle'];
  * v1.18.11: each week also carries lift: { well, steady, struggle }, what that week's session asks for (the Plan
  * chart's "weight that week"); well/steady/struggle stay the target after it.
  */
-export function projectExercise({ plan, rules, settings, sessions, targets, exerciseId, today }) {
+export function projectExercise({ plan, rules, settings, sessions, targets, exerciseId, today, current }) {
   const ex = plan.exercises[exerciseId];
   const stored = targets && targets[exerciseId];
   if (!ex || !stored || (stored.weight == null && stored.reps == null)) return null;
   // the power clean follows the doubles he picks (rules R4 rule 9): nothing to run forward
   if (isExcluded(rules, exerciseId, ex)) return { kind: 'self', now: { weight: stored.weight, reps: stored.reps, e1rm: e1rmOf(ex, stored, settings) } };
   const target = { ...stored, weight: snapLoad(rules, ex, stored.weight) };
-  const occ = occurrences({ plan, settings, sessions, exerciseId, today });
+  const occ = occurrences({ plan, settings, sessions, exerciseId, today, current });
   if (!occ.length) return null;
   const kind = target.weight != null ? 'weight' : 'reps';
   const weekly = !!(ex.mainLift && weeklyFor(rules, exerciseId));
