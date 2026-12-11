@@ -4,6 +4,10 @@
 // Top to bottom: next time (with Edit), the 12 weeks as a chart you tap or drag to read any week, a goal for week 12,
 // and how the lift moves. It replaces the v1.18.5-v1.18.9 projection sheet. Writes go through opts.saveTarget and
 // opts.saveGoal (app.js); a computer set to Only views shows the same page without them.
+// v1.28.4 (Cameron, Dec 11, mid-workout: "I want to see the progression plan in workout... how weight and reps increase
+// over next weeks"): the workout opens this page too, read-only, with opts.inWorkout = { sessionId, week, now }. The
+// top card is Today (the numbers the workout is using), the 12 weeks start from the session under way and the week
+// table starts open.
 
 import { el, showModal, closeModal, toast, haptic } from './ui.js';
 import { projectExercise } from './projection.js';
@@ -19,8 +23,9 @@ const CASE = {
 };
 const CASES = ['well', 'steady', 'struggle'];
 const GOAL_COLOR = '#3dcc7a';
-// kept while the app is open: the chart's unit, the case drawn bold, and whether the week table is open
-const view = { mode: 'weight', pick: 'well', table: false };
+// kept while the app is open: the chart's unit, the case drawn bold, and whether the week table is open (from the
+// Plan tab, and from a workout, where it starts open)
+const view = { mode: 'weight', pick: 'well', table: false, tableInWorkout: true };
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs, kids) => {
@@ -47,7 +52,7 @@ function placeOf(plan, exerciseId, sessionId) {
 function defaultPush({ d, ex, exerciseId, draft, gmax }) {
   const { plan, rules, settings } = d;
   if (!canPush(rules, exerciseId, ex)) return 0;
-  const normal = projectExercise({ plan, rules, settings: { ...settings, liftGoals: { ...(settings.liftGoals || {}), [exerciseId]: { weight: num(draft.weight), reps: num(draft.reps), push: 0 } } }, sessions: d.sessions, targets: d.targets, exerciseId, today: d.today || new Date() });
+  const normal = projectExercise({ plan, rules, settings: { ...settings, liftGoals: { ...(settings.liftGoals || {}), [exerciseId]: { weight: num(draft.weight), reps: num(draft.reps), push: 0 } } }, sessions: d.sessions, targets: d.targets, exerciseId, today: d.today || new Date(), current: d.current });
   return normal && weekReaching(normal, 'well', gmax) ? 0 : pushStep(rules, exerciseId, ex);
 }
 
@@ -57,8 +62,11 @@ const SOURCE = { you: 'Set by you', coach: 'Set by the coach', benchmark: 'From 
 const wTxt = (ex, w) => `${ex && ex.equipment === 'weighted_bw' && w > 0 ? '+' : ''}${fmtWeight(w)}`;
 
 export function openLiftDetail(data, exerciseId, opts = {}) {
+  const w = opts.inWorkout;
   const st = {
-    data,
+    // current: the workout under way counts as this week's session (projection.js occurrences)
+    data: w ? { ...data, current: { sessionId: w.sessionId, week: w.week } } : data,
+    inWorkout: !!w,
     edit: null,           // 'target' | 'goal' | null
     draftT: null,         // { weight, reps } while editing the next target
     draftG: null,         // { weight, reps, push } while editing the goal
@@ -95,12 +103,12 @@ function build(root, st, exerciseId, opts, draw) {
     sets = { ...settings, liftGoals: { ...(settings.liftGoals || {}), [exerciseId]: shownGoal } };
   }
   const today = d.today || new Date();
-  const p = rules && stored ? projectExercise({ plan, rules, settings: sets, sessions: d.sessions, targets, exerciseId, today }) : null;
+  const p = rules && stored ? projectExercise({ plan, rules, settings: sets, sessions: d.sessions, targets, exerciseId, today, current: d.current }) : null;
 
   // ---- header ----
   const where = place ? `${place.session.name.split(':')[0]} · ${place.block.type === 'finisher' ? 'finisher' : `${place.block.name}, ${place.block.type === 'superset' ? 'superset' : 'straight sets'}`}` : '';
   put(root, el('div', { class: 'lift-head' }, [
-    el('button', { type: 'button', class: 'lift-back', 'aria-label': 'Back to the plan', onclick: () => closeModal() }, '‹'),
+    el('button', { type: 'button', class: 'lift-back', 'aria-label': st.inWorkout ? 'Back to the workout' : 'Back to the plan', onclick: () => closeModal() }, '‹'),
     el('div', { class: 'lift-title' }, [el('h2', {}, ex.name), where ? el('div', { class: 'muted small' }, where) : null])
   ]));
 
@@ -126,14 +134,17 @@ function nextCard(st, { ex, exerciseId, stored, place, canWrite, opts, draw, set
   const today = st.data.today || new Date();
   const nextWeek = place ? nextWeekOf(plan, settings, st.data.sessions, place.session.id, today) : null;
   const phaseId = nextWeek ? phaseForWeek(plan, nextWeek).id : null;
-  const n = it && stored ? nextNumbers({ plan, rules, settings }, it, b, stored, phaseId) : null;
+  // v1.28.4: from a workout, Today: the numbers the workout under way is using
+  const now = opts.inWorkout && opts.inWorkout.now && (opts.inWorkout.now.weight != null || opts.inWorkout.now.reps != null) ? opts.inWorkout.now : null;
+  const n = !now && it && stored ? nextNumbers({ plan, rules, settings }, it, b, stored, phaseId) : null;
   const eff = n && n.weight != null && stored.weight != null && n.weight !== stored.weight && st.edit !== 'target' ? n : null;
-  const t = stored ? { ...stored, ...(n ? { weight: n.weight != null ? n.weight : stored.weight, reps: n.reps != null ? n.reps : stored.reps } : {}) } : {};
+  const t = now ? { weight: now.weight != null ? now.weight : null, reps: now.reps != null ? now.reps : null }
+    : (stored ? { ...stored, ...(n ? { weight: n.weight != null ? n.weight : stored.weight, reps: n.reps != null ? n.reps : stored.reps } : {}) } : {});
   const adj = settings.restAdjust || {};
   const baseRest = it ? (it.restSeconds || b.roundRestSeconds || 0) : 0;
   const dRest = (adj[exerciseId] || 0) + (place ? (adj[`session:${place.session.id}`] || 0) : 0);
   const rest = baseRest ? `${baseRest + dRest} s rest${dRest ? ` (${dRest > 0 ? '+' : ''}${dRest} from check-ins)` : ''}` : '';
-  const sets = n ? n.sets : (it ? (it.sets || (b.type === 'finisher' ? b.rounds : null)) : null);
+  const sets = now && now.sets ? now.sets : (n ? n.sets : (it ? (it.sets || (b.type === 'finisher' ? b.rounds : null)) : null));
   const has = t.weight != null || t.reps != null;
   const heavyStart = eff && phaseId === 'heavy';
   const src = heavyStart
@@ -149,7 +160,7 @@ function nextCard(st, { ex, exerciseId, stored, place, canWrite, opts, draw, set
     : el('div', { class: 'ln-nums' }, el('span', { class: 'muted' }, 'No target yet. It starts from the first session you log.'));
   put(card, 
     el('div', { class: 'row lc-top' }, [
-      el('h3', {}, 'Next time'),
+      el('h3', {}, now ? 'Today' : 'Next time'),
       canWrite && has && st.edit !== 'target' ? el('button', { type: 'button', class: 'lift-btn', id: 'lift-edit', onclick: () => { st.edit = 'target'; st.ok = false; st.draftT = { weight: t.weight != null ? t.weight : '', reps: t.reps != null ? t.reps : '' }; draw(); document.getElementById('lift-t-weight')?.focus(); } }, 'Edit') : null
     ]),
     big,
@@ -322,7 +333,8 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
     CASES.forEach((k, j) => { const v = col.v[k]; hits[j].setAttribute('cx', x(i)); hits[j].setAttribute('cy', v != null ? y(v) : -20); });
     labels.forEach((t, j) => t.classList.toggle('on', j === i));
     g.setAttribute('aria-valuenow', col.week);
-    const ph = i === 0 ? `Week ${col.week}, next time` : `Week ${col.week}`;
+    const cur = st.data.current;
+    const ph = i === 0 ? `Week ${col.week}, ${cur && cur.week === col.week ? 'today' : 'next time'}` : `Week ${col.week}`;
     const phase = col.retest ? 'Retest: work up to a set of 5' : (PHASE_NAME[col.phase] || '');
     readout.innerHTML = '';
     put(readout, el('b', {}, ph), phase ? el('span', { class: 'muted' }, ` · ${phase}`) : null);
@@ -367,9 +379,10 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
       ...CASES.map(k => el('td', {}, valText(p, ex, c, k, mode)))
     ]))
   ]);
-  const det = el('details', { class: 'lc-more', ...(view.table ? { open: true } : {}) }, [el('summary', {}, 'Every week'), table,
+  const tKey = st.inWorkout ? 'tableInWorkout' : 'table';
+  const det = el('details', { class: 'lc-more', ...(view[tKey] ? { open: true } : {}) }, [el('summary', {}, 'Every week'), table,
     p.mainLift ? el('p', { class: 'muted small', style: 'margin:6px 0 0' }, 'H: heavier week (3 to 5 reps). L: lighter week, half the sets. Test: the week-12 retest.') : null]);
-  det.addEventListener('toggle', () => { view.table = det.open; });
+  det.addEventListener('toggle', () => { view[tKey] = det.open; });
 
   const head = el('div', { class: 'row lc-top' }, [
     el('h3', {}, 'Next 12 weeks'),
@@ -390,7 +403,7 @@ function goalCard(st, { p, ex, exerciseId, stored, goal, canWrite, opts, draw, s
   const unit = ex.equipment === 'weighted_bw' ? ' added' : '';
   const push = canPush(rules, exerciseId, ex);
   const stepLb = pushStep(rules, exerciseId, ex);
-  const run = g => projectExercise({ plan, rules, settings: { ...settings, liftGoals: { ...(settings.liftGoals || {}), [exerciseId]: g } }, sessions: st.data.sessions, targets: st.data.targets, exerciseId, today });
+  const run = g => projectExercise({ plan, rules, settings: { ...settings, liftGoals: { ...(settings.liftGoals || {}), [exerciseId]: g } }, sessions: st.data.sessions, targets: st.data.targets, exerciseId, today, current: st.data.current });
   // where each case stands against a goal's max: "Doing well gets there in week 9", "ends at 255, 20 short"
   const standing = (proj, gmax) => {
     if (!proj || gmax == null) return '';
@@ -421,7 +434,7 @@ function goalCard(st, { p, ex, exerciseId, stored, goal, canWrite, opts, draw, s
     if (!goal) {
       put(card, el('p', { class: 'muted small', style: 'margin:0' }, canWrite
         ? `Pick a number to aim for by week 12. The chart shows whether the plan gets you there${push ? ', and you can have the app take bigger steps toward it' : ''}.`
-        : 'No goal set. Goals are set on the phone.'));
+        : (st.inWorkout ? 'No goal set. You can set one on the Plan tab after the workout.' : 'No goal set. Goals are set on the phone.')));
       return card;
     }
     const gmax = goalShownMax(ex, goal, settings);
