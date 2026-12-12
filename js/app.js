@@ -27,6 +27,8 @@ import { renderNutritionTab, proteinHomeCard, proteinToday, refreshRemoteNote } 
 import { flaggedGroups, applyNumberFix, rateSavedSet, impossibleNumber } from './sanity.js';
 import { engineTargets } from './engine.js';
 import { engineCard, engineSummary } from './engine-view.js';
+import { coreHomeCard, coreWeek, openCore } from './core-view.js';
+import { getCore, getCoreInProgress } from './store.js';
 
 const view = document.getElementById('view');
 let D = null; // { plan, rules, settingsDefaults, architecture }
@@ -540,6 +542,10 @@ async function renderHome() {
     todayCard.appendChild(el('p', { class: 'muted' }, 'Nothing owed this week. Rest, or pick a session below.'));
   }
   view.appendChild(todayCard);
+  // v1.31.0: the home core session. Planned for Thursday and free to float, so it has its own card on every day of
+  // the week until it is done (Cameron, Dec 12: "notionally plan for abs to be done on thursday but this one can float")
+  const coreCard = coreHomeCard(coreCtx(canCount), await getCore(), settings, await getCoreInProgress(), today);
+  if (coreCard) view.appendChild(coreCard);
   // v1.20: today's protein in one line; a tap opens the Nutrition tab. v1.20.1: only when there are no week rings
   // (before week 1 or after week 12); in the 12 weeks it is the fourth ring.
   if (!(week >= 1 && week <= 12)) view.appendChild(await proteinHomeCard(() => showTab('nutrition')));
@@ -603,6 +609,11 @@ async function renderHome() {
     view.innerHTML = '';
     view.append(...top, el('div', { class: 'home-col' }, left), el('div', { class: 'home-col' }, right));
   }
+}
+
+/** v1.31.0: what the home core pages need from the app; onChange redraws the tab under the sheet when it closes. */
+function coreCtx(canWrite) {
+  return { core: D.core, rules: D.rules, canWrite, onChange: () => { if (player) return; if (currentTab === 'home') renderHome(); else if (currentTab === 'plan') renderPlanTab(); } };
 }
 
 // ---- Benchmarks (v1.3) ----
@@ -1350,9 +1361,11 @@ async function planData() {
       targets[a.exerciseId] = { ...(targets[a.exerciseId] || {}), ...(a.weight != null ? { weight: snapLoad(D.rules, D.plan.exercises[a.exerciseId], Number(a.weight)) } : {}), ...(a.reps != null ? { reps: Number(a.reps) } : {}), source: 'coach', pendingCoach: true };
     }
   }
-  return { canWrite, data: { plan: D.plan, rules: D.rules, goals: D.goals, settings, targets, sessions, runs, checkins, coachFile, today: new Date() } };
+  // v1.31.0: the home core session's line in the week (its version, whether it is done)
+  const core = coreWeek(D.core, await getCore(), settings, new Date());
+  return { canWrite, data: { plan: D.plan, rules: D.rules, goals: D.goals, settings, targets, sessions, runs, checkins, coachFile, today: new Date(), core: core ? { ...core, dow: D.core.plannedDow } : null } };
 }
-const planOpts = canWrite => ({ canWrite, onSend: sendCheckin, onTab: name => showTab(name), ...(canWrite ? { saveTarget: saveLiftTarget, saveGoal: saveLiftGoal } : {}) });
+const planOpts = canWrite => ({ canWrite, onSend: sendCheckin, onTab: name => showTab(name), onCore: () => openCore(coreCtx(canWrite)), ...(canWrite ? { saveTarget: saveLiftTarget, saveGoal: saveLiftGoal } : {}) });
 async function renderPlanTab() {
   const { canWrite, data } = await planData();
   if (currentTab !== 'plan') return data;

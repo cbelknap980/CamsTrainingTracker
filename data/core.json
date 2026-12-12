@@ -1,0 +1,857 @@
+{
+  "coreVersion": "1.0",
+  "id": "core",
+  "name": "Home core",
+  "source": "Home core session: plan for approval (Dec 7 2026; 40 studies and 22 other sources). Cameron approved it on Dec 12 with three changes: no Pallof press, planned for Thursday but free to float, and an animation for every move.",
+  "plannedDow": 4,
+  "plannedDay": "Thursday",
+  "floats": true,
+  "weeks": [
+    4,
+    12
+  ],
+  "rotation": [
+    "A",
+    "B",
+    "C"
+  ],
+  "rotationStartWeek": 4,
+  "lightWeeks": [
+    7
+  ],
+  "testWeeks": [
+    12
+  ],
+  "rpe": "Stop each set with 1-2 clean reps or 5-10 seconds left, about RPE 8.",
+  "brace": "Brace like you're about to take a punch to the stomach and breathe behind the brace. Don't suck the belly in.",
+  "flexionCapReps": 60,
+  "timing": {
+    "readySeconds": 5,
+    "switchSeconds": 5,
+    "secondsPerRep": 3,
+    "warmupSecondsPerRep": 3,
+    "betweenSeconds": 10,
+    "testRestSeconds": 150,
+    "afterTestsSeconds": 90
+  },
+  "gear": {
+    "wheel": {
+      "name": "Ab wheel",
+      "short": "ab wheel"
+    },
+    "weight": {
+      "name": "A weight to carry",
+      "hint": "A loaded backpack, a dumbbell or a kettlebell",
+      "short": "weight"
+    }
+  },
+  "warmup": [
+    {
+      "move": "cat_camel",
+      "reps": 6
+    },
+    {
+      "move": "dead_bug",
+      "reps": 5,
+      "perSide": true
+    },
+    {
+      "move": "glute_bridge",
+      "reps": 10
+    }
+  ],
+  "versions": {
+    "A": {
+      "name": "Strength",
+      "minutes": 18,
+      "pairs": [
+        {
+          "rounds": 3,
+          "restSeconds": 45,
+          "items": [
+            {
+              "ladder": "front"
+            },
+            {
+              "ladder": "side"
+            }
+          ]
+        },
+        {
+          "rounds": 3,
+          "restSeconds": 30,
+          "items": [
+            {
+              "ladder": "crunch"
+            },
+            {
+              "ladder": "bird_dog"
+            }
+          ]
+        }
+      ],
+      "finisher": {
+        "ladder": "plank_finish"
+      },
+      "short": "Strength"
+    },
+    "B": {
+      "name": "Size and rotation",
+      "minutes": 17,
+      "pairs": [
+        {
+          "rounds": 3,
+          "restSeconds": 45,
+          "items": [
+            {
+              "ladder": "v_up"
+            },
+            {
+              "ladder": "twist"
+            }
+          ]
+        },
+        {
+          "rounds": 3,
+          "restSeconds": 30,
+          "items": [
+            {
+              "ladder": "reverse_crunch"
+            },
+            {
+              "ladder": "carry"
+            }
+          ]
+        }
+      ],
+      "finisher": {
+        "ladder": "hollow_finish"
+      },
+      "short": "Size"
+    },
+    "C": {
+      "name": "Endurance circuit",
+      "minutes": 18,
+      "circuit": {
+        "ladder": "circuit",
+        "rounds": 3,
+        "roundRestSeconds": 60,
+        "stations": [
+          {
+            "move": "dead_bug",
+            "cue": "Slow, arms overhead."
+          },
+          {
+            "ladder": "side",
+            "side": "left",
+            "offset": -1,
+            "maxLevel": 3
+          },
+          {
+            "ladder": "side",
+            "side": "right",
+            "offset": -1,
+            "maxLevel": 3
+          },
+          {
+            "move": "shoulder_taps"
+          },
+          {
+            "move": "crunch"
+          }
+        ]
+      },
+      "short": "Circuit"
+    }
+  },
+  "short": {
+    "note": "Warm-up, the first pair and the finisher, about 10 minutes. Version C runs 2 rounds.",
+    "minutes": 10
+  },
+  "ladders": {
+    "front": {
+      "name": "Front",
+      "job": "Stops your back arching",
+      "start": {
+        "wheel": 3,
+        "else": 2
+      },
+      "levels": [
+        {
+          "move": "rkc_plank",
+          "seconds": [
+            15,
+            20
+          ]
+        },
+        {
+          "move": "wheel_short",
+          "reps": [
+            6,
+            12
+          ],
+          "needs": "wheel",
+          "else": {
+            "move": "walkout_knees",
+            "reps": [
+              5,
+              10
+            ]
+          }
+        },
+        {
+          "move": "wheel_knees",
+          "reps": [
+            6,
+            12
+          ],
+          "needs": "wheel",
+          "else": {
+            "move": "walkout_toes",
+            "reps": [
+              4,
+              8
+            ]
+          }
+        },
+        {
+          "move": "wheel_toes",
+          "reps": [
+            3,
+            8
+          ],
+          "needs": "wheel",
+          "else": {
+            "move": "walkout_long",
+            "reps": [
+              4,
+              8
+            ]
+          }
+        }
+      ]
+    },
+    "side": {
+      "name": "Side",
+      "job": "Stops you bending sideways; hips and knee",
+      "start": {
+        "else": 3
+      },
+      "kneeNote": "Knee check: the short-lever Copenhagen puts the couch under your top knee. If the knee complains, tap Side plank on the ladder below and stay there.",
+      "levels": [
+        {
+          "move": "side_plank_knees",
+          "seconds": [
+            20,
+            30
+          ],
+          "perSide": true
+        },
+        {
+          "move": "side_plank",
+          "seconds": [
+            25,
+            45
+          ],
+          "perSide": true
+        },
+        {
+          "move": "copenhagen_short",
+          "seconds": [
+            15,
+            25
+          ],
+          "perSide": true
+        },
+        {
+          "move": "copenhagen_long",
+          "seconds": [
+            10,
+            25
+          ],
+          "perSide": true
+        }
+      ]
+    },
+    "crunch": {
+      "name": "Curl",
+      "job": "Ab size",
+      "flexion": true,
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "move": "crunch",
+          "reps": [
+            10,
+            15
+          ]
+        },
+        {
+          "move": "long_arm_crunch",
+          "reps": [
+            10,
+            15
+          ]
+        },
+        {
+          "move": "weighted_crunch",
+          "reps": [
+            10,
+            15
+          ],
+          "weightLb": 10,
+          "needs": "weight",
+          "else": {
+            "move": "long_arm_crunch",
+            "reps": [
+              15,
+              18
+            ],
+            "tempo": "3 s on the way down"
+          }
+        },
+        {
+          "move": "weighted_crunch",
+          "reps": [
+            10,
+            15
+          ],
+          "weightLb": 15,
+          "needs": "weight",
+          "else": {
+            "move": "long_arm_crunch",
+            "reps": [
+              18,
+              20
+            ],
+            "tempo": "3 s down, 2 s squeeze at the top"
+          }
+        }
+      ]
+    },
+    "bird_dog": {
+      "name": "Bird dog",
+      "job": "Low back endurance without bending it",
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "move": "bird_dog",
+          "holds": [
+            4,
+            3,
+            2
+          ],
+          "holdSeconds": 10,
+          "perSide": true
+        },
+        {
+          "move": "bird_dog",
+          "holds": [
+            5,
+            4,
+            3
+          ],
+          "holdSeconds": 10,
+          "perSide": true
+        },
+        {
+          "move": "bird_dog",
+          "holds": [
+            6,
+            5,
+            4
+          ],
+          "holdSeconds": 10,
+          "perSide": true
+        }
+      ]
+    },
+    "plank_finish": {
+      "name": "Plank finisher",
+      "job": "Endurance",
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "move": "front_plank",
+          "seconds": [
+            60,
+            120
+          ],
+          "sets": 1,
+          "upTo": true
+        }
+      ]
+    },
+    "v_up": {
+      "name": "V-up",
+      "job": "Ab size, and the hollow shape gymnastics needs",
+      "flexion": true,
+      "start": {
+        "else": 3
+      },
+      "levels": [
+        {
+          "move": "tuck_hold",
+          "seconds": [
+            20,
+            30
+          ]
+        },
+        {
+          "move": "hollow_rock",
+          "reps": [
+            10,
+            15
+          ]
+        },
+        {
+          "move": "tuck_up",
+          "reps": [
+            8,
+            12
+          ]
+        },
+        {
+          "move": "v_up",
+          "reps": [
+            6,
+            10
+          ]
+        }
+      ]
+    },
+    "twist": {
+      "name": "Twist",
+      "job": "Stops you twisting",
+      "start": {
+        "else": 2
+      },
+      "levels": [
+        {
+          "move": "shoulder_taps",
+          "reps": [
+            8,
+            12
+          ],
+          "perSide": true
+        },
+        {
+          "move": "plank_arm_reach",
+          "reps": [
+            5,
+            8
+          ],
+          "holdSeconds": 3,
+          "perSide": true
+        },
+        {
+          "move": "plank_bird_dog",
+          "reps": [
+            5,
+            8
+          ],
+          "holdSeconds": 3,
+          "perSide": true
+        },
+        {
+          "move": "plank_bird_dog",
+          "reps": [
+            6,
+            8
+          ],
+          "holdSeconds": 5,
+          "perSide": true
+        }
+      ]
+    },
+    "reverse_crunch": {
+      "name": "Reverse crunch",
+      "job": "Ab size, from the hips up",
+      "flexion": true,
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "move": "reverse_crunch",
+          "reps": [
+            8,
+            12
+          ],
+          "tempo": "2 s on the way down"
+        },
+        {
+          "move": "reverse_crunch_straight",
+          "reps": [
+            8,
+            12
+          ],
+          "tempo": "2 s on the way down"
+        },
+        {
+          "move": "leg_raise_hip_lift",
+          "reps": [
+            6,
+            10
+          ],
+          "tempo": "3 s on the way down"
+        },
+        {
+          "move": "leg_raise_hip_lift",
+          "reps": [
+            10,
+            14
+          ],
+          "tempo": "3 s on the way down"
+        }
+      ]
+    },
+    "carry": {
+      "name": "Carry",
+      "job": "Obliques and hips, one side loaded",
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "move": "suitcase_carry",
+          "seconds": [
+            40,
+            40
+          ],
+          "perSide": true,
+          "needs": "weight",
+          "loaded": true,
+          "else": {
+            "move": "side_plank_leg_raise",
+            "seconds": [
+              15,
+              20
+            ],
+            "perSide": true
+          }
+        },
+        {
+          "move": "suitcase_carry",
+          "seconds": [
+            40,
+            40
+          ],
+          "perSide": true,
+          "needs": "weight",
+          "loaded": true,
+          "else": {
+            "move": "side_plank_leg_raise",
+            "seconds": [
+              20,
+              30
+            ],
+            "perSide": true
+          }
+        }
+      ]
+    },
+    "hollow_finish": {
+      "name": "Hollow finisher",
+      "job": "Endurance",
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "move": "hollow_hold",
+          "seconds": [
+            60,
+            90
+          ],
+          "sets": 1,
+          "upTo": true,
+          "total": true
+        }
+      ]
+    },
+    "circuit": {
+      "name": "Circuit",
+      "job": "Endurance",
+      "start": {
+        "else": 1
+      },
+      "levels": [
+        {
+          "workSeconds": 40,
+          "switchSeconds": 20
+        },
+        {
+          "workSeconds": 45,
+          "switchSeconds": 15
+        },
+        {
+          "workSeconds": 50,
+          "switchSeconds": 10
+        }
+      ]
+    }
+  },
+  "progress": {
+    "note": "One session a week and three versions means each move comes round every third week, so the steps are bigger than a weekly lift's. Every set made and the last one rated Easy: 3 more reps (10 s on a hold). Solid, or not rated: 2 reps (5 s). Hard: 1 rep (5 s). Maxed, or a set short of the target: the same again. A target past the top of the range moves up a level and starts at the bottom of that level's range. Two sessions running short of the bottom of the range move down a level. Holds get harder, not longer (Lum and Barbosa 2019); only the two finishers grow in time. The carry adds 5 lb after an Easy or Solid day. The circuit's work time grows 5 s after an Easy or Solid day. Crunch-type reps stay at 60 or fewer a session: a step that would pass that moves up a level instead. Beating the target counts: the next target starts from the reps you did. Level and target can always be set by hand.",
+    "repStep": {
+      "easy": 3,
+      "solid": 2,
+      "hard": 1,
+      "maxed": 0,
+      "unrated": 2
+    },
+    "secondStep": {
+      "easy": 10,
+      "solid": 5,
+      "hard": 5,
+      "maxed": 0,
+      "unrated": 5
+    },
+    "finisherStep": {
+      "easy": 15,
+      "solid": 10,
+      "hard": 5,
+      "maxed": 0,
+      "unrated": 10
+    },
+    "carryStepLb": 5,
+    "shortRunsDown": 2
+  },
+  "tests": {
+    "note": "First session and week 12, after the warm-up: a front plank and a side plank on each side, held as long as the straight line holds, 2.5 minutes apart. The finisher is left out on a test day. The tests can be switched off on the start page; they stay due until they are done.",
+    "restSeconds": 150,
+    "items": [
+      {
+        "id": "plank",
+        "move": "front_plank",
+        "name": "Front plank test"
+      },
+      {
+        "id": "sideLeft",
+        "move": "side_plank",
+        "name": "Side plank test, left",
+        "side": "left"
+      },
+      {
+        "id": "sideRight",
+        "move": "side_plank",
+        "name": "Side plank test, right",
+        "side": "right"
+      }
+    ],
+    "norms": {
+      "plank": {
+        "median": 110,
+        "p80": 157,
+        "p90": 201,
+        "source": "Strand et al. 2014, J Hum Kinet (194 men)"
+      },
+      "side": {
+        "low": 77,
+        "high": 95,
+        "source": "McGill 1999; Lehecka 2021"
+      },
+      "sideGapMax": 0.05
+    }
+  },
+  "moves": {
+    "cat_camel": {
+      "name": "Cat-camel",
+      "how": "On hands and knees. Round your back up to the ceiling, then let it sink. Slow and easy.",
+      "view": "side"
+    },
+    "dead_bug": {
+      "name": "Dead bug",
+      "how": "On your back, arms up, knees over hips. Lower one arm overhead and the opposite leg out straight, low back pressed into the floor. Come back and switch.",
+      "view": "side"
+    },
+    "glute_bridge": {
+      "name": "Glute bridge",
+      "how": "On your back, feet flat. Squeeze your glutes and lift your hips until knees, hips and shoulders line up. Lower.",
+      "view": "side"
+    },
+    "rkc_plank": {
+      "name": "RKC plank",
+      "how": "Forearm plank with your elbows a little ahead of your shoulders. Tuck your pelvis, squeeze glutes and quads, and pull elbows and toes toward each other as hard as you can.",
+      "view": "side"
+    },
+    "front_plank": {
+      "name": "Front plank",
+      "how": "Forearms under your shoulders, a straight line from head to heels. Stop when your hips sag.",
+      "view": "side"
+    },
+    "wheel_short": {
+      "name": "Ab wheel, short roll to a wall",
+      "how": "Kneel about 2 feet from a wall, knees padded. Roll out until the wheel touches the wall, pelvis tucked, then pull back with your abs.",
+      "view": "side",
+      "prop": "wheel",
+      "repSeconds": 5
+    },
+    "wheel_knees": {
+      "name": "Ab wheel from the knees",
+      "how": "Knees padded, pelvis tucked. Roll out 3 s as far as you can keep your hips from sagging, then pull back in 2 s.",
+      "view": "side",
+      "prop": "wheel",
+      "repSeconds": 5
+    },
+    "wheel_toes": {
+      "name": "Ab wheel from the toes",
+      "how": "Start standing, wheel at your feet. Roll out as far as you can hold a flat back, and pull back. Go only as far as the shape holds.",
+      "view": "side",
+      "prop": "wheel",
+      "repSeconds": 6
+    },
+    "walkout_knees": {
+      "name": "Plank walkout from the knees",
+      "how": "On hands and knees. Walk your hands forward until your body is long and your hips are low, pelvis tucked, then walk back.",
+      "view": "side",
+      "repSeconds": 6
+    },
+    "walkout_toes": {
+      "name": "Plank walkout",
+      "how": "From a push-up position, walk your hands forward past your head as far as your hips stay level, then walk back.",
+      "view": "side",
+      "repSeconds": 6
+    },
+    "walkout_long": {
+      "name": "Long plank walkout",
+      "how": "From a push-up position, walk your hands out until your arms are nearly straight overhead, hold 2 s, and walk back.",
+      "view": "side",
+      "repSeconds": 8
+    },
+    "side_plank_knees": {
+      "name": "Side plank from the knees",
+      "how": "On your side, forearm under your shoulder, knees bent. Lift your hips to a straight line from head to knees.",
+      "view": "front"
+    },
+    "side_plank": {
+      "name": "Side plank",
+      "how": "On your side, forearm under your shoulder, feet stacked. Lift your hips to a straight line from head to heels and push them forward.",
+      "view": "front"
+    },
+    "side_plank_leg_raise": {
+      "name": "Side plank, top leg raised",
+      "how": "Side plank, then lift your top leg a foot above the bottom one and hold it there.",
+      "view": "front"
+    },
+    "copenhagen_short": {
+      "name": "Copenhagen side plank, short lever",
+      "how": "Side plank with your top knee resting on the couch and the bottom leg hanging under it. Lift your hips and squeeze the top leg down into the couch.",
+      "view": "front",
+      "prop": "couch"
+    },
+    "copenhagen_long": {
+      "name": "Copenhagen side plank, long lever",
+      "how": "Side plank with your top ankle on the couch and the leg straight. Lift your hips level and bring the bottom leg up to meet the top one.",
+      "view": "front",
+      "prop": "couch"
+    },
+    "crunch": {
+      "name": "Crunch",
+      "how": "On your back, knees bent, hands by your ears. Curl your ribs toward your hips until your shoulder blades leave the floor, squeeze 2 s, lower slowly.",
+      "view": "side",
+      "repSeconds": 4
+    },
+    "long_arm_crunch": {
+      "name": "Long-arm crunch",
+      "how": "A crunch with your arms straight overhead by your ears the whole time, which makes the lever longer. Squeeze 2 s at the top.",
+      "view": "side",
+      "repSeconds": 4
+    },
+    "weighted_crunch": {
+      "name": "Weighted crunch",
+      "how": "A crunch holding the backpack or weight on your upper chest. Squeeze 2 s at the top, lower slowly.",
+      "view": "side",
+      "prop": "weight",
+      "repSeconds": 4
+    },
+    "bird_dog": {
+      "name": "Bird dog",
+      "how": "On hands and knees. Reach one arm forward and the opposite leg back until both are level with your back. Hold 10 s without letting your hips turn, sweep them back under you, and go again.",
+      "view": "side"
+    },
+    "tuck_hold": {
+      "name": "Tuck hold",
+      "how": "On your back, low back pressed down. Lift your shoulders, bring your knees over your hips, arms reaching past your thighs, and hold.",
+      "view": "side"
+    },
+    "hollow_hold": {
+      "name": "Hollow hold",
+      "how": "On your back, low back pressed into the floor. Arms overhead, legs straight and a few inches up, shoulders off the floor: a banana shape. Raise the legs higher if your back lifts.",
+      "view": "side"
+    },
+    "hollow_rock": {
+      "name": "Hollow rock",
+      "how": "Hold the hollow shape and rock forward and back like a rocking chair without the shape changing.",
+      "view": "side",
+      "repSeconds": 2
+    },
+    "tuck_up": {
+      "name": "Tuck-up",
+      "how": "Start in the hollow shape. Snap your knees to your chest and sit up to meet them, then go back out to hollow without your feet or shoulders touching down.",
+      "view": "side",
+      "repSeconds": 3
+    },
+    "v_up": {
+      "name": "V-up",
+      "how": "Start in the hollow shape. Lift straight legs and straight arms together and touch your shins at the top, then lower back to hollow with control.",
+      "view": "side",
+      "repSeconds": 3
+    },
+    "shoulder_taps": {
+      "name": "Plank shoulder taps",
+      "how": "Push-up position, feet a little wider than your hips. Tap one hand to the opposite shoulder and put it back, then the other. Your hips must not rock.",
+      "view": "side",
+      "repSeconds": 2
+    },
+    "plank_arm_reach": {
+      "name": "Plank arm reach",
+      "how": "Forearm plank, feet a little wider than your hips. Reach one arm straight ahead and hold it 3 s without your hips turning or lifting. Switch arms.",
+      "view": "side"
+    },
+    "plank_bird_dog": {
+      "name": "Plank arm and leg lift",
+      "how": "Forearm plank. Lift one arm straight ahead and the opposite foot off the floor together, and hold without your hips turning. Switch sides.",
+      "view": "side"
+    },
+    "reverse_crunch": {
+      "name": "Reverse crunch",
+      "how": "On your back, knees bent over your hips, arms by your sides. Curl your hips off the floor toward your ribs, then lower them over 2 s.",
+      "view": "side",
+      "repSeconds": 4
+    },
+    "reverse_crunch_straight": {
+      "name": "Reverse crunch, legs straight",
+      "how": "On your back, legs straight up. Push your feet at the ceiling so your hips leave the floor, then lower them over 2 s.",
+      "view": "side",
+      "repSeconds": 4
+    },
+    "leg_raise_hip_lift": {
+      "name": "Leg raise with hip lift",
+      "how": "On your back, legs straight. Raise them to vertical, lift your hips off the floor, then lower hips and legs over 3 s to just above the floor. Low back stays down.",
+      "view": "side",
+      "repSeconds": 6
+    },
+    "suitcase_carry": {
+      "name": "Suitcase carry",
+      "how": "Hold the weight in one hand like a suitcase and walk the hall. Stand tall, shoulders level: don't lean toward the weight or away from it.",
+      "view": "side",
+      "prop": "weight"
+    }
+  },
+  "swap": {
+    "note": "Cameron, Dec 12 2026: \"Remove palof press though and change with something equivalent.\" The plank arm reach does the same job with no band: lifting one arm (or an arm and the opposite leg) in a plank makes the obliques resist the twist. Okubo et al. 2010 (J Orthop Sports Phys Ther): the elbow-toe plank with the opposite arm and leg lifted gave the highest transversus abdominis activity of the stabilization exercises tested. Vera-Garcia et al. 2014 (Rev Bras Cineantropom Desempenho Hum): single-limb support in a bridge raises the trunk rotators, the internal oblique most. Stevens et al. 2006 (BMC Musculoskelet Disord): unilateral bridging gave the highest oblique activity of the bridges tested (internal oblique 29.8% of max against 5.6% with both feet down)."
+  },
+  "carry": {
+    "startLb": 25,
+    "stepLb": 5,
+    "note": "The weight is whatever you load: the app starts at 25 lb and adds 5 lb after an Easy or Solid day. Change it on the start page to what you have."
+  }
+}

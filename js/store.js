@@ -191,6 +191,13 @@ export async function doublePairWeights(ids) {
   }
 }
 
+// ---- home core session (v1.31.0): where each ladder stands, the log and the plank tests; and a session left part-way ----
+export async function getCore() { return (await kvGet('core')) || null; }
+export async function setCore(core) { return kvSet('core', core).then(changed); }
+export const getCoreInProgress = () => kvGet('coreInProgress');
+export const setCoreInProgress = run => kvSet('coreInProgress', run);
+export const clearCoreInProgress = () => kvDel('coreInProgress');
+
 // ---- backup and restore ----
 export async function exportAll(appVersion, planVersion) {
   return {
@@ -210,7 +217,9 @@ export async function exportAll(appVersion, planVersion) {
     garminIgnored: (await kvGet('garminIgnored')) || [],
     // v1.20: the Nutrition tab's log and his own food buttons (null until he edits them)
     foodLog: (await kvGet('foodLog')) || [],
-    foods: (await kvGet('foods')) || null
+    foods: (await kvGet('foods')) || null,
+    // v1.31.0: the home core session (levels, log, plank tests); null until he opens it
+    core: (await kvGet('core')) || null
   };
 }
 
@@ -236,6 +245,9 @@ export async function importAll(backup, opts = {}) {
     // v1.20: a backup from before the Nutrition tab leaves the food log as it is
     if (backup.foodLog) t.objectStore('kv').put(backup.foodLog, 'foodLog');
     if ('foods' in backup) { if (backup.foods) t.objectStore('kv').put(backup.foods, 'foods'); else t.objectStore('kv').delete('foods'); }
+    // v1.31.0: a backup from before the home core session leaves it as it is
+    if (backup.core) t.objectStore('kv').put(backup.core, 'core');
+    t.objectStore('kv').delete('coreInProgress');
     // a backup from before v1.5 has per-dumbbell numbers: clear the flag so the app asks again
     if (backup.pairTotals) t.objectStore('kv').put(backup.pairTotals, 'pairTotals'); else t.objectStore('kv').delete('pairTotals');
     t.oncomplete = resolve;

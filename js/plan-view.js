@@ -57,7 +57,7 @@ function testMarks(plan, row) {
   return marks;
 }
 
-function thisWeekCard(plan, settings, sessions, runs, today, week, onPick) {
+function thisWeekCard(plan, settings, sessions, runs, today, week, onPick, core, onCore) {
   const start = parseISODate(settings.startDate);
   start.setDate(start.getDate() + (week - 1) * 7);
   const todayIso = toISODate(today);
@@ -71,6 +71,16 @@ function thisWeekCard(plan, settings, sessions, runs, today, week, onPick) {
     const run = id ? plan.runs.find(r => r.id === id) : null;
     const test = run && (run.tests || []).find(t => t.week === week);
     const done = lift ? sessions.find(s => s.sessionId === id && s.week === week) : (run ? runs.find(r => r.date >= toISODate(start) && r.date <= weekEnd && countsFor(plan, r, run)) : null); // v1.12: a run done on another day of the week still counts; v1.18.1: a Garmin run only once he counts it
+    // v1.31.0: the home core session sits on its planned day (Thursday) and can be done on any day, so it is never "not logged"
+    const coreHere = core && core.week === week && String(core.dow) === String(dow) && !lift && !run;
+    if (coreHere) {
+      const open = onCore || null;
+      return el('div', { class: 'day-row' + (iso === todayIso ? ' today' : '') + (open ? ' tappable' : ''), 'data-day': dow, 'data-core': core.version, ...(open ? { role: 'button', tabindex: '0', onclick: open, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } } : {}) }, [
+        el('span', { class: 'day-name' }, d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })),
+        el('span', {}, [`Home core ${core.version}`, el('span', { class: 'muted' }, core.done ? '' : ` · ${core.minutes} min, any day`)]),
+        el('span', { class: 'day-status ' + (core.done ? 'done' : '') }, core.done ? '✓ done' : (iso === todayIso ? 'today' : ''))
+      ]);
+    }
     const status = done ? 'done' : (iso < todayIso && (lift || run) ? 'missed' : '');
     const pick = onPick && (lift || run) ? () => onPick(lift ? lift.id : 'runs') : null;
     return el('div', { class: 'day-row' + (iso === todayIso ? ' today' : '') + (pick ? ' tappable' : ''), 'data-day': dow, ...(pick ? { role: 'button', tabindex: '0', onclick: pick, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } } } : {}) }, [
@@ -430,7 +440,7 @@ function todayCard(data, up, onEx) {
 }
 
 /** Change 3: the other days of the week, one line each; a click opens the session (or run) under its line. */
-function restOfWeek(data, items, skip, onEx) {
+function restOfWeek(data, items, skip, onEx, onCore) {
   const { plan, settings, rules } = data;
   const rows = items.filter(x => x !== skip).map(x => {
     let detail;
@@ -460,6 +470,14 @@ function restOfWeek(data, items, skip, onEx) {
   });
   const { start } = weekRange(settings, items.length ? weekNumber(parseISODate(items[0].iso), settings.startDate) : 1);
   const rest = DAYS.map(([dow], i) => { const d = parseISODate(start); d.setDate(d.getDate() + i); return { dow, iso: toISODate(d) }; }).filter(x => !plan.calendar[x.dow]);
+  // v1.31.0: the home core session, planned for Thursday and free to float
+  const core = data.core;
+  if (core) rows.push(el('button', { type: 'button', class: 'rw-row rw-core', 'data-core': core.version, onclick: () => onCore && onCore() }, [
+    el('span', { class: 'day-name' }, dayShort(core.plannedIso)),
+    el('span', { class: 'rw-what' }, [el('b', {}, `Home core ${core.version}: ${core.name}`), el('span', { class: 'muted' }, core.done ? '' : `about ${core.minutes} min at home · any day`)]),
+    el('span', { class: 'day-status ' + (core.done ? 'done' : '') }, core.done ? '✓ done' : (core.today ? 'today' : '')),
+    el('span', { class: 'rw-chev' }, chevron())
+  ]));
   if (rest.length) rows.push(el('div', { class: 'rw-rest' }, [el('span', { class: 'day-name' }, rest.map(x => parseISODate(x.iso).toLocaleDateString(undefined, { weekday: 'short' })).join(', ')), el('span', { class: 'muted' }, 'Rest or make-up days')]));
   return el('div', { class: 'card', id: 'plan-rest' }, [el('h3', {}, skip ? 'Rest of the week' : 'This week'), ...rows]);
 }
@@ -522,7 +540,7 @@ export function renderPlan(view, data, opts = {}) {
   const left = el('div', { class: 'plan-left' }, [
     missedCard(data, items, week, today, opts),
     up ? todayCard(data, up, onEx) : null,
-    restOfWeek(data, items, up && up.item, onEx)
+    restOfWeek(data, items, up && up.item, onEx, opts.onCore)
   ]);
   const rail = el('div', { class: 'plan-rail' }, [checkinCard(data, opts), runsCard(data, (id, week) => openRunDetail(data, id, { ...opts, week })), goalsCard(goals, false), aboutCard(plan, goals, raw)]);
   view.appendChild(el('div', { class: 'plan-cols' }, [left, rail]));
@@ -544,7 +562,7 @@ function renderPhone(view, data, opts) {
   if (ui.pane === 'week') {
     const ph = phaseForWeek(plan, week);
     const strip = weeksCard(plan, week).querySelector('.wk-strip');
-    const tw = thisWeekCard(plan, settings, sessions, runs, today, week, id => go('sessions', id));
+    const tw = thisWeekCard(plan, settings, sessions, runs, today, week, id => go('sessions', id), data.core, opts.onCore);
     tw.querySelector('h3').replaceWith(el('div', { class: 'row wk-head' }, [el('h3', { style: 'margin:0' }, 'This week'), el('span', { class: 'muted small' }, 'Tap a day to see it')]));
     pane.append(
       missedCard(data, weekItems(data, week, today), week, today, opts) || '',
