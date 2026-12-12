@@ -615,8 +615,8 @@ export function planCheck(plan, rules, settings, runs, r) {
   const ask = prescription(run, week, (runs || []).filter(x => x.date < start), start);
   if (ask.kind === 'test' || r.type === '5K test') {
     const s = fiveKSeconds(r);
-    return s ? { level: 'good', label: '5K done', detail: `5K in ${fmtSeconds(s)}`, ratio: 1, hr: null }
-      : { level: 'near', label: 'No 5K time', detail: 'No 5K time in this run yet', ratio: null, hr: null };
+    return s ? { level: 'good', label: '5K done', detail: `5K in ${fmtSeconds(s)}`, ratio: 1, hr: null, ask, run, week }
+      : { level: 'near', label: 'No 5K time', detail: 'No 5K time in this run yet', ratio: null, hr: null, ask, run, week };
   }
   let planned = null, did = null, unit = '';
   if (ask.kind === 'intervals') { planned = intervalMinutes(run, ask); did = r.minutes; unit = 'min'; }
@@ -640,7 +640,8 @@ export function planCheck(plan, rules, settings, runs, r) {
   const rank = { good: 0, near: 1, off: 2 };
   const worst = hr && rank[hr.level] > rank[level] ? hr.level : level;
   const both = hr && hr.level !== 'good' ? (level === 'good' ? hr.label : `${label} · ${hr.label}`) : label;
-  return { level: worst, label: both, detail: hr ? `${detail} · ${hr.detail}` : detail, ratio: round(ratio, 2), hr };
+  // v1.30.0: what was asked and what was done, for the run page's Plan / You side by side
+  return { level: worst, label: both, detail: hr ? `${detail} · ${hr.detail}` : detail, ratio: round(ratio, 2), hr, ask, planned, did: round(did, 2), unit, run, week };
 }
 
 const DAY_MS = 86400000;
@@ -682,7 +683,10 @@ export function runGoals({ plan, settings, runs, today }) {
       const date = runDay(plan, settings, run1.id, nw);
       next = { week: nw, date, when: inDays(todayIso, date), today: date === todayIso, passed: date < todayIso };
     }
-    fiveK = { goal: run1.goal.fiveK, goalSec, tests, first, latest, flagged: tests.filter(t => t.flagged), share, next, runId: run1.id };
+    // v1.30.0: check-ins whose week is over with no 5K in it, so the tile can say so instead of only "No time yet"
+    const missed = run1.tests.map(t => t.week).filter(w => !doneWeeks.includes(w) && weekRange(settings, w).end < todayIso)
+      .map(w => ({ week: w, date: runDay(plan, settings, run1.id, w) }));
+    fiveK = { goal: run1.goal.fiveK, goalSec, tests, first, latest, flagged: tests.filter(t => t.flagged), share, next, missed, runId: run1.id };
   }
   let long = null;
   if (run2) {
@@ -739,7 +743,7 @@ export function weeklyMilesByType(runs, settings, rules, weeks = 12) {
  * A planned run that is not done sits on its day; the weekend long run sits on both Saturday and Sunday with
  * either: true. A done run sits on the day it was run. Runs logged outside the plan sit on their day too.
  */
-export function weekDays({ plan, settings, runs, week, today }) {
+export function weekDays({ plan, rules, settings, runs, week, today }) {
   const { start } = weekRange(settings, week);
   const todayIso = toISODate(today);
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -758,8 +762,17 @@ export function weekDays({ plan, settings, runs, week, today }) {
     }
     const key = row.plan && row.plan.kind === 'test' ? 'fk' : typeKey(row.type);
     const either = /weekend/i.test(row.day || '');
+    const type = key === 'fk' ? '5K test' : row.type;
+    // v1.30.0 (the Plan tab's "isn't logged" and its days it still fits): a run whose day passed is marked missed on
+    // that day, and the days it can still go to (rules.runSchedule.moveTo) get a dashed ring
+    if (row.status === 'open' && !either) {
+      const d = at(row.date);
+      if (d) d.marks.push({ key, state: 'missed', either: false, id: row.id, type });
+      if (rules) openRunDays({ plan, rules, settings, runId: row.id, week, today }).forEach(f => { const x = at(f.iso); if (x) x.marks.push({ key, state: 'planned', either: true, fits: true, id: row.id, type }); });
+      continue;
+    }
     const spots = either ? [row.date, days[6].date] : [row.date];
-    spots.forEach(iso => { const d = at(iso); if (d) d.marks.push({ key, state: 'planned', either, id: row.id, type: key === 'fk' ? '5K test' : row.type }); });
+    spots.forEach(iso => { const d = at(iso); if (d) d.marks.push({ key, state: 'planned', either, id: row.id, type }); });
   }
   for (const r of runs || []) {
     if (used.has(r.id)) continue;
@@ -767,4 +780,25 @@ export function weekDays({ plan, settings, runs, week, today }) {
     if (d) d.marks.push({ key: typeKey(r.type), state: 'done', either: false, id: r.id, type: r.type });
   }
   return days;
+}
+
+/**
+ * v1.30.0: the block's planned runs week by week, for the strip under the goals (the Plan tab's 12-week strip, with
+ * what was done). returns { weeks: [{ week, now, runs: [{ id, key, state: 'done'|'missed'|'open'|'today'|'later', date }] }],
+ * done, missed: [{ week, id, short }] } (missed = in a week that is over).
+ */
+export function blockWeeks({ plan, settings, runs, today }) {
+  const now = weekNumber(today, settings.startDate);
+  const out = { weeks: [], done: 0, missed: [] };
+  for (let w = 1; w <= 12; w++) {
+    const rows = weekRuns({ plan, settings, runs, week: w, today });
+    out.weeks.push({ week: w, now: w === now, runs: rows.map(r => {
+      const key = r.plan && r.plan.kind === 'test' ? 'fk' : typeKey(r.type);
+      const state = r.status === 'done' ? 'done' : (w < now ? 'missed' : (w > now ? 'later' : r.status));
+      if (state === 'done') out.done += 1;
+      if (state === 'missed') out.missed.push({ week: w, id: r.id, short: key === 'fk' ? '5K' : (/long/i.test(r.short) ? 'long run' : r.short.toLowerCase()) });
+      return { id: r.id, key, state, date: r.date };
+    }) });
+  }
+  return out;
 }

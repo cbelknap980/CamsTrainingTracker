@@ -3,12 +3,12 @@
 // This week's two runs with what each asks for, miles by week, every run
 // with its numbers, the run sheet and form, and Garmin set-up. The numbers come from runs.js.
 
-import { el, toast, showModal, closeModal, confirmDialog } from './ui.js';
+import { el, toast, showModal, closeModal, confirmDialog, infoBtn } from './ui.js';
 import { APP_VERSION, weekNumber, toISODate, parseISODate, fmtDate, getData } from './data.js';
 import { getRuns, putRun, deleteRun, getSettings, newId, ignoreGarmin } from './store.js';
 import { getSync, garminLinks, garminJobState, GARMIN_SECRET, GARMIN_FILE } from './sync.js';
 import { getGarminState, importFromGarmin, checkGarminNow } from './garmin.js';
-import { weekRuns, runLine, fmtDuration, parseMinutes, paceOf, planRunForType, countsMiles, settleWeek, openRunDays, needsCredit, creditOptions, countAs, keepAsSide, countCandidates, weekRange, fiveKSeconds, fiveKTests, fmtSeconds, workoutBlocks, planCheck, runGoals, typeKey, TYPE_KEYS, weeklyMilesByType, weekDays } from './runs.js';
+import { weekRuns, runLine, fmtDuration, parseMinutes, paceOf, planRunForType, countsMiles, settleWeek, openRunDays, needsCredit, creditOptions, countAs, keepAsSide, countCandidates, weekRange, fiveKSeconds, fiveKTests, fmtSeconds, workoutBlocks, planCheck, runGoals, typeKey, TYPE_KEYS, weeklyMilesByType, weekDays, blockWeeks, planRunOf } from './runs.js';
 import { svg, tooltip, yTicks } from './progress.js';
 import { openRunDetail } from './run-detail.js';
 
@@ -119,6 +119,69 @@ export function runForm(plan, settings, existing, onSaved, preset = {}) {
 }
 
 // ---- one run, opened ----
+// v1.30.0: a full page like a lift's (lift-detail.js): back arrow and title on top, then what the plan asked beside what
+// he did with the plan check, the numbers, the 5K and Count it questions, effort, what it counts as, and Edit / Delete.
+const shortName = run => (run.name.includes(': ') ? run.name.split(': ')[1] : run.name);
+
+/** Plan | You, side by side, from the plan check. Null when the run counts for no planned run. */
+function compareCard(r, chk, ctx, credits) {
+  const { plan, rules } = ctx;
+  if (!chk) {
+    const pr = planRunOf(plan, r);
+    let why;
+    if (credits.length) why = null;
+    else if (!pr) why = countsMiles(rules, r.type) ? 'A run on the side: it adds to your miles and counts for no planned run.' : 'It counts for no planned run and adds no miles.';
+    else why = `Counts for ${shortName(pr).toLowerCase()} that week.`;
+    return why ? el('p', { class: 'muted rp-none', id: 'run-compare' }, why) : null;
+  }
+  const { ask, run } = chk;
+  const pace = countsMiles(rules, r.type) ? (r.pace || paceOf(r.distance, r.minutes)) : null;
+  const col = (label, big, small) => el('div', { class: 'rp-col' }, [el('span', { class: 'rp-k' }, label), el('b', { class: 'rp-big' }, big), small ? el('span', { class: 'rp-small muted' }, small) : null]);
+  let planCol, youCol;
+  const hrText = r.hr ? `avg HR ${Math.round(r.hr)}` : null;
+  if (ask.kind === 'test' || r.type === '5K test') {
+    const fk = fiveKSeconds(r);
+    planCol = col('Plan', '5K', 'check-in, all out');
+    youCol = col('You', fk ? fmtSeconds(fk) : 'No 5K time', [r.distance ? `${r.distance} mi` : null, hrText].filter(Boolean).join(' · '));
+  } else if (ask.kind === 'intervals') {
+    planCol = col('Plan', `about ${Math.round(chk.planned)} min`, [`${ask.reps} × ${ask.hardMin} min fast`, ask.pace ? `${ask.pace}/mi` : null].filter(Boolean).join(' · '));
+    youCol = col('You', `${Math.round(chk.did)} min`, [pace ? `${fmtDuration(pace)}/mi` : null, hrText].filter(Boolean).join(' · '));
+  } else if (ask.kind === 'distance') {
+    // the plan's heart rates started on rules.runCheck.hrFrom (v1.22.0); runs before were asked by effort
+    const hrFrom = rules.runCheck && rules.runCheck.hrFrom;
+    const easy = run.hr && run.hr.easy && (!hrFrom || r.date >= hrFrom) ? run.hr.easy : null;
+    planCol = col('Plan', `${chk.planned} mi`, easy ? `HR ${easy[0]}-${easy[1]}` : null);
+    youCol = col('You', `${chk.did} mi`, [pace ? `${fmtDuration(pace)}/mi` : null, hrText].filter(Boolean).join(' · '));
+  } else {
+    planCol = col('Plan', `${chk.planned} min`, null);
+    youCol = col('You', `${Math.round(chk.did)} min`, hrText);
+  }
+  return el('div', { class: 'lift-card rp-compare', id: 'run-compare' }, [
+    el('div', { class: 'row lc-top' }, [el('h3', {}, `${shortName(run)} · week ${chk.week}`), checkChip(chk)]),
+    el('div', { class: 'rp-vs' }, [planCol, youCol]),
+    el('p', { class: 'muted small rp-why', id: 'run-check' }, verdict(chk, run, r)),
+    el('button', { type: 'button', class: 'link-btn rp-weeks', id: 'run-weeks', onclick: () => openRunDetail(ctx, run.id) }, ['See all 12 weeks', el('span', { class: 'ex-go', 'aria-hidden': 'true' }, chevron())])
+  ]);
+}
+
+/** The plan check in words: how much of the ask, the heart rate against the easy range, and that it moves nothing. */
+function verdict(chk, run, r) {
+  const said = [];
+  if (chk.ratio != null && chk.planned) {
+    const pct = Math.round(chk.ratio * 100);
+    const amount = chk.unit === 'min' ? `${Math.round(chk.did)} min` : `${chk.did} mi`;
+    const of = chk.unit === 'min' ? `${Math.round(chk.planned)} min` : `${chk.planned} mi`;
+    said.push(pct >= 80 && pct <= 120 ? `${amount} is within 20% of the plan's ${of}.` : `${amount} is ${pct}% of the plan's ${of}.`);
+  } else if (chk.detail) said.push(`${chk.detail}.`);
+  const easy = run && run.hr && run.hr.easy;
+  if (chk.hr && easy) {
+    const hr = Math.round(r.hr);
+    said.push(chk.hr.level === 'good' ? `Avg HR ${hr} is in the ${easy[0]}-${easy[1]} easy range.` : `Avg HR ${hr} is ${hr - easy[1]} over the ${easy[0]}-${easy[1]} easy range.`);
+  }
+  said.push('The check is only a label: it never changes the plan or a target.');
+  return said.join(' ');
+}
+
 function runSheet(r, ctx) {
   const { plan, rules, settings, refresh, readOnly } = ctx;
   const save = async patch => {
@@ -133,16 +196,19 @@ function runSheet(r, ctx) {
   const testRun = (plan.runs || []).find(x => x.tests);
   const fk = fiveKSeconds(r);
   const mine = fk ? fiveKTests((ctx.runs || [r]).map(x => (x.id === r.id ? r : x)).concat((ctx.runs || []).some(x => x.id === r.id) ? [] : [r]), testRun && testRun.fiveKCheck).find(t => t.id === r.id) : null;
-  showModal(el('div', { id: 'run-sheet' }, [
-    el('h2', {}, `${r.type}, ${fmtDate(r.date)}`),
-    r.source === 'garmin' ? el('p', { class: 'muted', style: 'margin:0 0 10px' }, `From Garmin${r.name ? ` · ${r.name}` : ''}${r.startTime ? ` · started ${startClock(r.startTime)}` : ''}`) : null,
-    el('div', { class: 'run-stats' }, [
-      stat('Distance', r.distance ? `${r.distance} mi` : null), stat('Time', r.minutes ? fmtDuration(r.minutes) : null), stat('Pace', pace ? `${fmtDuration(pace)}/mi` : null),
-      stat('5K time', fk ? fmtSeconds(fk) : null),
-      stat('Avg heart rate', r.hr ? Math.round(r.hr) : null), stat('Max heart rate', r.maxHr ? Math.round(r.maxHr) : null), stat('Climb', r.climbFt ? `${r.climbFt} ft` : null), stat('Cadence', r.cadence ? `${r.cadence} spm` : null)
+  const chk = planCheck(plan, rules, settings, ctx.runs || [r], r);
+  // v1.30.0: Count it offers only the planned runs still open in that week (a bike ride in a week whose intervals are
+  // done has nothing to count for)
+  const wk = r.week || weekNumber(parseISODate(r.date), settings.startDate);
+  const openIds = wk >= 1 && wk <= 12 ? weekRuns({ plan, settings, runs: (ctx.runs || []).filter(x => x.id !== r.id), week: wk, today: new Date() }).filter(x => x.status !== 'done').map(x => x.id) : (plan.runs || []).map(x => x.id);
+  const credits = !readOnly && needsCredit(r) ? creditOptions(plan, r).filter(run => openIds.includes(run.id)) : [];
+  const src = r.source === 'garmin' ? [`Garmin${r.startTime ? `, ${startClock(r.startTime)}` : ''}`, r.name || null].filter(Boolean).join(' · ') : 'Logged by hand';
+  const page = el('div', { class: 'lift run-one', id: 'run-sheet', 'data-id': r.id }, [
+    el('div', { class: 'lift-head' }, [
+      el('button', { type: 'button', class: 'lift-back', 'aria-label': 'Back to Runs', onclick: () => closeModal() }, '‹'),
+      el('div', { class: 'lift-title' }, [el('h2', {}, `${r.type}, ${fmtDate(r.date)}`), el('div', { class: 'muted small' }, src)])
     ]),
-    // v1.25.0: how it measured up to what the plan asked that week
-    (() => { const chk = planCheck(plan, rules, settings, ctx.runs || [r], r); return chk ? el('p', { class: 'run-sheet-check', id: 'run-check' }, [checkChip(chk), el('span', { class: 'muted' }, ` ${chk.detail}`)]) : null; })(),
+    compareCard(r, chk, ctx, credits),
     mine && mine.flagged ? el('div', { class: 'count-it', id: 'run-5k-check' }, [
       el('p', { class: 'count-it-head' }, `Check this 5K: ${mine.why}. It won't set your interval paces until you say it's right.`),
       readOnly ? null : el('div', { class: 'btn-row' }, [
@@ -150,19 +216,24 @@ function runSheet(r, ctx) {
         el('button', { class: 'btn small ghost', onclick: () => runForm(plan, settings, r, refresh) }, 'Fix it')
       ])
     ]) : null,
-    readOnly ? null : el('h3', { style: 'margin-top:14px' }, 'Counts as'),
-    readOnly ? null : el('div', { class: 'tag-row', id: 'run-type-row' }, plan.runTypes.map(t => el('button', { class: 'tag-btn' + (t === r.type ? ' on' : ''), onclick: () => { const pr = planRunForType(plan, t); save({ type: t, planId: pr ? pr.id : null, typeLocked: true, autoType: false, autoWhy: null }); } }, t))),
     // v1.18.1: a Garmin run counts toward miles, and for a planned run only once he says which it was
-    !readOnly && needsCredit(r) && creditOptions(plan, r).length ? el('div', { class: 'count-it', id: 'run-count-it' }, [
-      el('p', { class: 'count-it-head' }, 'From Garmin it counts toward your miles, not for a planned run. If it was one, count it:'),
-      el('div', { class: 'btn-row' }, creditOptions(plan, r).map(run => el('button', { class: 'btn small', 'data-count-as': run.id, onclick: async () => {
+    credits.length ? el('div', { class: 'count-it', id: 'run-count-it' }, [
+      el('p', { class: 'count-it-head' }, countsMiles(rules, r.type) ? 'From Garmin it counts toward your miles, not for a planned run. If it was one, count it:' : 'From Garmin it counts for no planned run yet. If it stood in for one, count it:'),
+      el('div', { class: 'btn-row' }, credits.map(run => el('button', { class: 'btn small', 'data-count-as': run.id, onclick: async () => {
         const next = countAs(r, run);
         await putRun(next);
-        toast(`Counted as ${run.name.includes(': ') ? run.name.split(': ')[1] : run.name}`); refresh(); runSheet(next, ctx);
-      } }, run.name.includes(': ') ? run.name.split(': ')[1] : run.name)))
+        toast(`Counted as ${shortName(run)}`); refresh(); runSheet(next, ctx);
+      } }, shortName(run))))
     ]) : null,
-    readOnly ? null : el('h3', {}, 'Effort (1 easy, 10 all out)'),
-    readOnly ? (r.rpe ? el('p', {}, `Effort ${r.rpe} of 10`) : null) : el('div', { class: 'tag-row', id: 'run-effort-row' }, [3, 4, 5, 6, 7, 8, 9, 10].map(n => el('button', { class: 'tag-btn' + (Number(r.rpe) === n ? ' on' : ''), 'data-rpe': n, onclick: () => save({ rpe: n }) }, String(n)))),
+    el('div', { class: 'run-stats' }, [
+      stat('Distance', r.distance ? `${r.distance} mi` : null), stat('Time', r.minutes ? fmtDuration(r.minutes) : null), stat('Pace', pace ? `${fmtDuration(pace)}/mi` : null),
+      stat('5K time', fk ? fmtSeconds(fk) : null),
+      stat('Avg heart rate', r.hr ? Math.round(r.hr) : null), stat('Max heart rate', r.maxHr ? Math.round(r.maxHr) : null), stat('Climb', r.climbFt ? `${r.climbFt} ft` : null), stat('Cadence', r.cadence ? `${r.cadence} spm` : null)
+    ]),
+    readOnly ? (r.rpe ? el('p', {}, `Effort ${r.rpe} of 10`) : null) : el('h3', {}, 'Effort (1 easy, 10 all out)'),
+    readOnly ? null : el('div', { class: 'tag-row', id: 'run-effort-row' }, [3, 4, 5, 6, 7, 8, 9, 10].map(n => el('button', { class: 'tag-btn' + (Number(r.rpe) === n ? ' on' : ''), 'data-rpe': n, onclick: () => save({ rpe: n }) }, String(n)))),
+    readOnly ? null : el('h3', {}, 'Counts as'),
+    readOnly ? null : el('div', { class: 'tag-row', id: 'run-type-row' }, plan.runTypes.map(t => el('button', { class: 'tag-btn' + (t === r.type ? ' on' : ''), onclick: () => { const pr = planRunForType(plan, t); save({ type: t, planId: pr ? pr.id : null, typeLocked: true, autoType: false, autoWhy: null }); } }, t))),
     r.notes ? el('p', { class: 'muted' }, r.notes) : null,
     el('div', { class: 'btn-row' }, [
       el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Close'),
@@ -174,7 +245,8 @@ function runSheet(r, ctx) {
         await deleteRun(r.id); refresh();
       } }, 'Delete')
     ])
-  ]));
+  ]);
+  showModal(page, { className: 'sheet-page' });
 }
 
 // ---- miles by week: one thin column per week, value on the latest, tooltip on each ----
@@ -300,7 +372,10 @@ function goalCard(full, today) {
     const f = g.fiveK;
     const nextText = n => (n.today ? 'today' : (n.passed ? `${shortDay(n.date)}, still open` : `${longDay(n.date)}`));
     let sub;
-    if (!f.latest) sub = f.next ? [`Check-in ${nextText(f.next)}`, f.next.today ? 'in place of the intervals' : (f.next.passed ? 'do it this week' : f.next.when)] : [];
+    // v1.30.0: a check-in whose week went by without a 5K says so, instead of only "No time yet"
+    const gone = (f.missed || [])[f.missed ? f.missed.length - 1 : 0];
+    if (!f.latest && gone && !(f.next && f.next.passed)) sub = [`${shortDate(gone.date)} check-in missed`, f.next ? `Next ${shortDate(f.next.date)}, ${f.next.when}` : null];
+    else if (!f.latest) sub = f.next ? [`Check-in ${nextText(f.next)}`, f.next.today ? 'in place of the intervals' : (f.next.passed ? 'do it this week' : f.next.when)] : [];
     else sub = [f.latest.seconds <= f.goalSec ? 'Goal reached' : `${fmtSeconds(f.latest.seconds - f.goalSec)} to go`, f.next ? `Next ${nextText(f.next)}` : null];
     tiles.push(tile({ id: 'runs-5k-weeks', goal: '5k', key: 'fk', name: '5K', now: f.latest ? fmtSeconds(f.latest.seconds) : 'No time yet', none: !f.latest, goalText: `goal ${f.goal}`, share: f.share, sub, onclick: () => openRunDetail(full, f.runId) }));
     const good = f.tests.filter(t => !t.flagged);
@@ -325,19 +400,41 @@ function goalCard(full, today) {
     el('div', { class: 'row goal-head' }, [el('h3', {}, 'Goals'), g.week >= 1 && g.week <= 12 ? el('span', { class: 'muted head-note' }, `Week ${g.week} of 12`) : null]),
     el('div', { class: 'goal-tiles' + (tiles.length === 1 ? ' one' : '') }, tiles),
     ...extra,
-    g.week >= 1 ? el('p', { class: 'muted goal-foot', id: 'runs-goal-done' }, `${g.done.runs} planned ${g.done.runs === 1 ? 'run' : 'runs'} done so far${g.done.missed ? `, ${g.done.missed} missed` : ', none missed'}.`) : null
+  ]);
+}
+
+// ---- v1.30.0: the 12 weeks of planned runs, done and missed, in a small card after This week (the Plan tab's 12-week
+// strip with what happened in each week; TrainingPeaks' and Final Surge's calendar compliance colors). Replaces the
+// goals' "4 planned runs done so far, 3 missed." with which ones, and below the next run, so that stays on the first
+// screen. ----
+function blockStrip(full, today) {
+  const b = blockWeeks({ plan: full.plan, settings: full.settings, runs: full.runs, today });
+  const byWeek = [];
+  b.missed.forEach(m => { let g = byWeek.find(x => x.week === m.week); if (!g) byWeek.push(g = { week: m.week, names: [] }); g.names.push(m.short); });
+  const missedText = byWeek.map(g => `week ${g.week} ${g.names.join(' and ')}`).join(', ');
+  const planned = b.done + b.missed.length;
+  const STATE = { done: 'done', missed: 'missed', open: 'not logged yet', today: 'today', later: 'to come' };
+  return el('div', { class: 'card rk-block', id: 'runs-done' }, [
+    el('div', { class: 'row runs-week-head' }, [el('h3', {}, 'Planned runs'), el('span', { class: 'muted head-note', id: 'runs-goal-done' }, `${b.done} of ${planned} done`)]),
+    el('div', { class: 'rk-cells', role: 'img', 'aria-label': b.weeks.map(w => `Week ${w.week}: ${w.runs.map(x => `${TYPE_NAME[x.key] === 'Other' ? 'run' : TYPE_NAME[x.key].toLowerCase()} ${STATE[x.state]}`).join(', ')}`).join('. ') },
+      b.weeks.map(w => el('span', { class: 'rk-cell' + (w.now ? ' now' : ''), 'data-week': w.week }, [
+        ...w.runs.map(x => el('span', { class: `rk-pip t-${x.key} ${x.state}`, 'data-pip': `${x.id}-${x.state}` })),
+        el('span', { class: 'rk-num' }, String(w.week))
+      ]))),
+    el('p', { class: 'muted rk-say', id: 'runs-missed' }, b.missed.length ? `Missed: ${missedText}.` : (planned ? 'None missed so far.' : 'The first runs are this week.'))
   ]);
 }
 
 // ---- 2. the week as a strip of seven days ----
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 function weekStrip(full, week, today) {
-  const days = weekDays({ plan: full.plan, settings: full.settings, runs: full.runs, week, today });
+  const days = weekDays({ plan: full.plan, rules: full.rules, settings: full.settings, runs: full.runs, week, today });
   return el('div', { class: 'rw-strip', id: 'runs-strip', role: 'list', 'aria-label': 'This week, Monday to Sunday' }, days.map((d, i) => {
-    const m = d.marks.find(x => x.state === 'done') || d.marks[0] || null;
+    const m = d.marks.find(x => x.state === 'done') || d.marks.find(x => x.state === 'missed') || d.marks[0] || null;
     const words = [parseISODate(d.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })];
     if (d.today) words.push('today');
-    d.marks.forEach(x => words.push(x.state === 'done' ? `${TYPE_NAME[x.key] === 'Other' ? x.type : TYPE_NAME[x.key]} done` : `${TYPE_NAME[x.key]} planned${x.either ? ', Saturday or Sunday' : ''}`));
+    d.marks.forEach(x => words.push(x.state === 'done' ? `${TYPE_NAME[x.key] === 'Other' ? x.type : TYPE_NAME[x.key]} done`
+      : (x.state === 'missed' ? `${TYPE_NAME[x.key]} not logged` : (x.fits ? `${TYPE_NAME[x.key]} still fits` : `${TYPE_NAME[x.key]} planned${x.either ? ', Saturday or Sunday' : ''}`))));
     return el('div', { class: 'rw-day' + (d.today ? ' today' : '') + (d.past ? ' past' : ''), role: 'listitem', 'data-date': d.date, 'aria-label': words.join(', ') }, [
       el('span', { class: 'rw-dow', 'aria-hidden': 'true' }, DOW[i]),
       el('span', { class: 'rw-mark' + (m ? ` t-${m.key} ${m.state}${m.either ? ' either' : ''}` : ''), 'data-mark': m ? `${m.key}-${m.state}` : 'none', 'aria-hidden': 'true' }, m && m.state === 'done' ? '✓' : String(dayNum(d.date)))
@@ -366,6 +463,10 @@ function weekCard(full, week, today) {
     return el('div', { class: 'muted run-detail run-lines' }, ls.map(t => { const i = t.indexOf(': '); return i > 0 && i < 12 ? el('div', {}, [el('b', {}, t.slice(0, i + 1) + ' '), t.slice(i + 2)]) : el('div', {}, t); }));
   };
   const moved = row => (row.status === 'open' ? el('div', { class: 'run-moved' }, `Not done ${weekend(row) ? 'yet' : shortDay(row.date)}. ${openRunText({ plan, rules, settings }, row.id, week, today)}`) : null);
+  const fitsText = row => {
+    const days = openRunDays({ plan, rules, settings, runId: row.id, week, today }).map(d => (d.today ? 'today' : d.name));
+    return days.length ? `still fits ${days.length > 1 ? `${days.slice(0, -1).join(', ')} or ${days[days.length - 1]}` : days[0]}` : 'no day left this week';
+  };
   const credit = row => (phone ? countItBlock(row, { plan, rules, settings, runs, week }, () => refresh()) : null);
   const next = rows.find(r => r.status !== 'done');
   const hero = row => {
@@ -373,14 +474,15 @@ function weekCard(full, week, today) {
     const blocks = row.plan.kind === 'intervals' ? blocksBar(planRun(row), row.plan) : null;
     const sat = parseISODate(row.date).getDay() === 6;
     const when = row.status === 'today' ? (weekend(row) && toISODate(today) === row.date && sat ? 'today or tomorrow' : 'today')
-      : (weekend(row) ? weekendDays(row.date) : (row.status === 'open' ? `${longDay(row.date)}, not done yet` : longDay(row.date)));
+      : (weekend(row) ? weekendDays(row.date) : longDay(row.date));
+    // v1.30.0: the Plan tab's words for a run whose day went by: it isn't logged, and the days it still fits
+    const top = row.status === 'open' ? `Not logged ${shortDay(row.date)}, ${shortDate(row.date)} · ${fitsText(row)}` : `Next run · ${when}`;
     return el('div', { class: `run-next t-${key} ${row.status}`, id: 'runs-next', 'data-run': row.id }, [
-      el('div', { class: 'run-next-top' }, [el('span', { class: `run-dot t-${key}`, 'aria-hidden': 'true' }), el('span', {}, `Next run · ${when}`)]),
+      el('div', { class: 'run-next-top' }, [el('span', { class: `run-dot t-${key}`, 'aria-hidden': 'true' }), el('span', {}, top)]),
       row.plan.text === row.short ? null : el('div', { class: 'run-next-name' }, row.short),
       el('div', { class: 'run-next-ask' + (row.plan.text.length > 12 ? ' long' : '') + (row.plan.text === row.short ? ' alone' : '') }, row.plan.text),
       blocks,
       lines(row, blocks),
-      moved(row),
       credit(row),
       phone ? el('button', { class: 'btn primary run-next-log', id: 'runs-next-log', onclick: () => runForm(plan, settings, null, refresh, { type: logType(row) }) }, 'Log this run') : null
     ]);
@@ -404,23 +506,24 @@ function weekCard(full, week, today) {
       ])
     ]);
   };
+  // v1.30.0: a finished run is one row like the Plan list's: name and plan check on top, its numbers under, a chevron
+  // to its page (what the check means is on the page)
   const folded = row => el('div', { class: 'run-plan done folded', 'data-run': row.id }, [
     el('span', { class: 'day-name' }, dayText(row)),
     el('button', { type: 'button', class: 'run-fold', onclick: () => runSheet(row.run, full) }, [
-      el('div', { class: 'row' }, [el('span', { class: 'run-name' }, [el('span', { class: `run-dot t-${typeKey(row.run.type)}`, 'aria-hidden': 'true' }), el('b', {}, row.short)]), el('span', { class: 'day-status done' }, doneText(row))]),
-      (() => {
-        const chk = planCheck(plan, rules, settings, runs, row.run);
-        return el('div', { class: 'run-fold-line' }, [el('span', { class: 'run-result' }, runLine(row.run, rules, true) || 'Logged'), checkChip(chk), chk ? el('span', { class: 'muted run-fold-why' }, chk.detail) : null]);
-      })()
+      el('div', { class: 'run-fold-body' }, [
+        el('div', { class: 'row' }, [el('span', { class: 'run-name' }, [el('span', { class: `run-dot t-${typeKey(row.run.type)}`, 'aria-hidden': 'true' }), el('b', {}, row.short)]), checkChip(planCheck(plan, rules, settings, runs, row.run))]),
+        el('div', { class: 'run-fold-line' }, [el('span', { class: 'day-status done' }, doneText(row)), el('span', { class: 'muted' }, runLine(row.run, rules, true) || 'Logged')])
+      ]),
+      el('span', { class: 'ex-go', 'aria-hidden': 'true' }, chevron())
     ])
   ]);
   const rest = rows.filter(r => r !== next);
   return el('div', { class: 'card', id: 'runs-week' }, [
-    el('div', { class: 'row runs-week-head' }, [el('h3', {}, 'This week'), el('span', { class: 'muted head-note', id: 'runs-week-total' }, `${doneN} of ${rows.length} done${miles ? ` · ${miles} mi` : ''}`)]),
+    el('div', { class: 'row runs-week-head' }, [el('h3', {}, ['This week', infoBtn('How to run them', plan.runs.map(r => el('p', { class: 'muted' }, [el('b', {}, `${r.name}. `), r.note])), 'How to run them')]), el('span', { class: 'muted head-note', id: 'runs-week-total' }, `${doneN} of ${rows.length} done${miles ? ` · ${miles} mi` : ''}`)]),
     weekStrip(full, week, today),
     next ? hero(next) : el('p', { class: 'run-all-done', id: 'runs-next' }, 'All of this week\'s runs are done.'),
-    ...rest.map(row => (row.status === 'done' && row.run ? folded(row) : compact(row))),
-    el('details', { class: 'run-notes' }, [el('summary', {}, 'How to run them'), ...plan.runs.map(r => el('p', { class: 'muted' }, [el('b', {}, `${r.name}. `), r.note]))])
+    ...rest.map(row => (row.status === 'done' && row.run ? folded(row) : compact(row)))
   ]);
 }
 
@@ -439,6 +542,8 @@ function listCard(full, garminFoot) {
   const { plan, rules, settings, runs, readOnly } = full;
   const phone = !readOnly;
   const list = el('div', { class: 'card', id: 'runs-list' }, [el('h3', {}, 'Runs by week')]);
+  // v1.30.0: the four column names once, over the list, as Home's Main lifts table does, instead of on every run
+  if (runs.length) list.appendChild(el('div', { class: 'ra-headrow', 'aria-hidden': 'true' }, [el('span', {}), el('div', { class: 'ra-stats' }, ['Distance', 'Pace', 'Time', 'Avg HR'].map(k => el('span', { class: 'ra-k' }, k))), el('span', {})]));
   if (!runs.length) list.appendChild(el('p', { class: 'muted', style: 'margin:0' }, phone ? 'No runs yet. Log one, or connect Garmin and they add themselves.' : 'No runs yet. They show up here after your phone logs one.'));
   const weekOf = r => r.week || weekNumber(parseISODate(r.date), settings.startDate);
   const sorted = runs.slice().sort((a, b) => (`${b.date} ${b.startTime || ''}` < `${a.date} ${a.startTime || ''}` ? -1 : 1));
@@ -468,9 +573,10 @@ function listCard(full, garminFoot) {
           el('div', { class: 'run-item-body' }, [
             el('div', { class: 'row' }, [el('span', { class: 'run-type' }, [el('b', {}, r.type), r.source === 'garmin' ? el('span', { class: 'run-src' }, 'Garmin') : null]), checkChip(planCheck(plan, rules, settings, runs, r))]),
             stats.some(([, v]) => v)
-              ? el('div', { class: 'ra-stats' }, stats.map(([k, v]) => el('span', { class: 'ra-stat', 'data-stat': k }, v ? [el('span', { class: 'ra-k' }, k), el('span', { class: 'ra-v' }, v)] : [])))
+              ? el('div', { class: 'ra-stats' }, stats.map(([k, v]) => el('span', { class: 'ra-stat', 'data-stat': k, 'aria-label': v ? `${k} ${v}` : null }, v ? el('span', { class: 'ra-v' }, v) : [])))
               : el('div', { class: 'muted run-line' }, r.notes || 'No numbers logged')
-          ])
+          ]),
+          el('span', { class: 'ex-go', 'aria-hidden': 'true' }, chevron())
         ]);
       })
     ]));
@@ -572,6 +678,7 @@ export async function renderRunsTab(view, ctx) {
   const goals = goalCard(full, today);
   if (goals) main.appendChild(goals);
   if (week >= 1 && week <= 12) main.appendChild(weekCard(full, week, today));
+  if (week >= 1) main.appendChild(blockStrip(full, today));
   else main.appendChild(el('div', { class: 'card', id: 'runs-week' }, [el('h3', {}, 'The plan\'s runs'), ...plan.runs.map(r => el('p', { class: 'muted' }, [el('b', {}, `${r.name}. `), r.note]))]));
 
   // 5. miles by week, stacked by run type
