@@ -70,6 +70,17 @@
       "description": "Progression rules as data: weight increments per lift, the success test (all sets at the top of the range at RPE 8 or lower), the accessory rule (reps first, then the smallest jump), the stall rule (three flat sessions in a row take 5% off; two misses and 10% until v1.18.1), baseline weeks, phase overrides (week 7 half sets, weeks 8-11 at 3-5 reps, week 12 retest), ramp-up steps, trim order and timing estimates. v1.4 adds set timing (tempo default, margin, set-up seconds by equipment, get-ready seconds), the effort scale behind the four effort buttons (stored as RPE 6, 8, 9, 10), and rough starting-weight estimates for free-weight accessories. v1.5: dumbbellPairs (pair lifts are stored as totals and jump two dumbbell steps), timing.confirmSetup (wait for a tap before each new block), review.blockSaveOnOpenItems, weighted pull-up jump 5 lb. v1.8: catchUp (warm-up, rest for a lone superset exercise, stretch on or off). v1.18: timing.confirmSetup per exercise, confirmWeightChange (bar changes wait for a tap), confirmBeforeBlocks (stretch and Engine wait for Ready), change-over seconds between sides and between stretches, gymAwayMinutes; cues (how loud each beep is and its notes); pacing (when set and set-up times follow Cameron's pace). v1.18.1 (rulesVersion 1.9, rules R4 that Cameron approved on Nov 20): stall holds sessionsBeforeDrop, dropFraction, flatAtRpe and resetReps (v1.18.2, rulesVersion 1.9.1: flatAtRpe null, Cameron's pick, so only missed reps make a session flat; 9 would count a Hard or Maxed set too); phases.heavy.startWeightFactor sets the heavy-week start; garmin.types countsForPlan lets a ski day count for the long run without a tap. v1.18.5 (rulesVersion 1.9.2): rampUp.easyPlatesLb and bigPlateLb make ramp-ups easy plate loads (the bar, 45s and one more plate a side: 135, not 130); dumbbells.notAvailableLb lists the sizes his gym does not have (27.5 lb), which targets skip and logged sets are flagged for. v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every increment is 5 lb or more (the strict press stepped 2.5), and `loads` puts every weight the app asks for on a 5 lb grid (stepLb; dumbbells per hand) and every estimated max it shows on 5 lb (estimateStepLb). v1.16 (app v1.21.0): ramp-up steps can carry minWorkLb (a step is left out below that work weight), 30 s between ramp-ups with no Set-up done tap (rampUp.betweenSeconds, confirmBetween false) at 2.5 s a rep; timing.noConfirmEquipment lists the equipment that goes straight into the set with no Set-up done tap (dumbbells, machines, cables, weighted and bodyweight moves; an exercise can override with confirmSetup); lastSetRating.beatPlan. v1.28.0: shortOnTime holds the order and limits of Short on time (accessory rests a third shorter, 45 s at least; main-lift rests 2 min or more; accessories keep 2 sets; finisher keeps a round; Engine to half before it goes) and its sources."
     },
     {
+      "id": "coredata",
+      "column": "inputs",
+      "name": "Home core session (core.json)",
+      "lines": [
+        "3 versions, 10 ladders, 32 moves,",
+        "the progression steps"
+      ],
+      "file": "data/core.json",
+      "description": "v1.31.0 (Cameron, Dec 7: \"I don't think we're working abs enough. Lets add a dedicated ab workout ... done at home\"; approved Dec 12 with three changes: no Pallof press, planned for Thursday but free to float, an animation for every move). One 15 to 20 minute session a week at home, on top of the gym's core work. Three versions take turns by week from week 4: A strength (plank walkout or ab wheel + Copenhagen side plank, crunch + bird dog, plank finisher), B size and rotation (tuck-up + plank arm reach, reverse crunch + carry, hollow finisher), C a 3-round circuit of 5 stations. Each move sits on a ladder of harder versions with a rep or time range per level. Week 7 is a light week (half the rounds). Plank tests at the first session and in week 12. The plank arm reach took the Pallof press's place (Okubo 2010, Vera-Garcia 2014, Stevens 2006). The research behind the session is the Home core session doc (40 studies, 22 other sources)."
+    },
+    {
       "id": "builder",
       "column": "app",
       "name": "Session Builder",
@@ -156,6 +167,17 @@
       ],
       "file": "js/engine.js, js/engine-view.js",
       "description": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every station of the Wednesday Engine has a target: calories on the Echo bike and the rower, the kettlebell and its 12 swings, leg raises (+ 5 slam balls), and the sled's plates and 2 lengths (plan.json stations: id, measure, start). The workout names them (\"Kettlebell swings, 35 lb × 12\") and the set-up into the Engine says which bell to grab and what to load on the sled. Review asks one thing per station (Time to spare, Just made it, Missed some with each round's number, and the bell or load used); the answer is saved on the session (record.engine) and the next target is worked out from the latest Engine that logged the station each time the app needs it (rules.json engine): up one step after time to spare, the same after just made it or short in one round, down one after short in two or more, and a step up waits a week when the Engine grows to more minutes. Numbers that can't be right are refused and ones that look wrong are flagged and do not count until he says they are right. A saved session's Engine can be logged or changed from Progress. His first Engine (Dec 9) was filled in from his message by a one-time upgrade."
+    },
+    {
+      "id": "core",
+      "column": "app",
+      "name": "Home core session",
+      "lines": [
+        "this week's version, a moving figure per move,",
+        "timer, ratings, next targets"
+      ],
+      "file": "js/core.js, js/core-view.js, js/core-anim.js",
+      "description": "v1.31.0. core.js is the rules: which version this week (A, B, C by week), where each ladder stands, the session as steps for the timer, and what the next session asks for. After a session each move is rated: Easy adds 3 reps or 10 s, Solid (or not rated) 2 reps or 5 s, Hard 1 rep or 5 s, Maxed or a set short of the target repeats. Reps beyond the target count. Past the top of a range the move goes up a level and starts at the bottom of that range; two sessions short of the bottom go down a level. Crunch-type reps stay at 60 or fewer a session. The carry adds 5 lb, the circuit's work time 5 s. core-view.js is the screens: a card on Home every day of the week until the session is done (it leads on Thursday), a start page listing every move with its figure, dose and level, a page per move with its ladder (tap a level to move, set the target by hand), the timer (get-ready counts, holds a side, rests that show what is next, voice and beeps), and a done page where the ratings show the next targets. A session left part-way resumes from Home. core-anim.js draws the figures: each move is two to four poses given as joint angles, drawn as an SVG stick figure the browser moves by itself, so no images or video are stored. The session is not in plan.json's calendar, so catch-up, the week's rings and the lift rules are untouched."
     },
     {
       "id": "architecture",
@@ -406,6 +428,36 @@
       "from": "engine",
       "to": "plantab",
       "label": "Engine station targets"
+    },
+    {
+      "from": "coredata",
+      "to": "core",
+      "label": "versions, ladders, moves, steps"
+    },
+    {
+      "from": "rules",
+      "to": "core",
+      "label": "effort buttons, beeps"
+    },
+    {
+      "from": "taps",
+      "to": "core",
+      "label": "reps done, ratings, gear, levels"
+    },
+    {
+      "from": "core",
+      "to": "storage",
+      "label": "core levels, log, plank tests"
+    },
+    {
+      "from": "storage",
+      "to": "core",
+      "label": "where each ladder stands"
+    },
+    {
+      "from": "core",
+      "to": "plantab",
+      "label": "this week's home core line"
     }
   ]
 }
