@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.11",
+  "planVersion": "1.12",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -859,7 +859,12 @@
           "cue": "RPE 8: finish each minute with 10-20 s to spare. Rest is what's left of the minute.",
           "stations": [
             {
-              "name": "Echo bike, 12-15 cal",
+              "id": "bike",
+              "name": "Echo bike",
+              "measure": "cal",
+              "start": 11,
+              "step": 1,
+              "min": 6,
               "cue": "Arms and legs together, hard from the first second.",
               "alt": {
                 "weeks": [
@@ -868,16 +873,32 @@
                   8,
                   10
                 ],
-                "name": "Row, 15-18 cal",
+                "id": "row",
+                "name": "Row",
+                "measure": "cal",
+                "start": 14,
+                "step": 1,
+                "min": 8,
                 "cue": "Concept2, damper 4-5. Legs, then body, then arms. Echo bike instead if the knee complains."
               }
             },
             {
-              "name": "Kettlebell swings x 12",
-              "cue": "A heavy bell you can snap for 12 (one of the black ones). Snap the hips; the arms just guide the bell."
+              "id": "kb_swing",
+              "name": "Kettlebell swings",
+              "measure": "kb",
+              "start": 35,
+              "reps": 12,
+              "cue": "Snap the hips; the arms just guide the bell. Every rep crisp, then set it down."
             },
             {
-              "name": "Leg raises x 6-10 + 5 slam balls",
+              "id": "leg_raise",
+              "name": "Leg raises",
+              "measure": "reps",
+              "start": 8,
+              "step": 1,
+              "min": 6,
+              "max": 10,
+              "plus": "5 slam balls",
               "cue": "Leg raises on the captain's chair (the dip station), no swing. Then 5 slams with the 20 lb slam ball. Push-ups instead of slams if the back complains.",
               "alt": {
                 "weeks": [
@@ -886,8 +907,14 @@
                   8,
                   10
                 ],
-                "name": "Sled push, 2 lengths",
-                "cue": "Load the sled before the Engine starts: heavy enough that you have to drive, light enough to keep moving. No lowering and no landing, so it is easy on the knee."
+                "id": "sled",
+                "name": "Sled push",
+                "measure": "sled",
+                "start": 90,
+                "step": 10,
+                "min": 0,
+                "lengths": 2,
+                "cue": "Drive low and keep the sled moving. No lowering and no landing, so it is easy on the knee."
               }
             }
           ],
@@ -943,7 +970,7 @@
               }
             }
           ],
-          "note": "Replaces the old toes-to-bar, calf raise and face pull block (v1.11). Calf raises moved to the Friday finisher. v1.21.0 (Cameron, Nov 25: no ski erg in the functional room; it has a Rogue Echo bike, a Concept2 rower, a push sled, kettlebells, slam balls and a captain's chair): the ski erg is out. Minute 1 is the Echo bike, the rower in weeks 4, 6, 8 and 10 (a station's alt takes its place in those weeks); minute 3 is leg raises and slam balls, a sled push in the rower weeks. The week 2 and 12 benchmark is a 2,000 m row."
+          "note": "Replaces the old toes-to-bar, calf raise and face pull block (v1.11). Calf raises moved to the Friday finisher. v1.21.0 (Cameron, Nov 25: no ski erg in the functional room; it has a Rogue Echo bike, a Concept2 rower, a push sled, kettlebells, slam balls and a captain's chair): the ski erg is out. Minute 1 is the Echo bike, the rower in weeks 4, 6, 8 and 10 (a station's alt takes its place in those weeks); minute 3 is leg raises and slam balls, a sled push in the rower weeks. The week 2 and 12 benchmark is a 2,000 m row. v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix. First time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)\"): every station has an id, a measure and a starting target (start), and the target moves from what he logs on the Review screen (js/engine.js, rules.json engine). Starts from his Dec 9 Engine: row 14 cal (15 was short in 3 of 4 rounds), kettlebell 35 lb x 12, sled 90 lb (two 45s) x 2 lengths; Echo bike 11 cal (row 14 x 0.7-0.85, the row-to-air-bike ratio: CrossFit CAP machine chart, Sand and Steel heart-rate test 10:7, Composite Athlete 15-25% fewer); leg raises 8 (middle of the old 6-10) + 5 slam balls at the gym's 20 lb."
         },
         {
           "id": "stretch",

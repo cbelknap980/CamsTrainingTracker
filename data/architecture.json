@@ -147,6 +147,17 @@
       "description": "New in v1.18 (Cameron: adjust the time when he keeps ending early or pausing). Reads the saved sessions and works out, per exercise, the seconds per rep and the set-up seconds he actually uses. A set counts as early when he taps Done with time to spare, late when he adds 15 s or pauses during it and still uses its time (a pause and an early Done is a break, not slow reps). At most a minute of a pause counts as set-up time. After 3 sets of an exercise in a row the same way its set time follows him, kept between half and 1.75 times the plan's tempo; a lift marked keepTempo in plan.json (the calf raise pause) is never shortened. Set-up time before an exercise's first set follows the time until his Set-up done tap after 2 sessions in a row the same way. Rest times are never changed here: they are part of the plan. The start page lists what changed under Times set from your pace; Settings has the switch and Start over. Nothing extra is stored: it is worked out from the sessions each time. The numbers are in rules.json under pacing. v1.21.0: a lift marked slow keeps its tempo the same way as keepTempo."
     },
     {
+      "id": "engine",
+      "column": "app",
+      "name": "Engine targets",
+      "lines": [
+        "each Engine station's target,",
+        "from the last Engine he logged"
+      ],
+      "file": "js/engine.js, js/engine-view.js",
+      "description": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every station of the Wednesday Engine has a target: calories on the Echo bike and the rower, the kettlebell and its 12 swings, leg raises (+ 5 slam balls), and the sled's plates and 2 lengths (plan.json stations: id, measure, start). The workout names them (\"Kettlebell swings, 35 lb × 12\") and the set-up into the Engine says which bell to grab and what to load on the sled. Review asks one thing per station (Time to spare, Just made it, Missed some with each round's number, and the bell or load used); the answer is saved on the session (record.engine) and the next target is worked out from the latest Engine that logged the station each time the app needs it (rules.json engine): up one step after time to spare, the same after just made it or short in one round, down one after short in two or more, and a step up waits a week when the Engine grows to more minutes. Numbers that can't be right are refused and ones that look wrong are flagged and do not count until he says they are right. A saved session's Engine can be logged or changed from Progress. His first Engine (Dec 9) was filled in from his message by a one-time upgrade."
+    },
+    {
       "id": "architecture",
       "column": "outputs",
       "name": "Architecture tab",
@@ -380,6 +391,21 @@
       "from": "storage",
       "to": "nutrition",
       "label": "food log, his buttons"
+    },
+    {
+      "from": "storage",
+      "to": "engine",
+      "label": "saved sessions: the Engine he logged"
+    },
+    {
+      "from": "engine",
+      "to": "builder",
+      "label": "Engine station targets"
+    },
+    {
+      "from": "engine",
+      "to": "plantab",
+      "label": "Engine station targets"
     }
   ]
 }

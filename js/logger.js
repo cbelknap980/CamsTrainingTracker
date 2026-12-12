@@ -10,6 +10,7 @@ import { sessionNumbers, drawShareCard, shareOrSave } from './share-card.js';
 import { icon } from './icons.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { ownTargetFlagged } from './lift-goal.js';
+import { engineCard, engineSummary } from './engine-view.js';
 
 /** Build the (unsaved) session record from the Player's draft and run the engine without saving. */
 export async function previewSession(draft, { plan, rules }) {
@@ -76,6 +77,8 @@ function buildRecord(draft, plan) {
   if (draft.extra) record.extra = draft.extra;
   // v1.28.0: a short version, picked before the start or during ({ minutes, fullSeconds, when }); finished, it is complete
   if (draft.short) record.short = draft.short;
+  // v1.29.0: the Engine (each station's target, rounds and his answer from Review); the same object as the draft's
+  if (draft.engine) record.engine = draft.engine;
   if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; }
   if (!record.id || draft.recordId) record.id = draft.recordId || record.id;
   return record;
@@ -220,6 +223,10 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       }
       container.appendChild(card);
     }
+    // v1.29.0 (Cameron, Dec 9: "For engine, we don't have targets outside of row. Fix."): how each station went sets
+    // its next target. Changes are kept with the draft (onPaint stores it) without redrawing the page.
+    const eng = engineCard(draft.engine, { plan, rules, week: record.week, onChange: () => { if (onPaint) onPaint(); } });
+    if (eng) container.appendChild(eng);
     if (result.prs && result.prs.length) container.appendChild(el('div', { class: 'card pr-card' }, [el('h2', {}, 'Personal records'), el('ul', { class: 'lines' }, result.prs.map(p => el('li', {}, p.kind === 'e1rm' ? `${p.name}: e1RM ${roundEst(p.value)} lb (was ${roundEst(p.prev)})` : `${p.name}: heaviest ${fmtWeight(p.value)} lb (was ${fmtWeight(p.prev)})`)))]));
     container.appendChild(el('div', { class: 'stack' }, [
       el('button', { class: 'btn primary', id: 'save-session', disabled: gate && open.length > 0, onclick: () => { if (gate && open.length) return; onSave(overrides); } }, gate && open.length ? `Save session (${open.length} to check first)` : 'Save session'),
@@ -277,7 +284,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
   await paint();
 }
 
-export function renderSummary(container, record, { onDone, onBackup, prev, rings, syncOn, onRate } = {}) {
+export function renderSummary(container, record, { onDone, onBackup, prev, rings, syncOn, onRate, plan, rules } = {}) {
   container.innerHTML = '';
   const n = sessionNumbers(record, prev);
   const { done, planned } = n;
@@ -317,6 +324,9 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
     record.whatChanged.length ? el('ul', { class: 'lines' }, record.whatChanged.map(l => el('li', {}, l.text))) : el('p', { class: 'muted' }, 'Nothing logged, nothing changed.'),
     rateUnratedButton(record.sets, onRate)
   ]);
+  // v1.29.0: each Engine station and its next target
+  const engLines = plan && rules ? engineSummary(record, plan, rules) : null;
+  if (engLines) changes.append(el('h3', { style: 'margin-top:12px' }, 'Engine'), engLines);
   const e1 = Object.entries(record.e1rms || {});
   const bench = e1.length ? el('div', { class: 'card' }, [
     el('h2', {}, 'Estimated 1RM today'),

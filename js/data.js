@@ -1,6 +1,6 @@
 // data.js - loads the data files and provides plan helpers (week number, phase, today's session).
 
-export const APP_VERSION = '1.28.5';
+export const APP_VERSION = '1.29.0';
 
 let cache = null;
 

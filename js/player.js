@@ -21,6 +21,7 @@ import { el, showModal, closeModal, toast, hideToast, dropStepToast, effortChips
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { icon } from './icons.js';
 import { learnPacing } from './pacing.js';
+import { engineDraft } from './engine.js';
 
 const RING_R = 92;
 const RING_C = 2 * Math.PI * RING_R;
@@ -84,6 +85,8 @@ export function speakable(name) {
     .replace(/\s+x\s?(\d+)\s*-\s*(\d+)/g, ', $1 to $2 reps')
     .replace(/\s+x(\d+)\b/g, ', $1 times')
     .replace(/\s+x\s(\d+)\b/g, ', $1 reps')
+    .replace(/\s*×\s*(\d+)\b/g, ', $1 reps')        // v1.29.0: "Kettlebell swings, 35 lb × 12"
+    .replace(/\blb\b/g, 'pounds')
     .replace(/(\d+)\s*-\s*(\d+)/g, '$1 to $2')
     .replace(/\bcal\b/g, 'calories')
     .replace(/(\d+)\/(\d+)/g, '$1 $2')            // "90/90 hip hold" is said "90 90", not "90 slash 90"
@@ -1268,7 +1271,8 @@ export class Player {
     const ledTo = new Map(steps.map((st, i) => [st, steps[i + 1]]));
     // v1.28.1: the name each block's set-up countdown had ("Set up for engine (functional room)")
     const setupName = {};
-    steps.forEach((st, i) => { const nx = steps[i + 1]; if (nx && st.kind === 'transition' && !st.lead && !st.change && /^Set up for /.test(st.name) && st.blockId !== nx.blockId) setupName[nx.blockId] = st.name; });
+    const setupCue = {};   // v1.29.0: and its line (the Engine's: the bell and the sled load to have ready)
+    steps.forEach((st, i) => { const nx = steps[i + 1]; if (nx && st.kind === 'transition' && !st.lead && !st.change && /^Set up for /.test(st.name) && st.blockId !== nx.blockId) { setupName[nx.blockId] = st.name; setupCue[nx.blockId] = st.cue || ''; } });
     const head = order.slice(0, at);
     const seen = head.filter(x => x.kind === 'set' && x.exerciseId).map(x => x.exerciseId);
     const next = [...head, ...leadIns({ plan: this.plan, rules: this.rules, pacing: this.pacing }, order.slice(at), seen)];
@@ -1278,7 +1282,8 @@ export class Player {
       const nx = next[i + 1];
       // v1.28.1: one that still leads into the same step keeps its name ("Set up for finisher: ...")
       if (!nx || st.kind !== 'transition' || st.lead || st.change || !/^Set up for /.test(st.name) || ledTo.get(st) === nx) return;
-      if (setupName[nx.blockId] && st.blockId !== nx.blockId) st.name = setupName[nx.blockId];
+      st.cue = '';
+      if (setupName[nx.blockId] && st.blockId !== nx.blockId) { st.name = setupName[nx.blockId]; st.cue = setupCue[nx.blockId] || ''; }
       else if (nx.kind === 'set') st.name = `Set up for ${[...new Set(next.filter(o => o.blockId === nx.blockId && o.kind === 'set').map(o => o.name))].join(' + ')}`;
       else if (nx.kind === 'stretch') st.name = 'Set up for the stretch block';
       else if (nx.blockType === 'emom') st.name = `Set up for ${(nx.blockName || 'the Engine').toLowerCase()}`;
@@ -1393,6 +1398,9 @@ export class Player {
       recordId: newId('ses')
     };
     if (stretchMissed(this.steps)) draft.stretchSkipped = true;
+    // v1.29.0: each Engine station's target and rounds done; what he did goes in on the Review screen
+    const engine = engineDraft(this.steps, this.s.timeline.week);
+    if (engine) draft.engine = engine;
     // v1.28.0: a short version (picked before the start or during), for History and the coach
     if (this.s.short) draft.short = { ...this.s.short };
     // v1.27.0: the Extra done (its minutes), kept on the session for History and the coach
@@ -1946,7 +1954,10 @@ export class Player {
         const r = rowsEl(rows.slice(0, 4));
         if (r) up.appendChild(r);
       }
-      if (x.cue) up.appendChild(el('div', { class: 'step-cue fit-1' }, x.cue));
+      // v1.29.0: into the Engine, the set-up says which bell to grab and what goes on the sled (the station's own cue
+      // shows in its minute)
+      if (emom && lead && lead.blockId !== x.blockId && lead.cue) up.appendChild(el('div', { class: 'step-cue un-gear fit-1', id: 'engine-gear' }, lead.cue));
+      else if (x.cue) up.appendChild(el('div', { class: 'step-cue fit-1' }, x.cue));
       return up;
     }
     const ex = this.plan.exercises[x.exerciseId];

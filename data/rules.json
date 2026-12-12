@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.19.3",
+  "rulesVersion": "1.20",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
     "default": 5,
@@ -480,6 +480,37 @@
     "note": "v1.14 Home rings. Lifts: a saved session per plan lift this week. Runs: planned runs done (runs.js weekRuns). Hard efforts: the Engine finisher in engineSession plus the run with id hardRun.",
     "engineSession": "lift2",
     "hardRun": "run1"
+  },
+  "engine": {
+    "note": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every Engine station has a target (plan.json, the emom block's stations: start, step, min, max). After the Engine, Review asks one thing per station: Time to spare (every round with time left, the plan's RPE 8: the target goes up one step), Just made it (holds), or Missed some (the number each round: short in downWhenShortRounds or more rounds steps down one, short in one holds, over in every round goes up). With a number left unconfirmed, it holds. Left unanswered with every planned round done, it follows rules.progressBias (v1.28.5; Cameron, Dec 11: \"bias towards progress and let me pull it back\"): it counts as done with a little to spare and takes the smallest step, the way an unrated last set counts as Hard on the lifts (lifters guess they are closer to failure than they are by about a rep: Halperin et al. 2022; Zourdos et al. 2016), and Just made it is the pull-back (it holds, as Maxed does: Helms et al. 2018). After progressBias.unratedInARow steps in a row on no answer (the entry's assumed count), it holds until he taps one. A station cut short holds; with progressBias off, unanswered holds. Steps: calories 1, leg raises 1 (6 to 10), the next bell up in kettlebellsLb, the sled 10 lb. holdWhenMinutesGrow: a step up waits a week when the next Engine has more minutes than were done (12 to 15 in weeks 8 and 9, one thing at a time). check: a number over the max is refused; one further off its target than the off values is flagged until he says it is right, and it does not count until then. Sources: ACSM 2009 progression models (2-10% when the work is beaten), Girard et al. 2011 (output drops across repeated efforts, so the target is the number every round can make), BarBend and ACE on EMOMs (rest is what's left of the minute; one variable at a time), CoachRx (keep the output while the work grows), StrongFirst and Simple & Sinister (move up a bell when the work is comfortable in the time), Bells of Steel (16-24 kg for most men, 24-32 kg advanced), CrossFit Helen (53 lb for men), Breaking Muscle's six-week sled program (beat the last load by 5-10 lb), Fringe Sport / Atomic Athlete prowler loads (heavier loads, shorter pushes).",
+    "kettlebellsLb": [
+      10,
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      45,
+      50,
+      55,
+      60,
+      70
+    ],
+    "downWhenShortRounds": 2,
+    "holdWhenMinutesGrow": true,
+    "check": {
+      "calMax": 40,
+      "repsMax": 40,
+      "lengthsMax": 6,
+      "kbMaxLb": 106,
+      "sledMaxLb": 400,
+      "calOff": 5,
+      "repsOff": 6,
+      "lengthsOff": 2,
+      "kbOffLb": 15,
+      "sledOffLb": 50
+    }
   },
   "numberCheck": {
     "note": "v1.16, Cameron Nov 19: any number that doesn't make sense is flagged for him to review before it can move the plan. A work set is flagged when a barbell weight is under the empty bar (rampUp.barWeightLb), when the weight is at most lighterThan or at least heavierThan times its target and at least minGapLb away from it, when a weight with no target is over maxLb, when a dumbbell, machine or cable weight is under minLoadLb (0 included; v1.18), or when reps are more than max(2 x the top of the rep range, the top + extraReps). A set he confirms (numberOk) is never flagged again.",

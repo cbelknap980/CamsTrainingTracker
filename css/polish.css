@@ -1231,6 +1231,21 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 #done-trims ul { margin: 4px 0 0; padding-left: 18px; }
 #done-trims li { margin: 2px 0; }
 
+/* v1.29.0 Engine targets: one block per station on Review and on a saved session */
+.engine-card .eng-st { border-top: 1px solid var(--line); padding: 12px 0 4px; margin-top: 10px; }
+.engine-card .eng-st:first-of-type { margin-top: 6px; }
+.engine-card .eng-head b { font-size: 1.02rem; }
+.engine-card .eng-weight { margin: 8px 0 0; max-width: 220px; }
+.engine-card .eng-choices { grid-template-columns: repeat(3, 1fr); }
+.engine-card .eng-rounds-wrap { margin-top: 10px; }
+.engine-card .eng-rounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 6px; }
+.engine-card .eng-round { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-small); }
+.engine-card .eng-round input { min-height: 44px; text-align: center; font-size: 1.1rem; padding: 6px; }
+.engine-card .eng-next { margin-top: 8px; font-size: var(--t-small); }
+.engine-card .eng-flag, .engine-card .eng-refused { margin: 10px 0 0; }
+.pre-engine .pre-fixed { color: var(--accent); }
+.up-next .un-gear { color: var(--accent); font-weight: 700; }
+
 /* v1.28.4: a lift's name in the workout opens its 12 weeks. No extra height: the tap area grows with padding that
    negative margins take back (the name lets it show past its box), and a small chart mark says it can be tapped.
    fitText still shrinks the name to fit, as before. */

@@ -30,6 +30,9 @@ import { extraSecondsOf } from '../js/logger.js';
 // v1.28.0
 import { shortenToFit, shortOptions, workLeft } from '../js/builder.js';
 import { sessionNumbers } from '../js/share-card.js';
+// v1.29.0
+import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allStations, startTarget, stationLabel, sledPlates, engineGear, engineNumberCheck, judgeStation, nextFromEntry, counts, decides, assumable } from '../js/engine.js';
+import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
 
 const plan = JSON.parse(readFileSync(new URL('../data/plan.json', import.meta.url)));
 const rules = JSON.parse(readFileSync(new URL('../data/rules.json', import.meta.url)));
@@ -82,7 +85,7 @@ check('lift2 week 1: Engine = 9 one-minute timed steps rotating 3 stations', e1.
 check('lift2: Engine minutes by week: 9, test, 9, 12, 6 (light), 15 (heavy), test', [1, 2, 3, 4, 7, 8, 12].map(w => eng(w).length).join(',') === '9,1,9,12,6,15,1', [1, 2, 3, 4, 7, 8, 12].map(w => eng(w).length));
 check('lift2 weeks 2 and 12: Engine is a 2,000 m row test (v1.21.0: his gym has no ski erg)', /2,000 m row test/.test(eng(2)[0].name) && /2,000 m row retest/.test(eng(12)[0].name) && eng(2).length === 1);
 check('v1.21.0 no ski erg in any Engine station or benchmark', plan.sessions.every(l => l.blocks.filter(b => b.type === 'emom').every(b => !/ski erg/i.test(JSON.stringify([b.stations, b.schedule, b.cue])))));
-check('v1.21.0 Engine week 4: rower and sled push take minutes 1 and 3; week 5: Echo bike and leg raises', /Row, 15-18 cal/.test(eng(4)[0].name) && /Sled push/.test(eng(4)[2].name) && /Kettlebell/.test(eng(4)[1].name) && /Echo bike/.test(eng(5)[0].name) && /Leg raises/.test(eng(5)[2].name) && eng(4)[0].cue.includes('Concept2'), [eng(4).slice(0, 3).map(s => s.name), eng(5).slice(0, 3).map(s => s.name)]);
+check('v1.21.0 Engine week 4: rower and sled push take minutes 1 and 3; week 5: Echo bike and leg raises', /Row, 14 cal/.test(eng(4)[0].name) && /Sled push/.test(eng(4)[2].name) && /Kettlebell/.test(eng(4)[1].name) && /Echo bike/.test(eng(5)[0].name) && /Leg raises/.test(eng(5)[2].name) && eng(4)[0].cue.includes('Concept2'), [eng(4).slice(0, 3).map(s => s.name), eng(5).slice(0, 3).map(s => s.name)]);
 check('lift2: transition into the Engine names the functional room', l2.steps.some(s => s.kind === 'transition' && /engine \(functional room\)/.test(s.name)));
 const l2w4 = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 4, targets: {} });
 const engFrom = l2w4.steps.findIndex(s => s.blockId === 'engine');
@@ -2167,6 +2170,80 @@ console.log('v1.28.1 Equipment taken everywhere (Cameron, Dec 7: "I dont always 
     check('on the rest itself: swapAt is the rest', p.swapAt() === i - 1);
   }
   if (!hadDoc) delete globalThis.document;
+}
+
+// ---- v1.29.0 Engine targets (Cameron, Dec 9: "For engine, we don't have targets outside of row. Fix.") ----
+console.log('v1.29.0 Engine targets');
+{
+  const block = engineBlock(plan);
+  const all = allStations(block);
+  check('every Engine station and its rower/sled stand-in has an id, a measure and a start; ids are unique', all.length === 5 && all.every(st => st.id && st.measure && st.start != null) && new Set(all.map(st => st.id)).size === 5, all.map(st => st.id));
+  check('weights are on 5 lb steps and the kettlebell starts on a bell in the list', all.filter(st => st.measure === 'kb' || st.measure === 'sled').every(st => st.start % 5 === 0 && (st.step || 5) % 5 === 0) && rules.engine.kettlebellsLb.every(b => b % 5 === 0) && rules.engine.kettlebellsLb.includes(stationSpec(plan, 'kb_swing').start));
+  const names = wk => eng(wk).slice(0, 3).map(s => s.name.replace(/^Min \d+ of \d+:\s*/, ''));
+  check('week 4 (rower weeks): Row, 14 cal / Kettlebell swings, 35 lb × 12 / Sled push, 90 lb, 2 lengths', names(4).join(' / ') === 'Row, 14 cal / Kettlebell swings, 35 lb × 12 / Sled push, 90 lb, 2 lengths', names(4));
+  check('week 5: Echo bike, 11 cal / Kettlebell swings, 35 lb × 12 / Leg raises × 8 + 5 slam balls', names(5).join(' / ') === 'Echo bike, 11 cal / Kettlebell swings, 35 lb × 12 / Leg raises × 8 + 5 slam balls', names(5));
+  check('each Engine minute carries its station and target', eng(4).every(s => s.stationId && s.stationTarget) && eng(4)[1].stationTarget.weight === 35 && eng(4)[1].stationId === 'kb_swing');
+  const tr = wk => buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: wk, targets: {} }).steps.find(s => s.kind === 'transition' && /engine \(functional room\)/.test(s.name));
+  check('the set-up into the Engine says what to have ready (week 4: the bell and the sled; week 5: the bell; test week: nothing)', tr(4).cue === 'Grab the 35 lb kettlebell. Load the sled with 90 lb (two 45s).' && tr(5).cue === 'Grab the 35 lb kettlebell.' && !tr(2).cue, [tr(4).cue, tr(5).cue, tr(2).cue]);
+  check('the test weeks have no station targets', eng(2).every(s => !s.stationId) && eng(12).every(s => !s.stationId));
+  check('sled plates in pairs', sledPlates(90) === 'two 45s' && sledPlates(100) === 'two 45s and two 5s' && sledPlates(110) === 'two 45s and two 10s' && sledPlates(0) === 'the empty sled' && sledPlates(95) === null);
+  check('Engine names read aloud', speakable('Min 2 of 12: Kettlebell swings, 35 lb × 12') === 'Minute 2 of 12. Kettlebell swings, 35 pounds, 12 reps' && speakable('Min 3 of 12: Leg raises × 8 + 5 slam balls') === 'Minute 3 of 12. Leg raises, 8 reps and 5 slam balls' && speakable('Min 1 of 12: Row, 14 cal') === 'Minute 1 of 12. Row, 14 calories', [speakable('Min 2 of 12: Kettlebell swings, 35 lb × 12'), speakable('Min 3 of 12: Leg raises × 8 + 5 slam balls')]);
+
+  // his first Engine, Dec 9 (week 4), saved before the app could log it
+  const dec9 = { id: 'ses_dec9', sessionId: 'lift2', date: '2026-12-09', week: 4, endedAt: '2026-12-10T05:11:22.666Z', engineMinutes: 12, sets: [], status: 'complete' };
+  const other = { id: 'ses_dec7', sessionId: 'lift1', date: '2026-12-07', week: 4, endedAt: '2026-12-08T03:00:00Z', sets: [] };
+  const up = upgrade1290({ targets: {}, sessions: [dec9, other], plan, rules });
+  const rec = up.sessions[0];
+  check('one-time fix: only his Dec 9 Lift 2 gets the Engine he told us (row 15, 14, 14, 12; bell 35; sled 90)', up.sessions.length === 1 && rec.id === 'ses_dec9' && rec.engine.stations.map(e => e.id).join() === 'row,kb_swing,sled' && rec.engine.stations[0].values.join() === '15,14,14,12' && rec.engine.stations[1].weight === 35 && rec.engine.stations[2].weight === 90 && !dec9.engine, rec && rec.engine);
+  check('... runs once: a session that has an Engine log is left alone, and so is any other date', upgrade1290({ targets: {}, sessions: [rec], plan, rules }).sessions.length === 0 && upgrade1290({ targets: {}, sessions: [{ ...dec9, date: '2026-12-16' }], plan, rules }).sessions.length === 0);
+  const sessions = [rec, other];
+  const t5 = engineTargets({ plan, rules, sessions, week: 5 });
+  const t6 = engineTargets({ plan, rules, sessions, week: 6 });
+  check('targets from his Dec 9: week 5 Echo bike 11 (plan), bell 40 × 12 (35 every round, no word: the smallest step), leg raises 8; week 6 row 14 (short in 3 of 4 at 15), sled 100', t5.bike.target.cal === 11 && t5.bike.from === 'plan' && t5.kb_swing.target.weight === 40 && t5.kb_swing.target.reps === 12 && t5.kb_swing.assumed === 1 && t5.leg_raise.target.reps === 8 && t6.row.target.cal === 14 && t6.row.verdict === 'down' && t6.row.assumed === 0 && t6.sled.target.weight === 100 && t6.sled.verdict === 'up', { t5, t6 });
+  const t5off = engineTargets({ plan, rules: rulesNoBias, sessions, week: 5 }), t6off = engineTargets({ plan, rules: rulesNoBias, sessions, week: 6 });
+  check('... with progressBias off, the bell and the sled stay at the plan start (35, 90) and the row still drops to 14', t5off.kb_swing.target.weight === 35 && t5off.kb_swing.from === 'plan' && t6off.sled.target.weight === 90 && t6off.row.target.cal === 14, { t5off, t6off });
+  const lines = engineLines(rec, plan, rules).map(l => l.text);
+  check('Session done lines for Dec 9', lines[0] === 'Row: 15, 14, 14, 12 cal against 15 cal. Short in 3 of 4 rounds, so down to 14 cal in week 6.' && lines[1] === 'Kettlebell swings: 35 lb × 12. Every round done, no word on how it felt, so up to 40 lb × 12 in week 5.' && lines[2] === 'Sled push: 90 lb, 2 lengths. Every round done, no word on how it felt, so up to 100 lb, 2 lengths in week 6.', lines);
+
+  // the rules, one station at a time
+  const spec = id => stationSpec(plan, id);
+  const e = (id, target, more) => ({ id, rounds: 4, planned: 4, target, ...more });
+  const nx = (id, entry, minutesDone = 12, upcoming = 12) => nextFromEntry(spec(id), entry, { minutes: minutesDone }, rules, upcoming);
+  check('Time to spare: row +1 cal, the next bell up (35 to 40), sled +10 lb, leg raises +1', nx('row', e('row', { cal: 14 }, { result: 'spare' })).target.cal === 15 && nx('kb_swing', e('kb_swing', { weight: 35, reps: 12 }, { result: 'spare', weight: 35 })).target.weight === 40 && nx('sled', e('sled', { weight: 90, lengths: 2 }, { result: 'spare', weight: 90 })).target.weight === 100 && nx('leg_raise', e('leg_raise', { reps: 8 }, { result: 'spare' })).target.reps === 9);
+  check('Just made it holds (the pull-back)', nx('row', e('row', { cal: 14 }, { result: 'made' })).target.cal === 14 && nx('row', e('row', { cal: 14 }, { result: 'made' })).verdict === 'hold');
+  const blankRow = (more) => e('row', { cal: 14 }, { result: null, ...more });
+  check('progressBias: not answered with every round done takes the smallest step (row 14 to 15), counted as a step on no answer', nx('row', blankRow()).target.cal === 15 && nx('row', blankRow()).verdict === 'up' && nx('row', blankRow()).assumed === 1 && decides(blankRow(), rules) && !counts(blankRow()));
+  check('... a station cut short, or with a number waiting for a look, does not decide; with progressBias off a blank never does', !decides(blankRow({ rounds: 3 }), rules) && !decides(blankRow({ flag: 'x' }), rules) && !decides(blankRow(), rulesNoBias) && nx('row', blankRow(), 12, 12).target.cal === 15);
+  const capN = rules.progressBias.unratedInARow;
+  check(`... after ${capN} steps in a row on no answer it holds until he taps one; any answer starts the count again`, nx('row', blankRow({ assumed: capN - 1 })).target.cal === 15 && nx('row', blankRow({ assumed: capN - 1 })).assumed === capN && nx('row', blankRow({ assumed: capN })).verdict === 'hold' && nx('row', blankRow({ assumed: capN })).assumed === capN && /no word on how it felt 4 times in a row/.test(nx('row', blankRow({ assumed: capN })).why) && nx('row', e('row', { cal: 14 }, { result: 'spare', assumed: capN })).assumed === 0 && nx('row', e('row', { cal: 14 }, { result: 'spare', assumed: capN })).target.cal === 15);
+  const tlA = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 5, targets: {}, engine: t5 });
+  const dA = engineDraft(tlA.steps.map(x => ({ ...x, done: true })), 5);
+  check('the workout carries the count: the bell\'s minutes say 40 lb and its draft entry has assumed 1, the others none', tlA.steps.filter(x => x.stationId === 'kb_swing').every(x => x.stationAssumed === 1 && /40 lb × 12$/.test(x.name)) && dA.stations.find(x => x.id === 'kb_swing').assumed === 1 && !('assumed' in dA.stations.find(x => x.id === 'bike')), dA.stations);
+  check('Missed some: short in one round holds, in two or more steps down one, over in every round goes up', nx('row', e('row', { cal: 14 }, { result: 'missed', values: [14, 14, 14, 13] })).target.cal === 14 && nx('row', e('row', { cal: 14 }, { result: 'missed', values: [14, 13, 14, 12] })).target.cal === 13 && nx('row', e('row', { cal: 14 }, { result: 'missed', values: [16, 15, 15, 15] })).target.cal === 15);
+  check('the bell he used counts: 40 lb with time to spare goes to 45; missed with the 40 comes back to 35', nx('kb_swing', e('kb_swing', { weight: 35, reps: 12 }, { result: 'spare', weight: 40 })).target.weight === 45 && nx('kb_swing', e('kb_swing', { weight: 40, reps: 12 }, { result: 'missed', weight: 40, values: [12, 10, 9, 12] })).target.weight === 35);
+  check('leg raises stop at 10 and never drop under 6; the heaviest bell stays', nx('leg_raise', e('leg_raise', { reps: 10 }, { result: 'spare' })).target.reps === 10 && nx('leg_raise', e('leg_raise', { reps: 10 }, { result: 'spare' })).verdict === 'hold' && nx('leg_raise', e('leg_raise', { reps: 6 }, { result: 'missed', values: [5, 5, 6, 4] })).target.reps === 6 && nx('kb_swing', e('kb_swing', { weight: 70, reps: 12 }, { result: 'spare', weight: 70 })).target.weight === 70);
+  check('a step up waits a week when the Engine grows (12 to 15 min), and goes once it has been done at 15', nx('row', e('row', { cal: 14 }, { result: 'spare' }), 12, 15).target.cal === 14 && /holds a week/.test(nx('row', e('row', { cal: 14 }, { result: 'spare' }), 12, 15).why) && nx('row', e('row', { cal: 14 }, { result: 'spare' }), 15, 15).target.cal === 15);
+  const wk = id => ({ id, rounds: 4, planned: 4 });
+  const s6 = { id: 's6', sessionId: 'lift2', date: '2026-12-23', week: 6, endedAt: '2026-12-24T04:00:00Z', engine: { week: 6, minutes: 12, stations: [{ ...wk('row'), target: { cal: 14 }, result: 'spare' }, { ...wk('kb_swing'), target: { weight: 35, reps: 12 }, result: 'spare', weight: 35 }, { ...wk('sled'), target: { weight: 90, lengths: 2 }, result: 'spare', weight: 90 }] } };
+  const t7 = engineTargets({ plan, rules, sessions: [s6, rec], week: 7 });
+  const t8 = engineTargets({ plan, rules, sessions: [s6, rec], week: 8 });
+  check('the latest logged Engine decides: after week 6 with time to spare, week 7 (6 min) bell 40; week 8 (15 min) row 14 and sled 90 hold a week', t7.kb_swing.target.weight === 40 && t8.row.target.cal === 14 && t8.sled.target.weight === 90 && t8.kb_swing.target.weight === 35, { t7: t7.kb_swing, t8 });
+
+  // numbers that can't be right are refused, ones that look wrong are flagged and count only once confirmed
+  const nc = (id, t, v, weight) => engineNumberCheck(spec(id), t, v, { rules, weight });
+  check('number checks: 41 cal, -1, 13.5 and a 37 lb bell are refused; 21 cal against 14 and a 60 lb bell against 35 are flagged', nc('row', { cal: 14 }, 41).refuse && nc('row', { cal: 14 }, -1).refuse && nc('row', { cal: 14 }, 13.5).refuse && nc('kb_swing', { weight: 35, reps: 12 }, 37, true).refuse && nc('row', { cal: 14 }, 21).flag && nc('kb_swing', { weight: 35, reps: 12 }, 60, true).flag && !nc('row', { cal: 14 }, 12) && !nc('kb_swing', { weight: 35, reps: 12 }, 40, true));
+  check('a flagged station holds until he says it is right', !counts(e('row', { cal: 14 }, { result: 'spare', flag: 'x' })) && counts(e('row', { cal: 14 }, { result: 'spare', flag: 'x', numberOk: true })));
+
+  // the draft the player hands to Review
+  const tl4 = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 4, targets: {} });
+  const steps = tl4.steps.map(s => ({ ...s }));
+  steps.filter(s => s.blockId === 'engine' && s.kind === 'timed').forEach((s, i) => { if (i < 9) s.done = true; else s.skipped = true; });
+  const d = engineDraft(steps, 4);
+  check('the Engine draft: each station, its target, the minutes planned and rounds done (3 of 4 when the last round was cut)', d.minutes === 9 && d.plannedMinutes === 12 && d.stations.map(x => `${x.id}:${x.rounds}/${x.planned}`).join() === 'row:3/4,kb_swing:3/4,sled:3/4' && d.stations[0].target.cal === 14 && d.stations.every(x => x.result === null), d);
+  check('no Engine draft on a test week or a session without the Engine', engineDraft(buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 2, targets: {} }).steps, 2) === null && engineDraft(buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 4, targets: {} }).steps, 4) === null);
+  const tlE = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 6, targets: {}, engine: t6 });
+  check('buildTimeline takes the targets from engineTargets', tlE.steps.filter(s => s.stationId === 'row').every(s => s.name.endsWith('Row, 14 cal')));
+  check('the Extra keeps its own names (no targets there)', buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 4, targets: {} }).steps.filter(s => s.iftime && s.kind === 'timed').every(s => !s.stationId));
 }
 
 // v1.28.4: a lift's 12 weeks from the workout (Cameron, Dec 11, mid-workout: "I want to see the progression plan in
