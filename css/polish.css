@@ -1256,3 +1256,72 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .player .sn-chart { flex: none; color: var(--muted); }
 .player .sn-chart svg { width: 0.6em; height: 0.6em; min-width: 16px; min-height: 16px; }
 .player .up-next .step-name .sn-plan { padding: 9px 4px; margin: -9px -4px; }
+
+/* ---- v1.30.0: the Runs tab made clearer with the themes from Plan and Home (Cameron, Dec 12: "its a little more
+   unclear. Impliment some of the improvements and general themes we have made accross other portions of the app"). ---- */
+/* the goal tiles a little shorter, so the next run starts higher on the phone */
+.goal-tile { padding: 12px 12px 11px; }
+.goal-tile > .goal-big { min-height: 2.1rem; margin-top: 4px; font-size: 1.75rem; }
+.goal-tile .goal-bar { margin: 8px 0 8px; }
+
+/* the 12 weeks of planned runs under the goals: one cell a week, a pip per planned run (run 1 on top, the long run
+   under), done filled in the run's color, missed a red ring, to come faint; this week outlined */
+.rk-block .runs-week-head { margin-bottom: 8px; }
+.rk-cells { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+.rk-cell { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px 3px 2px; border-radius: 8px; }
+.rk-cell.now { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.22); }
+.rk-pip { display: block; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, 0.07); }
+.rk-pip.done { background: var(--type); }
+.rk-pip.missed, .rk-pip.open { background: rgba(255, 107, 107, 0.14); box-shadow: inset 0 0 0 1.5px var(--bad); }
+.rk-pip.today { box-shadow: inset 0 0 0 1.5px var(--type); background: none; }
+.rk-num { font-size: 0.68rem; line-height: 1.2; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rk-cell.now .rk-num { color: var(--text); font-weight: 700; }
+.rk-say { margin: 8px 0 0; font-size: var(--t-small); line-height: 1.4; }
+
+/* the week strip: a run whose day went by is a red ring on that day (the Plan tab's red "not logged"); the days it
+   still fits get the dashed ring */
+.rw-mark.missed { box-shadow: inset 0 0 0 2px var(--bad); color: var(--text); font-weight: 650; }
+
+/* the next run, when it is a run whose day went by: the top line is the Plan tab's amber "isn't logged" */
+.run-next.open .run-next-top { color: #fbbf24; font-weight: 650; }
+
+/* a finished run this week: one tappable row with a chevron */
+.run-fold { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.run-fold-body { min-width: 0; }
+.run-fold .row { gap: 8px; }
+.run-fold-line { flex-wrap: nowrap; gap: 6px; margin-top: 3px; font-size: var(--t-small); min-width: 0; }
+.run-fold-line .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-fold-line .day-status { flex: none; }
+.run-fold .ex-go, .run-item .ex-go { width: 24px; height: 24px; flex: none; }
+.run-fold .ex-go svg, .run-item .ex-go svg { width: 12px; height: 12px; }
+
+/* the runs list: the column names once, a run a row with a chevron (Home's Main lifts table, the Plan list) */
+.run-item { grid-template-columns: 40px minmax(0, 1fr) 24px; gap: 10px; align-items: center; }
+.run-date { width: 40px; height: 44px; border-radius: 11px; }
+.ra-stats { margin-top: 3px; }
+.ra-headrow { display: grid; grid-template-columns: 40px minmax(0, 1fr) 24px; gap: 10px; padding: 2px 0; }
+.ra-headrow .ra-stats { margin-top: 0; }
+.ra-headrow .ra-k { font-size: var(--t-label); }
+.ra-headrow + .rl-week { margin-top: 0; }
+
+/* one run, opened: a full page like a lift's. Plan and You side by side, the check under them */
+.run-one .lift-card { margin-top: 4px; }
+.rp-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rp-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rp-col + .rp-col { padding-left: 12px; border-left: 1px solid var(--line); }
+.rp-k { font-size: var(--t-label); color: var(--muted); font-weight: 650; }
+.rp-big { font-size: 1.55rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rp-small { font-size: var(--t-small); line-height: 1.35; }
+.rp-why { margin: 10px 0 0; font-size: var(--t-small); line-height: 1.4; }
+.rp-weeks { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; }
+.rp-weeks .ex-go { width: 22px; height: 22px; }
+.rp-weeks .ex-go svg { width: 11px; height: 11px; }
+.rp-none { margin: 4px 0 10px; font-size: var(--t-small); }
+.run-one .count-it { margin: 0 0 10px; }
+.run-one .run-stats { margin: 0 0 6px; }
+.run-one > h3 { margin: 16px 0 8px; }
+/* a little less air around the week strip, so Log this run sits on the first screen of a 393 px phone too */
+.goal-section { margin-bottom: 12px; }
+#runs-week .runs-week-head { margin-bottom: 6px; }
+#runs-week .rw-strip { margin-bottom: 10px; }
+#runs-week .rw-day { gap: 4px; padding: 5px 0 6px; }

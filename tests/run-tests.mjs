@@ -10,7 +10,7 @@ import { changesFor, replyFor, pendingAdjustments, withRest, thread } from '../j
 import { applyRestAdjust } from '../js/builder.js';
 import { intervalPlan, longRunPlan, checkIns, fiveKProjection, runDay, fmtSeconds } from '../js/runs.js';
 import { planCheck, intervalMinutes, workoutBlocks, runGoals, inDays, planRunOf } from '../js/runs.js';
-import { typeKey, TYPE_KEYS, weeklyMilesByType, weekDays } from '../js/runs.js';
+import { typeKey, TYPE_KEYS, weeklyMilesByType, weekDays, blockWeeks } from '../js/runs.js';
 import { fiveKSeconds, fiveKTests, paceFrom5k, vdotFrom5k, parseMinutes, fmtDuration, paceOf, runLine, planRunForType, longRunTarget, prescription, weekRuns, weeklyMiles, garminToRun, mergeGarmin, garminList, settleWeek, isAuto, openRunDays, needsCredit, countsFor, creditOptions, countAs, keepAsSide, countCandidates, weekRange, countsMiles } from '../js/runs.js';
 import { garminLinks, GARMIN_JOB } from '../js/sync.js';
 import { numberFlag, flaggedGroups, applyNumberFix, rateSavedSet, rerunLift, impossibleNumber } from '../js/sanity.js';
@@ -1905,6 +1905,46 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('with no ski day, the weekend long run is planned on Sat and Sun, either day', noSki.slice(5).every(d => d.marks.length === 1 && d.marks[0].key === 'lr' && d.marks[0].state === 'planned' && d.marks[0].either), noSki.slice(5));
   const d3 = weekDays({ plan, settings: st, runs, week: 3, today: new Date(2026, 11, 1, 9) });
   check('week 3: the check-in Tue Dec 1 is planned as a 5K (its own color), today', d3[1].date === '2026-12-01' && d3[1].today && d3[1].marks[0].key === 'fk' && d3[1].marks[0].state === 'planned' && !d3[1].marks[0].either, d3[1]);
+}
+
+// ---- v1.30.0: the Runs tab made clearer (Cameron, Dec 12). A run whose day went by on the week strip, the 12 weeks of
+// planned runs, a missed check-in on the 5K goal, the plan check's ask for the run page. Made-up runs shaped like his
+// (his own log never goes in the app repo). ----
+{
+  console.log('v1.30.0 Runs tab: missed and still-fits days, the 12 weeks of planned runs, the run page');
+  const plan = JSON.parse(readFileSync(new URL('../data/plan.json', import.meta.url)));
+  const rules = JSON.parse(readFileSync(new URL('../data/rules.json', import.meta.url)));
+  const st = { startDate: '2026-11-16' };
+  const runs = [
+    { id: 'm-1', date: '2026-11-18', type: 'Intervals', planId: 'run1', distance: 2.8, minutes: 27.4, week: 1 },
+    { id: 'm-2', date: '2026-11-22', type: 'Long run', planId: 'run2', distance: 3.66, minutes: 36.3, week: 1 },
+    { id: 'm-3', date: '2026-11-26', type: 'Intervals', planId: 'run1', distance: 3.5, minutes: 63, hr: 135, week: 2 },
+    { id: 'garmin-4', garminId: '4', date: '2026-11-29', type: 'Bike/rower sub', planId: null, minutes: 21.6, week: 2 },
+    { id: 'm-5', date: '2026-12-12', type: 'Long run', planId: 'run2', distance: 4.01, minutes: 43.9, hr: 152, week: 4 }
+  ];
+  const sat = new Date(2026, 11, 12, 14, 27);
+  const days = weekDays({ plan, rules, settings: st, runs, week: 4, today: sat });
+  const at = iso => days.find(d => d.date === iso).marks;
+  check('Sat Dec 12: the intervals asked Tue Dec 8 and not logged are a missed mark on Tue', at('2026-12-08').length === 1 && at('2026-12-08')[0].state === 'missed' && at('2026-12-08')[0].key === 'iv', at('2026-12-08'));
+  check('... and still fit today and Sunday (dashed), not Thursday (gone by)', at('2026-12-12').some(m => m.fits && m.id === 'run1') && at('2026-12-13').length === 1 && at('2026-12-13')[0].fits && at('2026-12-13')[0].either && at('2026-12-10').length === 0, [at('2026-12-10'), at('2026-12-12'), at('2026-12-13')]);
+  check('... Saturday also has the long run done (the strip shows a done mark first)', at('2026-12-12').some(m => m.state === 'done' && m.key === 'lr'), at('2026-12-12'));
+  const noRules = weekDays({ plan, settings: st, runs, week: 4, today: sat });
+  check('without rules (older callers) the missed mark stays and no day is offered', noRules[1].marks[0].state === 'missed' && noRules[6].marks.length === 0, noRules.map(d => d.marks));
+  const b = blockWeeks({ plan, settings: st, runs, today: sat });
+  const st4 = w => b.weeks[w - 1].runs.map(r => `${r.key}:${r.state}`).join(' ');
+  check('12 weeks, this one is week 4', b.weeks.length === 12 && b.weeks.filter(w => w.now).map(w => w.week).join() === '4');
+  check('week 1 both done; week 2 intervals done, long run missed (the bike ride does not count for it)', st4(1) === 'iv:done lr:done' && st4(2) === 'iv:done lr:missed', [st4(1), st4(2)]);
+  check('week 3 the 5K check-in and the long run missed; week 4 intervals not logged yet, long run done; week 5 to come', st4(3) === 'fk:missed lr:missed' && st4(4) === 'iv:open lr:done' && st4(5) === 'iv:later lr:later', [st4(3), st4(4), st4(5)]);
+  check('4 done, 3 missed: week 2 long run, week 3 5K and long run', b.done === 4 && b.missed.map(m => `${m.week} ${m.short}`).join(', ') === '2 long run, 3 5K, 3 long run', b);
+  const g = runGoals({ plan, settings: st, runs, today: sat });
+  check('the 5K goal knows the Dec 1 check-in went by with no 5K, and the next is Tue Dec 29', g.fiveK.missed.length === 1 && g.fiveK.missed[0].date === '2026-12-01' && g.fiveK.next.date === '2026-12-29' && !g.fiveK.next.passed, g.fiveK);
+  check('the old count agrees: 4 done, 3 missed', g.done.runs === 4 && g.done.missed === 3, g.done);
+  check('the long run: 4.01 of 7 mi, and 7 mi by week 12 (10% a week from 4.01)', g.long.longest.miles === 4.01 && g.long.reachWeek === 12, g.long);
+  const pc = r => planCheck(plan, rules, st, runs, r);
+  const lr = pc(runs[4]);
+  check('the run page\'s Plan / You: Dec 12 long run asked 4 mi in week 4, did 4.01, avg HR 152 is 2 over 150 (yellow)', lr.planned === 4 && lr.did === 4.01 && lr.unit === 'mi' && lr.week === 4 && lr.run.id === 'run2' && lr.level === 'near' && lr.label === 'HR high', lr);
+  const iv = pc(runs[2]);
+  check('Nov 26 intervals asked about 28 min (5 x 2 at 7:45-8:15), did 63: well over', iv.planned === 28 && iv.did === 63 && iv.unit === 'min' && iv.ask.reps === 5 && iv.ask.pace === '7:45-8:15' && iv.label === 'Well over', iv);
 }
 
 // ---- v1.27.0: notes from Cameron's Dec 2 workout ----
