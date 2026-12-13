@@ -1420,20 +1420,3 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .core-ask-box .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .rw-row.rw-core { width: 100%; }
 body.computer .modal .sheet.core-sheet { max-width: 620px; height: 92vh; }
-
-/* ---- v1.32.0: VO2 max ring (was Hard efforts) with a sheet saying what counts, and an Abs ring (five rings) ---- */
-.r-core .wk-ring-fg { stroke: #b68cff; }
-.wk-rings.five .wk-ring-row { grid-template-columns: repeat(5, 1fr); gap: 0; }
-.wk-rings.five .wk-ring-wrap, .wk-rings.five .wk-ring { width: 56px; height: 56px; }
-.wk-rings.five .wk-ring-num { font-size: 1rem; }
-.wk-rings.five .wk-ring-num small { font-size: 0.68rem; }
-.wk-rings.five .wk-ring-num.grams { font-size: 0.84rem; }
-.wk-rings.five .wk-ring-num.grams small { font-size: 0.6rem; }
-.wk-rings.five .wk-ring-label { font-size: 0.74rem; }
-.vo2-list { list-style: none; padding: 0; margin: 10px 0 14px; display: grid; gap: 8px; }
-.vo2-item { display: flex; gap: 12px; align-items: flex-start; background: var(--surface-2); border-radius: 12px; padding: 12px; }
-.vo2-item b { display: block; margin-bottom: 2px; }
-.vo2-item .muted { display: block; font-size: var(--t-small); line-height: 1.35; }
-.vo2-mark { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.2); display: grid; place-items: center; font-size: 0.8rem; font-weight: 800; margin-top: 1px; }
-.vo2-item.done .vo2-mark { background: #ff7a59; border-color: #ff7a59; color: #1a0d08; }
-.vo2-sheet p.small { font-size: var(--t-small); line-height: 1.4; }

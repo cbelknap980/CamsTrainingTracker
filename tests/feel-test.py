@@ -75,7 +75,7 @@ with sync_playwright() as p:
 
     print('Home')
     rings = page.locator('#week-rings .ring-btn')
-    check('week rings: Lifts, Runs, VO2 max, Protein today (v1.20.1, VO2 max v1.32.0; no Abs ring before week 4)', rings.count() == 4 and [x.strip() for x in page.locator('#week-rings .wk-ring-label').all_inner_texts()] == ['Lifts', 'Runs', 'VO2 max', 'Protein today'], page.locator('.wk-ring-label').all_inner_texts())
+    check('week rings: Lifts, Runs, Hard efforts, Protein today (v1.20.1)', rings.count() == 4 and [x.strip() for x in page.locator('#week-rings .wk-ring-label').all_inner_texts()] == ['Lifts', 'Runs', 'Hard efforts', 'Protein today'], page.locator('.wk-ring-label').all_inner_texts())
     check('rings count this week only (last week\'s Lift 1 is not in it)', '0/3' in page.locator('[data-ring=lifts] .wk-ring-num').inner_text().replace(' ', ''), page.locator('[data-ring=lifts]').inner_text())
     check('the rings sit above today\'s card', page.evaluate("document.querySelector('#week-rings').compareDocumentPosition(document.querySelector('#today-card')) & 4") > 0)
     page.screenshot(path=f'{SHOTS}/v114-home.png')
@@ -85,10 +85,6 @@ with sync_playwright() as p:
     page.click('.tab[data-view=plan]'); page.wait_for_timeout(100)
     page.tap('#tabs .tab[data-view=home]'); page.wait_for_timeout(100)
     check('a tap buzzes the phone', len(page.evaluate('window.__buzz')) >= 1, page.evaluate('window.__buzz'))
-    page.click('[data-ring=hard]'); page.wait_for_timeout(150)
-    sheet = page.locator('#vo2-sheet').inner_text() if page.locator('#vo2-sheet').count() else ''
-    check('v1.32.0 the VO2 max ring opens a sheet: the Engine and the intervals, both to come, and why', 'VO2 max this week' in sheet and 'Engine · Lift 2 finisher' in sheet and 'Intervals · Run 1' in sheet and page.locator('#vo2-sheet .vo2-item.done').count() == 0 and 'Helgerud' in sheet, sheet[:300])
-    page.click('#vo2-close'); page.wait_for_timeout(100)
     page.click('[data-ring=lifts]'); page.wait_for_timeout(150)
     check('the Lifts ring opens Progress', active_tab(page) == 'progress', active_tab(page))
 
