@@ -11,8 +11,8 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preload" href="vendor/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/app.css">
-  <link rel="stylesheet" href="css/polish.css">
+  <link rel="stylesheet" href="css/app.css?v=1.32.1">
+  <link rel="stylesheet" href="css/polish.css?v=1.32.1">
 </head>
 <body>
   <header id="topbar">
@@ -40,7 +40,78 @@
   <div id="toast" class="toast" hidden></div>
   <div id="modal" class="modal" hidden></div>
 
-  <script src="vendor/xlsx.mini.min.js"></script>
-  <script type="module" src="js/app.js"></script>
+  <!-- v1.32.1: every file carries the app version, so a phone or browser can never run new files with old ones (Dec 13:
+       a half-updated app showed a black screen and nothing answered). The import map gives each module its version. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "./js/app.js": "./js/app.js?v=1.32.1",
+      "./js/architecture.js": "./js/architecture.js?v=1.32.1",
+      "./js/builder.js": "./js/builder.js?v=1.32.1",
+      "./js/catchup.js": "./js/catchup.js?v=1.32.1",
+      "./js/coach.js": "./js/coach.js?v=1.32.1",
+      "./js/core-anim.js": "./js/core-anim.js?v=1.32.1",
+      "./js/core-view.js": "./js/core-view.js?v=1.32.1",
+      "./js/core.js": "./js/core.js?v=1.32.1",
+      "./js/data.js": "./js/data.js?v=1.32.1",
+      "./js/engine-view.js": "./js/engine-view.js?v=1.32.1",
+      "./js/engine.js": "./js/engine.js?v=1.32.1",
+      "./js/export.js": "./js/export.js?v=1.32.1",
+      "./js/garmin.js": "./js/garmin.js?v=1.32.1",
+      "./js/icons.js": "./js/icons.js?v=1.32.1",
+      "./js/lift-detail.js": "./js/lift-detail.js?v=1.32.1",
+      "./js/lift-goal.js": "./js/lift-goal.js?v=1.32.1",
+      "./js/logger.js": "./js/logger.js?v=1.32.1",
+      "./js/nutrition-view.js": "./js/nutrition-view.js?v=1.32.1",
+      "./js/nutrition.js": "./js/nutrition.js?v=1.32.1",
+      "./js/pacing.js": "./js/pacing.js?v=1.32.1",
+      "./js/plan-view.js": "./js/plan-view.js?v=1.32.1",
+      "./js/player.js": "./js/player.js?v=1.32.1",
+      "./js/progress.js": "./js/progress.js?v=1.32.1",
+      "./js/progression.js": "./js/progression.js?v=1.32.1",
+      "./js/projection.js": "./js/projection.js?v=1.32.1",
+      "./js/rings.js": "./js/rings.js?v=1.32.1",
+      "./js/run-detail.js": "./js/run-detail.js?v=1.32.1",
+      "./js/runs-view.js": "./js/runs-view.js?v=1.32.1",
+      "./js/runs.js": "./js/runs.js?v=1.32.1",
+      "./js/sanity.js": "./js/sanity.js?v=1.32.1",
+      "./js/share-card.js": "./js/share-card.js?v=1.32.1",
+      "./js/store.js": "./js/store.js?v=1.32.1",
+      "./js/sync.js": "./js/sync.js?v=1.32.1",
+      "./js/ui.js": "./js/ui.js?v=1.32.1",
+      "./js/upgrade.js": "./js/upgrade.js?v=1.32.1"
+    }
+  }
+  </script>
+  <!-- v1.32.1: if the app has not started 12 s after the page loads, say so and offer a fresh reload instead of a black screen -->
+  <script>
+  (function () {
+    var errs = [];
+    window.addEventListener('error', function (e) { errs.push(e && e.message ? e.message : 'A file did not load'); });
+    window.addEventListener('load', function () {
+      setTimeout(function () {
+        var view = document.getElementById('view');
+        if (window.__appStarted || !view || view.children.length) return;
+        var card = document.createElement('div'); card.className = 'card'; card.id = 'boot-fail';
+        var h = document.createElement('h2'); h.textContent = 'The app did not start';
+        var p = document.createElement('p'); p.className = 'muted';
+        p.textContent = 'Usually a file came down half updated. Reload the app to fetch it all fresh. Your logged data stays on this device.';
+        var d = document.createElement('p'); d.className = 'muted'; d.id = 'boot-error'; d.style.fontSize = '0.8rem';
+        d.textContent = errs.length ? 'Error: ' + errs.slice(-2).join(' / ') : '';
+        var b = document.createElement('button'); b.className = 'btn primary'; b.id = 'boot-reload'; b.textContent = 'Reload the app';
+        b.onclick = function () {
+          b.disabled = true; b.textContent = 'Reloading...';
+          var jobs = [];
+          if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (n) { return caches.delete(n); })); }));
+          if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+          Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+        };
+        card.append(h, p, d, b); view.appendChild(card);
+      }, 12000);
+    });
+  })();
+  </script>
+  <script src="vendor/xlsx.mini.min.js?v=1.32.1"></script>
+  <script type="module" src="js/app.js?v=1.32.1"></script>
 </body>
 </html>
