@@ -37,6 +37,8 @@ import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
 // v1.31.0
 import { versionForWeek, coreActive, isLightWeek, plannedDate, resolve, doseText, buildSession, applyResult, commitSession, rerate, setByHand, setGear, testDue, doneInWeek, testLines } from '../js/core.js';
 import { animIds, hasAnim, moveCycle, VIEW } from '../js/core-anim.js';
+// v1.32.0
+import { weekRings, coreRing } from '../js/rings.js';
 
 const plan = JSON.parse(readFileSync(new URL('../data/plan.json', import.meta.url)));
 const rules = JSON.parse(readFileSync(new URL('../data/rules.json', import.meta.url)));
@@ -2540,6 +2542,35 @@ console.log('\nv1.31.0: home core session');
   check('switching the ab wheel on re-seats the front ladder at the wheel from the knees and leaves the others', resolve(core, geared, 'front').entry.move === 'wheel_knees' && resolve(core, geared, 'front').target === 6 && resolve(core, geared, 'crunch').target === 12 && resolve(core, setGear(core, geared, 'wheel', false), 'front').entry.move === 'walkout_knees');
   const tlines = testLines(core, { plank: 165, sideLeft: 80, sideRight: 70 });
   check('plank test lines: 2:45 is in the top 20%; sides 13% apart is flagged', /top 20%/.test(tlines[0]) && /13% apart/.test(tlines[1]) && /even side to side/.test(testLines(core, { sideLeft: 80, sideRight: 78 })[0]), tlines);
+}
+
+// ---- v1.32.0: the VO2 max ring (was Hard efforts) and the Abs ring (Cameron, Dec 13: "Lets name it VO2 max or
+// something if thats what its doing. Add abs section in here too") ----
+console.log('\nv1.32.0: VO2 max and Abs rings');
+{
+  const st = { ...settings, startDate: '2026-11-16' };
+  // his week 4 as synced on Dec 12: Lift 2 on Wed Dec 9 with 12 Engine minutes, the long run Sat Dec 12 (max HR 177)
+  const sessions = [
+    { id: 's1', sessionId: 'lift1', week: 4, date: '2026-12-07', status: 'complete', engineMinutes: 0 },
+    { id: 's2', sessionId: 'lift2', week: 4, date: '2026-12-09', status: 'complete', engineMinutes: 12 },
+    { id: 's3', sessionId: 'lift3', week: 4, date: '2026-12-11', status: 'complete', engineMinutes: 0 }
+  ];
+  const long = { id: 'g-1', date: '2026-12-12', type: 'Long run', planId: 'run2', typeLocked: true, distance: 4.01, minutes: 40, hr: 152, maxHr: 177, week: 4, source: 'garmin' };
+  const sun = new Date(2026, 11, 13, 12, 14);
+  const rings1 = weekRings({ plan, rules, settings: st, sessions, runs: [long], week: 4, today: sun });
+  const v = rings1.find(r => r.key === 'hard');
+  check('the ring is called VO2 max and keeps its key', v.label === 'VO2 max' && rings1.map(r => r.key).join() === 'lifts,runs,hard', rings1.map(r => r.label));
+  check('his week 4: 1 of 2, the Engine (Wed Dec 9, 12 min); the long run does not count', v.done === 1 && v.items[0].done && v.items[0].date === '2026-12-09' && v.items[0].minutes === 12 && !v.items[1].done, v.items);
+  check('the intervals were planned Tue Dec 8; Sun Dec 13 is the last day of the week', v.items[1].date === '2026-12-08' && v.items[1].status === 'open' && v.weekEnd === '2026-12-13' && v.today === '2026-12-13', v.items[1]);
+  const iv = { id: 'g-2', date: '2026-12-13', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 3, minutes: 31, hr: 165, week: 4, source: 'garmin' };
+  const v2 = weekRings({ plan, rules, settings: st, sessions, runs: [long, iv], week: 4, today: sun }).find(r => r.key === 'hard');
+  check('today\'s intervals, counted, make it 2 of 2 and show today\'s date', v2.done === 2 && v2.items[1].done && v2.items[1].date === '2026-12-13' && v2.detail === 'Engine, Intervals', v2);
+  const cut = sessions.map(s => (s.sessionId === 'lift2' ? { ...s, engineMinutes: 0 } : s));
+  const v3 = weekRings({ plan, rules, settings: st, sessions: cut, runs: [long], week: 4, today: sun }).find(r => r.key === 'hard');
+  check('an Engine cut short of every minute does not count; its planned day is Wed Dec 9', v3.done === 0 && !v3.items[0].done && v3.items[0].date === '2026-12-09' && v3.items[0].minutes === null, v3.items[0]);
+  check('Abs ring: none before week 4, 0 of 1 to come, 1 of 1 once done', coreRing(null) === null
+    && coreRing({ version: 'A', done: null }).done === 0 && coreRing({ version: 'A', done: null }).of === 1 && coreRing({ version: 'A', done: null }).label === 'Abs'
+    && coreRing({ version: 'A', done: { date: '2026-12-10', status: 'complete' } }).done === 1);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
