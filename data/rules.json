@@ -477,7 +477,7 @@
     }
   },
   "weekRings": {
-    "note": "v1.14 Home rings. Lifts: a saved session per plan lift this week. Runs: planned runs done (runs.js weekRuns). Hard efforts: the Engine finisher in engineSession plus the run with id hardRun.",
+    "note": "v1.14 Home rings. Lifts: a saved session per plan lift this week. Runs: planned runs done (runs.js weekRuns). VO2 max (called Hard efforts before v1.32.0; key hard): the Engine finisher in engineSession plus the run with id hardRun. v1.32.0: Home adds an Abs ring, the home core session done this week (core.json, one a week from week 4).",
     "engineSession": "lift2",
     "hardRun": "run1"
   },
