@@ -45,7 +45,7 @@ Phone-sized browser checks (Playwright; each serves the repo on its own port): `
 | `js/export.js` | Backup JSON (share sheet or download), Excel export |
 | `js/architecture.js` | Architecture tab: diagram drawn from `data/architecture.json`, searchable |
 | `js/data.js`, `js/ui.js` | Data loading and small helpers; since v1.14 `ui.js` also holds the feel helpers (tap buzz, Undo toasts, (i) sheets, view transitions, the Android Back gesture, swipe to delete, status bar color) |
-| `js/rings.js` | v1.14: the week's rings on Home and Session done (lifts, runs, VO2 max; v1.32.0 the VO2 max sheet and Home's Abs ring) |
+| `js/rings.js` | v1.14: the week's rings on Home and Session done (lifts, runs, hard efforts) |
 | `js/share-card.js` | v1.14: Session done drawn as a 1080 x 1350 image for Save image |
 | `data/plan.json` | The plan as data: sessions, blocks, exercises, calendar, phases, stretch block |
 | `data/rules.json` | Progression, phase overrides, ramp-up, trim order, timing estimates |

@@ -22,7 +22,7 @@ import { runUpgrades } from './upgrade.js';
 import { changesFor, replyFor, pendingAdjustments, withRest, keepsOwnTarget, staleAdjustment } from './coach.js';
 import { ownTargetFlagged } from './lift-goal.js';
 import { el, toast, showModal, closeModal, confirmDialog, installHaptics, setHaptics, haptic, onBack, dropBack, infoBtn, transition, swipeToDelete, syncStatusBar, countUp, effortChips } from './ui.js';
-import { weekRings, ringsCard, proteinRing, coreRing, openVo2Sheet } from './rings.js';
+import { weekRings, ringsCard, proteinRing } from './rings.js';
 import { renderNutritionTab, proteinHomeCard, proteinToday, refreshRemoteNote } from './nutrition-view.js';
 import { flaggedGroups, applyNumberFix, rateSavedSet, impossibleNumber } from './sanity.js';
 import { engineTargets } from './engine.js';
@@ -493,13 +493,10 @@ async function renderHome() {
 
   // v1.14: the week at a glance, above today's card. Each ring opens the page behind it.
   // v1.20.1: a fourth ring for today's protein, opening the Nutrition tab
-  // v1.32.0: the VO2 max ring (was Hard efforts) opens a sheet saying what counts; an Abs ring for the home core
-  // session sits before protein from week 4 and opens the session
   const protein = await proteinToday();
   if (week >= 1 && week <= 12) {
-    const abs = coreRing(coreWeek(D.core, await getCore(), settings, today));
-    view.appendChild(ringsCard([...weekRings({ plan: D.plan, rules: D.rules, settings, sessions: allSessions, runs: allRuns, week, today }), abs, proteinRing(protein.total, protein.goal)], {
-      week, onOpen: (k, r) => (k === 'runs' ? showTab('runs') : k === 'hard' ? openVo2Sheet(r) : k === 'core' ? getCoreInProgress().then(p => openCore(coreCtx(canCount), p ? { resume: p } : {})) : k === 'protein' ? showTab('nutrition') : showTab('progress'))
+    view.appendChild(ringsCard([...weekRings({ plan: D.plan, rules: D.rules, settings, sessions: allSessions, runs: allRuns, week, today }), proteinRing(protein.total, protein.goal)], {
+      week, onOpen: k => (k === 'runs' ? showTab('runs') : (k === 'hard' ? showTab('plan') : (k === 'protein' ? showTab('nutrition') : showTab('progress'))))
     }));
   }
   const todayCard = el('div', { class: 'card accent', id: 'today-card' });

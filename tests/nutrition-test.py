@@ -67,7 +67,7 @@ try:
     check('no tab label is cut off', clipped == 0, clipped)
     # v1.20.1: in weeks 1 to 12 protein is the fourth ring on the Week so far card (Cameron: "I don't see nutrition added here")
     labels = [x.strip() for x in pg.locator('#week-rings .wk-ring-label').all_inner_texts()]
-    check('the week card has four rings, Protein today last', labels == ['Lifts', 'Runs', 'VO2 max', 'Protein today'], labels)
+    check('the week card has four rings, Protein today last', labels == ['Lifts', 'Runs', 'Hard efforts', 'Protein today'], labels)
     ring = pg.inner_text('#week-rings [data-ring="protein"] .wk-ring-num').replace('\n', '').replace(' ', '')
     check('...it reads 65/160', ring == '65/160', ring)
     check('...and the separate Protein today line is gone', pg.locator('#nut-home').count() == 0)
