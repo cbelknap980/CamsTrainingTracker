@@ -263,7 +263,7 @@ async function garminSheet(ctx, note) {
     return;
   }
   const phone = cfg.role === 'phone';
-  const jobText = await fetch('data/garmin-job.yml', { cache: 'no-cache' }).then(r => (r.ok ? r.text() : ''), () => '');
+  const jobText = await fetch(`data/garmin-job.yml?v=${APP_VERSION}`, { cache: 'no-cache' }).then(r => (r.ok ? r.text() : ''), () => '');
   let links = garminLinks(cfg.repo, 'main', jobText);
   const state = await getGarminState();
   const say = el('p', { class: 'sync-status', id: 'garmin-say' }, note || (state.lastError ? state.lastError : (state.found ? `Connected. Last pulled ${state.fetchedAt ? when(state.fetchedAt) : 'a while ago'}, ${state.activities || 0} activities in the last few weeks.` : '')));

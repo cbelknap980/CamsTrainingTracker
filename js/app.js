@@ -43,6 +43,8 @@ const isInstalled = () => window.matchMedia('(display-mode: standalone)').matche
 const onComputer = () => !isInstalled() && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 async function boot() {
+  // v1.32.1: the modules all loaded; index.html's check stops waiting for the app
+  window.__appStarted = true;
   try {
     D = await loadData();
   } catch (e) {

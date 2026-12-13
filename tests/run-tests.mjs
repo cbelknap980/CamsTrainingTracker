@@ -2573,5 +2573,28 @@ console.log('\nv1.32.0: VO2 max and Abs rings');
     && coreRing({ version: 'A', done: { date: '2026-12-10', status: 'complete' } }).done === 1);
 }
 
+// ---- v1.32.1: every file the app loads carries its version (Dec 13: v1.32.0 showed a black screen on his phone and
+// computer; a new app.js with an old rings.js gives exactly that, so no file may be fetched without the version) ----
+console.log('\nv1.32.1: versioned files');
+{
+  const { readdirSync } = await import('node:fs');
+  const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const html = read('index.html'), sw = read('sw.js'), dataJs = read('js/data.js');
+  const ver = (dataJs.match(/APP_VERSION = '([\d.]+)'/) || [])[1];
+  const mods = readdirSync(new URL('../js/', import.meta.url)).filter(f => f.endsWith('.js')).sort();
+  const map = JSON.parse((html.match(/<script type="importmap">([\s\S]*?)<\/script>/) || [])[1] || '{}').imports || {};
+  check('sw.js VERSION is the app version', sw.includes(`const VERSION = 'v${ver}';`), ver);
+  check('the import map gives every module in js/ the app version, and nothing else', Object.keys(map).length === mods.length && mods.every(m => map[`./js/${m}`] === `./js/${m}?v=${ver}`), mods.filter(m => map[`./js/${m}`] !== `./js/${m}?v=${ver}`));
+  check('the import map comes before the first module script', html.indexOf('type="importmap"') < html.indexOf('type="module"'));
+  check('index.html loads app.js, the CSS and xlsx with the version', html.includes(`src="js/app.js?v=${ver}"`) && html.includes(`href="css/app.css?v=${ver}"`) && html.includes(`href="css/polish.css?v=${ver}"`) && html.includes(`src="vendor/xlsx.mini.min.js?v=${ver}"`));
+  const listed = (sw.match(/const VERSIONED = \[([\s\S]*?)\];/) || [])[1] || '';
+  check('the service worker caches every module under its versioned URL', mods.every(m => listed.includes(`'./js/${m}'`)), mods.filter(m => !listed.includes(`'./js/${m}'`)));
+  const dataFiles = readdirSync(new URL('../data/', import.meta.url)).filter(f => /\.(json|yml)$/.test(f));
+  check('the service worker caches every data file the app reads', dataFiles.every(f => listed.includes(`'./data/${f}'`)), dataFiles.filter(f => !listed.includes(`'./data/${f}'`)));
+  const unversioned = mods.map(m => [m, read('js/' + m)]).filter(([, t]) => /fetch\((['"`])(data|js|css)\//.test(t) && !/fetch\(`(data|js|css)\/[^`]*\?v=\$\{APP_VERSION\}`/.test(t));
+  check('no module fetches one of the app\'s files without the version', unversioned.length === 0, unversioned.map(x => x[0]));
+  check('the start-up check is in index.html and boot() tells it the modules loaded', html.includes('The app did not start') && html.includes('boot-reload') && read('js/app.js').includes('window.__appStarted = true'));
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

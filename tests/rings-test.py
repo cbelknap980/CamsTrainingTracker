@@ -85,6 +85,29 @@ try:
         check('four rings, no Abs', labels == ['Lifts', 'Runs', 'VO2 max', 'Protein today'], labels)
         ctx.close()
 
+        print('v1.32.1: a module that fails to load shows the start-up message, not a black screen')
+        ctx = browser.new_context(viewport={'width': 393, 'height': 851}, is_mobile=True, has_touch=True, timezone_id='America/Denver', service_workers='block')
+        ctx.route('https://api.github.com/**', lambda r: r.abort())
+        # an old rings.js without the exports the new app.js asks for (what a half-updated app looks like)
+        ctx.route('**/js/rings.js?v=*', lambda r: r.fulfill(status=200, content_type='application/javascript', body="export function weekRings() { return []; } export function ringsCard() {} export function proteinRing() {}"))
+        pg = ctx.new_page(); bad = []
+        pg.on('pageerror', lambda e: bad.append(str(e)))
+        pg.clock.install(time=datetime.datetime.fromisoformat('2026-12-13T12:14:00-07:00'))
+        pg.goto(BASE); pg.wait_for_load_state('load'); pg.clock.run_for(13000); pg.wait_for_timeout(200)
+        msg = pg.locator('#boot-fail').inner_text() if pg.locator('#boot-fail').count() else ''
+        check('the message says the app did not start, names the error and offers Reload', 'The app did not start' in msg and 'coreRing' in msg and pg.locator('#boot-reload').count() == 1, msg[:200])
+        ctx.route('**/js/rings.js?v=*', lambda r: r.continue_())
+        ctx.unroute('**/js/rings.js?v=*')
+        pg.click('#boot-reload'); pg.wait_for_selector('#week-rings', timeout=15000)
+        check('Reload brings the app back', pg.locator('#week-rings').count() == 1 and pg.locator('#boot-fail').count() == 0)
+        ctx.close()
+
+        print('v1.32.1: a normal start never shows the message')
+        ctx, pg = open_at(browser, '2026-12-13T12:14:00-07:00', errors, data([LONG]))
+        pg.clock.run_for(15000); pg.wait_for_timeout(200)
+        check('no start-up message once the app runs', pg.locator('#boot-fail').count() == 0 and pg.locator('#week-rings').count() == 1)
+        ctx.close()
+
         check('no page errors', not errors, errors)
         browser.close()
 finally:

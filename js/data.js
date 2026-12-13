@@ -1,6 +1,6 @@
 // data.js - loads the data files and provides plan helpers (week number, phase, today's session).
 
-export const APP_VERSION = '1.32.0';
+export const APP_VERSION = '1.32.1';
 
 let cache = null;
 
@@ -21,7 +21,8 @@ export async function loadData() {
 }
 
 async function fetchJSON(path) {
-  const res = await fetch(path, { cache: 'no-cache' });
+  // v1.32.1: the data files carry the app version too, so new code never reads last version's plan or rules
+  const res = await fetch(`${path}?v=${APP_VERSION}`, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`Could not load ${path} (${res.status})`);
   return res.json();
 }
