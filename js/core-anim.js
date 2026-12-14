@@ -1,4 +1,4 @@
-// core-anim.js (v1.31.0) - a small moving stick figure for every move of the home core session. Cameron, Dec 12:
+// core-anim.js (v1.31.0; long-lever plank and plank saws added in v1.34.0) - a small moving stick figure for every move of the home core session. Cameron, Dec 12:
 // "Lets add a feature for ab workout that shows a simple animation of the type of workout. Ab workouts can be
 // confusing with all the names and I want to see which ones Im doing."
 // Each move is two to four poses. A pose is angles, not coordinates: where one joint sits (the hip unless `anchor`
@@ -51,6 +51,16 @@ const sup = (o = {}) => ({ anchor: 'sh', at: SH, torso: 180, face: 90, legN: [50
 /** Forearm plank from the hip (so either leg can lift): elbows under the shoulders, forearms along the floor. */
 const PLANK_A = deg(Math.asin(LEN.upper / BODY));
 const plank = (o = {}) => ({ at: step([24, G], PLANK_A, LEN.thigh + LEN.shin), torso: PLANK_A, legN: [180 + PLANK_A, 180 + PLANK_A], armN: [270, 0], face: 270, ...o });
+/**
+ * Forearm plank with the elbows fixed on the floor at ELBOW_X and the upper arms pointing `arm` degrees (270 = elbows
+ * under the shoulders, 310 = elbows well ahead): the long-lever plank holds one angle, the plank saw moves between two.
+ */
+const ELBOW_X = step(step([24, G], PLANK_A, BODY), 270, LEN.upper)[0];
+const lever = (arm = 270, o = {}) => {
+  const a = deg(Math.asin((LEN.upper * Math.sin(rad(360 - arm))) / BODY));
+  const footX = ELBOW_X - BODY * Math.cos(rad(a)) - LEN.upper * Math.cos(rad(arm));
+  return { anchor: 'foot', at: [footX, G], torso: a, legN: [180 + a, 180 + a], armN: [arm, 0], face: 270, ...o };
+};
 /** Push-up position with the arms pointing `arm` degrees (270 = straight down): the further the hands, the lower the body. */
 const high = (arm = 270, o = {}) => { const a = deg(Math.asin((ARM * Math.sin(rad(360 - arm))) / BODY)); return { anchor: 'foot', at: [22, G], torso: a, legN: [180 + a, 180 + a], armN: [arm, arm], face: 285, ...o }; };
 /** Hands and knees, from the hip. */
@@ -106,6 +116,9 @@ const MOVES = {
   ] },
   rkc_plank: { dur: 2.2, frames: [plank({ armN: [288, 0], bend: 1.2 }), plank({ armN: [288, 0], bend: 2.4 })] },
   front_plank: { dur: 2.8, frames: [plank(), plank({ bend: 0.7 })] },
+  long_lever_plank: { dur: 2.2, frames: [lever(306, { bend: 1.2 }), lever(306, { bend: 2.4 })] },
+  plank_saw: { dur: 3, hold: 0.15, frames: [lever(272), lever(312)] },
+  plank_saw_long: { dur: 3.2, hold: 0.15, frames: [lever(296, { bend: 1.2 }), lever(326, { bend: 1.2 })] },
   wheel_short: { dur: 4.2, prop: 'wheel', wall: 119, frames: [kneel(52, 270, 22, { bend: 2 }), kneel(52, 240, 14, { bend: 1 })] },
   wheel_knees: { dur: 5, prop: 'wheel', frames: [kneel(42, 270, 22, { bend: 2 }), kneel(42, 205, 5)] },
   wheel_toes: { dur: 5.4, prop: 'wheel', frames: [

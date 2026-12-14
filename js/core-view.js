@@ -1,4 +1,4 @@
-// core-view.js (v1.31.0) - the home core session on screen: its card on Home, the start page with a moving figure
+// core-view.js (v1.31.0; the timer runs by itself since v1.34.0) - the home core session on screen: its card on Home, the start page with a moving figure
 // for every move, the timer that walks through the session, and the done page that rates each move and says what the
 // next session asks for. The rules are in core.js, the session in data/core.json, the figures in core-anim.js.
 // It all runs in one full-screen sheet; a tick notices when the sheet is closed and stops the clock, sound and screen lock.
@@ -8,7 +8,7 @@ import { weekNumber, toISODate, fmtClock, fmtDate } from './data.js';
 import { getSettings, getCore, setCore, getCoreInProgress, setCoreInProgress, clearCoreInProgress, newId } from './store.js';
 import { playTones } from './player.js';
 import { moveFigure } from './core-anim.js';
-import { withDefaults, coreActive, versionForWeek, isLightWeek, doneInWeek, testDue, plannedDate, resolve, doseText, buildSession, commitSession, rerate, setByHand, setGear, testLines } from './core.js';
+import { withDefaults, migrate, coreActive, versionForWeek, isLightWeek, doneInWeek, testDue, plannedDate, resolve, doseText, buildSession, commitSession, rerate, setByHand, setGear, testLines } from './core.js';
 
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const mins = s => `${Math.max(1, Math.round(s / 60))} min`;
@@ -19,7 +19,7 @@ const figBox = (core, id, cls, still) => el('div', { class: 'core-figbox ' + (cl
 export function coreWeek(core, state, settings, today = new Date()) {
   const week = weekNumber(today, settings.startDate);
   if (!core || !coreActive(core, week)) return null;
-  const st = withDefaults(state);
+  const st = migrate(core, state);
   const version = versionForWeek(core, week);
   const light = isLightWeek(core, week);
   const s = buildSession(core, st, { version, light });
@@ -33,6 +33,9 @@ export function coreHomeCard(ctx, state, settings, inProgress, today = new Date(
   const w = coreWeek(core, state, settings, today);
   if (!w) return null;
   const open = opts => openCore(ctx, opts);
+  state = migrate(core, state);
+  // a session left part-way under an older shape of the session cannot be picked up again
+  if (inProgress && (inProgress.session || {}).coreVersion !== core.coreVersion) inProgress = null;
   const card = el('div', { class: 'card core-home' + (w.today && !w.done ? ' accent' : ''), id: 'core-card' });
   card.appendChild(el('h3', {}, w.today ? 'Also today, at home' : 'Home core this week'));
   const first = buildSession(core, withDefaults(state), { version: w.version, light: w.light }).items[0];
@@ -64,7 +67,8 @@ export function coreHomeCard(ctx, state, settings, inProgress, today = new Date(
 export async function openCore(ctx, opts = {}) {
   const core = ctx.core, rules = ctx.rules;
   const settings = await getSettings();
-  let state = withDefaults(await getCore());
+  let state = migrate(core, await getCore());
+  if (opts.resume && (opts.resume.session || {}).coreVersion !== core.coreVersion) { await clearCoreInProgress(); opts = { ...opts, resume: null }; }
   const today = new Date();
   const week = weekNumber(today, settings.startDate);
   const pick = { version: versionForWeek(core, week), short: false, light: isLightWeek(core, week), test: testDue(core, state, week) };
@@ -92,7 +96,7 @@ export async function openCore(ctx, opts = {}) {
     root.appendChild(top('Home core', close));
     const body = el('div', { class: 'core-body' });
     body.appendChild(el('h1', { id: 'core-title' }, `${pick.version}: ${core.versions[pick.version].name}`));
-    body.appendChild(el('p', { class: 'muted', id: 'core-sub' }, `Week ${week} · about ${mins(s.seconds)}${pick.light ? ' · light week, half the rounds' : ''}. Planned for ${DAY[core.plannedDow]}; any day of the week works.`));
+    body.appendChild(el('p', { class: 'muted', id: 'core-sub' }, `Week ${week} · about ${mins(s.seconds)}${pick.light ? ' · light week, half the rounds' : ''}. Tap Start once and it runs by itself: ${core.timing.changeSeconds} s to change moves, no long rests. Planned for ${DAY[core.plannedDow]}; any day of the week works.`));
     if (w) body.appendChild(el('p', { id: 'core-week-done', style: 'color:var(--good);font-weight:700;margin:0 0 10px' }, `✓ Done this week, ${fmtDate(w.date)}`));
     // the three versions take turns; this week's is picked, the others are a tap away
     body.appendChild(el('div', { class: 'segmented core-versions', id: 'core-versions' }, core.rotation.map(v => el('button', {
@@ -121,7 +125,7 @@ export async function openCore(ctx, opts = {}) {
         return;
       }
       const stp = s.steps.find(x => x.item === s.items.indexOf(it));
-      if (stp && stp.section !== lastSection) { lastSection = stp.section; list.appendChild(el('h3', { class: 'core-h' }, stp.section + (it.finisher ? '' : `: ${it.rounds} rounds, back and forth`))); }
+      if (stp && stp.section !== lastSection) { lastSection = stp.section; list.appendChild(el('h3', { class: 'core-h' }, stp.section + (it.finisher ? '' : `: ${it.rounds} rounds, back to back`))); }
       const r = resolve(core, state, it.ladderId);
       list.appendChild(row(it.move, core.moves[it.move].name, doseText(r, it.finisher ? null : it.rounds), `${r.ladder.job} · level ${r.level} of ${r.max}${r.entry.alt ? ` · no ${core.gear[r.entry.needs].short}` : ''}`, () => movePage(it.move, it.ladderId)));
     });
@@ -135,7 +139,7 @@ export async function openCore(ctx, opts = {}) {
     const testExtra = buildSession(core, state, { ...pick, test: true }).seconds - buildSession(core, state, { ...pick, test: false }).seconds;
     body.appendChild(el('h3', { class: 'core-h' }, 'Today'));
     body.appendChild(el('div', { class: 'core-opts' }, [
-      toggle('core-short', 'Short version', `About ${mins(shortS)}: ${core.short.note.split(',')[0].toLowerCase()}, ${pick.version === 'C' ? '2 rounds' : 'the first pair and the finisher'}.`, pick.short, v => { pick.short = v; start(); }),
+      toggle('core-short', 'Short version', `About ${mins(shortS)}: ${core.short.note.split(',')[0].toLowerCase()}, ${pick.version === 'C' ? '2 rounds' : 'the first block and the finisher'}.`, pick.short, v => { pick.short = v; start(); }),
       testDue(core, state, week) || pick.test ? toggle('core-test', 'Plank tests today', `Adds about ${mins(testExtra)} and takes the finisher's place. Front plank and each side, as long as the line holds. Due at the first session and in week 12.`, pick.test, v => { pick.test = v; start(); }) : null
     ]));
 
@@ -148,9 +152,9 @@ export async function openCore(ctx, opts = {}) {
     body.appendChild(el('details', { class: 'core-details', id: 'core-how' }, [
       el('summary', {}, 'How it gets harder'),
       el('ul', { class: 'lines' }, [
-        'Rate each move at the end. Easy adds 3 reps or 10 s next time, Solid 2 reps or 5 s, Hard 1 rep or 5 s. Maxed, or a set that fell short, repeats.',
-        'Do more reps than asked and the next target starts from what you did.',
-        'Past the top of a move\'s range, you go up a level to a harder move and start at the bottom of its range. Tap any move to see its ladder.',
+        `It runs by itself: tap Start once. Every move has a clock, with ${core.timing.changeSeconds} s to change over, ${core.timing.switchSeconds} s to switch sides and ${core.timing.blockSeconds} s before a new block.`,
+        'Rate each move at the end. Easy moves you up a level to a harder move. Solid adds 2 reps or 5 s, Hard 1 rep or 5 s. Maxed, or a set you stopped early, repeats.',
+        'Past the top of a move\'s range, you go up a level and start at the bottom of its range. Tap any move to see its ladder.',
         'Two sessions short of the bottom of the range drops a level.',
         'Holds get harder, not longer; only the two finishers grow in time. Crunch-type reps stay at 60 or fewer a session.',
         'A, B and C take turns, so each move comes round every third week. Week 7 is a light week: half the rounds, same targets.'
@@ -238,12 +242,14 @@ export async function openCore(ctx, opts = {}) {
   }
 
   // ---- the session itself ----
+  // It runs by itself (v1.34.0): every step is a short count (the next move's picture, name and dose) and then the
+  // move on a clock. Nothing needs a tap except a plank test, which ends when his line breaks.
   function begin(resume) {
     const run = resume || { session: buildSession(core, state, pick), idx: 0, startedAt: Date.now(), tests: {}, left: null, week, date: toISODate(today) };
     stopLive(); root.innerHTML = '';
     const steps = run.session.steps, items = run.session.items;
     const cues = settings.cues || {};
-    let phase = null, endAt = 0, startAt = 0, pausedAt = null, lastShown = null, reps = 0, asking = false;
+    let phase = null, endAt = 0, startAt = 0, pausedAt = null, lastShown = null, lastPace = 0, asking = false;
     let audio = null, toneUntil = 0, wake = null;
     try { const Ctx = window.AudioContext || window.webkitAudioContext; if (Ctx) audio = new Ctx(); } catch (e) { audio = null; }
     const lock = async () => { if (settings.keepScreenOn === false || !('wakeLock' in navigator)) return; try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ } };
@@ -273,18 +279,25 @@ export async function openCore(ctx, opts = {}) {
 
     const step = () => steps[run.idx];
     const persist = () => setCoreInProgress(JSON.parse(JSON.stringify(run))).catch(() => {});
-    const nameOf = s => (core.moves[s.move] || {}).name || s.title || '';
-    const doseOf = s => (s.mode === 'reps' ? `${s.big}${s.reps === 1 && !s.perSide ? ' rep' : s.perSide ? '' : ' reps'}` : s.mode === 'test' ? 'as long as the line holds' : `${s.seconds} seconds`);
+    const nameOf = s => s.title || (core.moves[s.move] || {}).name || '';
+    const unitOf = s => (s.perSide ? '' : s.reps === 1 ? ' rep' : ' reps');
+    const doseOf = s => (s.mode === 'reps' ? `${s.big}${unitOf(s)}` : s.mode === 'test' ? 'as long as the line holds' : `${s.seconds} seconds`);
     const sideWord = s => (s.side ? `${s.side} side` : '');
 
+    // a step starts with its count: what is next, and how much of it
     function enter() {
       const s = step();
       if (!s) return finish('complete');
-      persist(); pausedAt = null; lastShown = null; asking = false;
-      if (s.kind === 'rest') { phase = 'rest'; endAt = Date.now() + s.seconds * 1000; say(`Rest ${s.seconds} seconds`); }
-      else if (s.mode === 'reps') { phase = 'go'; startAt = Date.now(); reps = s.reps; say(`${nameOf(s)}, ${doseOf(s)}${s.note ? ', ' + s.note.replace(' s ', ' second ') : ''}`); tone('go'); }
-      else { phase = 'ready'; endAt = Date.now() + s.ready * 1000; say(s.second ? `Switch to the ${sideWord(s)}` : `${s.title || nameOf(s)}${s.side ? ', ' + sideWord(s) : ''}, ${doseOf(s)}`); if (s.second) { tone('side'); buzz([120, 80, 120]); } }
+      persist(); pausedAt = null; lastShown = null; lastPace = 0; asking = false;
+      phase = 'ready'; endAt = Date.now() + s.ready * 1000;
+      if (s.second) { say(`Switch to the ${sideWord(s)}`); tone('side'); buzz([120, 80, 120]); }
+      else say(`${run.idx === 0 ? '' : 'Next: '}${nameOf(s)}${s.side ? ', ' + sideWord(s) : ''}, ${doseOf(s)}${s.note ? ', ' + s.note.replace(' s ', ' second ') : ''}`);
       draw();
+    }
+    function go() {
+      const s = step(), now = Date.now();
+      phase = 'go'; startAt = now; endAt = now + (s.seconds || 0) * 1000; lastShown = null; lastPace = 0;
+      tone('go'); buzz(250); draw();
     }
     function record(s, value) {
       if (s.mode === 'test') { run.tests[s.testId] = Math.round(value); return; }
@@ -294,20 +307,21 @@ export async function openCore(ctx, opts = {}) {
       else if (s.side === 'left') run.left = value;
       else { it.done.push(Math.min(run.left == null ? value : run.left, value)); run.left = null; }
     }
-    function complete(value) { const s = step(); if (s.kind === 'work') { record(s, value); tone('end'); buzz([200, 100, 200]); } run.idx += 1; enter(); }
+    function complete(value) { const s = step(); record(s, value); tone('end'); buzz([200, 100, 200]); run.idx += 1; enter(); }
     function skip() { run.idx += 1; enter(); }
     function tick() {
       if (!document.body.contains(root) || live === null) { stopLive(); return; }
       const s = step();
       if (!s || pausedAt != null || asking) return;
       const now = Date.now();
-      if (phase === 'go' && (s.mode === 'reps' || s.mode === 'test')) { show(Math.floor((now - startAt) / 1000)); return; }
+      if (phase === 'go' && s.mode === 'test') { show(Math.floor((now - startAt) / 1000)); return; }
       const left = Math.ceil((endAt - now) / 1000);
       if (left <= 0) {
-        if (phase === 'ready') { phase = 'go'; startAt = now; endAt = now + (s.seconds || 0) * 1000; lastShown = null; tone('go'); buzz(250); draw(); return; }
-        if (phase === 'rest') return skip();
-        return complete(s.seconds);
+        if (phase === 'ready') return go();
+        return complete(s.mode === 'reps' ? s.reps : s.seconds);   // the clock ran out: the set counts as done
       }
+      // reps that are short holds: a beep each time it is time to switch
+      if (phase === 'go' && s.pace) { const n = Math.floor((now - startAt) / 1000 / s.pace); if (n > lastPace) { lastPace = n; tone('side'); buzz(80); } }
       if (left !== lastShown && left <= 3) { tone(phase === 'go' ? 'warn' : 'tick'); if (phase !== 'go') buzz(40); }
       show(left);
     }
@@ -342,74 +356,55 @@ export async function openCore(ctx, opts = {}) {
     function draw() {
       const s = step();
       back(() => ask());
-      const kind = s.kind === 'rest' ? 'rest' : phase === 'ready' ? 'ready' : 'work';
-      setKind(kind);
+      const ready = phase === 'ready';
+      setKind(ready ? 'ready' : 'work');
       root.innerHTML = '';
-      const workTotal = steps.filter(x => x.kind === 'work').length, workNow = steps.slice(0, run.idx + 1).filter(x => x.kind === 'work').length;
-      const where = s.kind === 'rest' ? s.section : s.circuit ? `${s.section} · station ${s.station} of ${s.stations}` : s.item != null && !items[s.item].finisher ? `${s.section} · round ${s.round} of ${s.rounds}` : s.section;
+      const where = s.circuit ? `${s.section} · station ${s.station} of ${s.stations}` : s.item != null && !items[s.item].finisher ? `${s.section} · round ${s.round} of ${s.rounds}` : s.section;
       root.appendChild(el('div', { class: 'core-top' }, [
         el('button', { type: 'button', class: 'core-x', id: 'core-stop', 'aria-label': 'Stop', onclick: () => ask() }, '✕'),
         el('b', { id: 'core-where' }, where),
-        el('span', { class: 'core-count', id: 'core-count' }, `${workNow}/${workTotal}`)
+        el('span', { class: 'core-count', id: 'core-count' }, `${run.idx + 1}/${steps.length}`)
       ]));
       root.appendChild(el('div', { class: 'core-bar' }, el('span', { style: `width:${Math.round((run.idx / steps.length) * 100)}%` })));
-      const body = el('div', { class: 'core-play', 'data-phase': phase, 'data-mode': s.mode || 'rest' });
-      if (s.kind === 'rest') {
-        const nx = steps.slice(run.idx + 1).find(x => x.kind === 'work');
-        body.appendChild(el('p', { class: 'core-label', id: 'core-label' }, s.label));
-        body.appendChild(el('div', { class: 'core-clock', id: 'core-clock' }, fmtClock(Math.ceil((endAt - (pausedAt || Date.now())) / 1000))));
-        if (nx) {
-          body.appendChild(el('p', { class: 'core-label' }, 'Up next'));
-          body.appendChild(figBox(core, nx.move, 'mid'));
-          body.appendChild(el('h2', { id: 'core-next' }, `${nameOf(nx)}${nx.side ? ', ' + nx.side : ''}`));
-          body.appendChild(el('p', { class: 'muted' }, nx.mode === 'reps' ? `${nx.big}${nx.perSide ? '' : nx.reps === 1 ? ' rep' : ' reps'}${nx.note ? ' · ' + nx.note : ''}` : nx.mode === 'test' ? 'As long as the line holds' : `${nx.seconds} s`));
-        }
-      } else {
-        body.appendChild(figBox(core, s.move, 'big'));
-        body.appendChild(el('h1', { id: 'core-move' }, s.title || nameOf(s)));
-        if (s.side) body.appendChild(el('p', { class: 'core-side', id: 'core-side' }, `${s.side[0].toUpperCase()}${s.side.slice(1)} side`));
-        if (s.mode === 'reps') {
-          body.appendChild(el('div', { class: 'core-dose', id: 'core-dose' }, [el('b', {}, s.big), el('span', {}, s.perSide ? '' : s.reps === 1 ? ' rep' : ' reps')]));
-          const notes = [s.note, s.tempo, s.weightLb ? `${s.weightLb} lb` : null].filter(Boolean);
-          if (notes.length) body.appendChild(el('p', { class: 'core-sub', id: 'core-sub' }, notes.join(' · ')));
-          body.appendChild(el('div', { class: 'core-clock small', id: 'core-clock' }, fmtClock(Math.floor((Date.now() - startAt) / 1000))));
-        } else {
-          body.appendChild(el('p', { class: 'core-label', id: 'core-label' }, phase === 'ready' ? 'Get ready' : s.mode === 'test' ? 'Hold as long as the line holds' : s.total ? `${s.seconds} s in all. Pause when the shape goes, then carry on.` : s.upTo ? `Up to ${s.seconds} s. Stop when your hips sag.` : s.weightLb ? `${s.weightLb} lb in the ${s.side} hand` : 'Hold'));
-          body.appendChild(el('div', { class: 'core-clock', id: 'core-clock' }, phase === 'ready' ? String(Math.ceil((endAt - Date.now()) / 1000)) : s.mode === 'test' ? '0:00' : fmtClock(Math.ceil((endAt - (pausedAt || Date.now())) / 1000))));
-          if (phase === 'ready' && s.mode !== 'test') body.appendChild(el('p', { class: 'core-sub' }, `then ${s.seconds} s${s.cue ? ' · ' + s.cue : ''}`));
-        }
-        body.appendChild(el('p', { class: 'core-how', id: 'core-how-line' }, (core.moves[s.move] || {}).how || ''));
-      }
+      const body = el('div', { class: 'core-play', 'data-phase': phase, 'data-mode': s.mode });
+      const left = Math.max(0, Math.ceil((endAt - (pausedAt || Date.now())) / 1000));
+      const nx = steps[run.idx + 1];
+      body.appendChild(el('p', { class: 'core-label', id: 'core-label' }, pausedAt != null ? 'Paused'
+        : ready ? (s.second ? 'Switch sides' : s.readyLabel ? `${s.readyLabel} · next up` : run.idx === 0 ? 'Get ready' : 'Next up')
+        : s.mode === 'test' ? 'Hold as long as the line holds' : s.total ? 'Pause when the shape goes, then carry on' : s.upTo ? 'Stop when your hips sag' : s.mode === 'reps' ? 'Go' : 'Hold'));
+      body.appendChild(figBox(core, s.move, 'big'));
+      body.appendChild(el('h1', { id: 'core-move' }, nameOf(s)));
+      if (s.side) body.appendChild(el('p', { class: 'core-side', id: 'core-side' }, `${s.side[0].toUpperCase()}${s.side.slice(1)} side`));
+      // how much: reps stay on screen the whole set; a hold shows its time while he gets ready, then the clock is the time
+      if (s.mode === 'reps') body.appendChild(el('div', { class: 'core-dose', id: 'core-dose' }, [el('b', {}, s.big), el('span', {}, unitOf(s))]));
+      else if (ready && s.mode === 'timed') body.appendChild(el('div', { class: 'core-dose', id: 'core-dose' }, [el('b', {}, String(s.seconds)), el('span', {}, s.total ? ' s in all' : s.upTo ? ' s at most' : ' s')]));
+      else if (ready) body.appendChild(el('div', { class: 'core-dose small', id: 'core-dose' }, [el('span', {}, 'As long as the line holds')]));
+      const notes = [s.note, s.tempo, s.weightLb ? `${s.weightLb} lb${s.side ? ` in the ${s.side} hand` : ''}` : null, s.cue].filter(Boolean);
+      if (notes.length) body.appendChild(el('p', { class: 'core-sub', id: 'core-sub' }, notes.join(' · ')));
+      body.appendChild(el('div', { class: 'core-clock' + (ready ? ' count' : ''), id: 'core-clock' }, ready ? String(left) : s.mode === 'test' ? fmtClock(Math.floor(((pausedAt || Date.now()) - startAt) / 1000)) : fmtClock(left)));
+      body.appendChild(el('p', { class: 'core-how', id: 'core-how-line' }, (core.moves[s.move] || {}).how || ''));
+      if (!ready) body.appendChild(el('p', { class: 'core-then', id: 'core-then' }, nx ? `Then: ${nameOf(nx)}${nx.side ? ', ' + nx.side : ''}` : 'Then: done'));
       root.appendChild(body);
-      // the buttons
+      // the buttons: none of them is needed, the clock moves on by itself
       const foot = el('div', { class: 'core-foot' });
-      if (s.kind === 'rest') {
-        foot.appendChild(el('button', { class: 'btn primary', id: 'core-main', style: 'width:100%', onclick: () => skip() }, 'Skip rest'));
+      const pauseBtn = el('button', { class: 'btn', id: 'core-pause', onclick: () => togglePause() }, pausedAt != null ? 'Resume' : 'Pause');
+      if (ready) {
         foot.appendChild(el('div', { class: 'btn-row' }, [
-          el('button', { class: 'btn', id: 'core-plus', onclick: () => { endAt += 15000; lastShown = null; tick(); } }, '+15 s'),
-          el('button', { class: 'btn', id: 'core-pause', onclick: () => togglePause() }, pausedAt != null ? 'Resume' : 'Pause')
-        ]));
-      } else if (s.mode === 'reps') {
-        if (s.item != null) {
-          const num = el('b', { class: 'core-num', id: 'core-reps' }, String(reps));
-          const bump = d => { reps = Math.max(0, reps + d); num.textContent = String(reps); };
-          foot.appendChild(el('div', { class: 'core-did' }, [
-            el('span', {}, `Reps done${s.perSide ? ' a side' : ''}`),
-            el('div', { class: 'stepper' }, [el('button', { type: 'button', id: 'core-reps-less', 'aria-label': 'One fewer', onclick: () => bump(-1) }, '−'), num, el('button', { type: 'button', id: 'core-reps-more', 'aria-label': 'One more', onclick: () => bump(1) }, '+')])
-          ]));
-        }
-        foot.appendChild(el('button', { class: 'btn primary', id: 'core-main', style: 'width:100%', onclick: () => complete(reps) }, 'Done'));
-        foot.appendChild(el('button', { class: 'btn ghost', id: 'core-skip', onclick: () => skip() }, 'Skip this one'));
-      } else if (phase === 'ready') {
-        foot.appendChild(el('button', { class: 'btn primary', id: 'core-main', style: 'width:100%', onclick: () => { endAt = Date.now(); tick(); } }, 'Start now'));
-        foot.appendChild(el('div', { class: 'btn-row' }, [
-          el('button', { class: 'btn', id: 'core-pause', onclick: () => togglePause() }, pausedAt != null ? 'Resume' : 'Pause'),
+          pauseBtn,
+          s.ready >= 30 ? el('button', { class: 'btn', id: 'core-plus', onclick: () => { endAt += 15000; lastShown = null; tick(); } }, '+15 s') : null,
           el('button', { class: 'btn', id: 'core-skip', onclick: () => skip() }, 'Skip this one')
         ]));
+        foot.appendChild(el('button', { class: 'btn primary', id: 'core-main', style: 'width:100%', onclick: () => { if (pausedAt != null) togglePause(); endAt = Date.now(); tick(); } }, 'Start now'));
+      } else if (s.mode === 'test') {
+        foot.appendChild(el('button', { class: 'btn primary', id: 'core-main', style: 'width:100%', onclick: () => stopEarly() }, 'Stop: my line broke'));
       } else {
-        foot.appendChild(el('button', { class: 'btn primary', id: 'core-main', style: 'width:100%', onclick: () => stopEarly() }, s.mode === 'test' ? 'Stop: my line broke' : 'Stopped early'));
-        if (s.mode !== 'test') foot.appendChild(el('button', { class: 'btn', id: 'core-pause', onclick: () => togglePause() }, pausedAt != null ? 'Resume' : 'Pause'));
+        foot.appendChild(el('div', { class: 'btn-row' }, [
+          pauseBtn,
+          s.mode === 'reps' ? el('button', { class: 'btn', id: 'core-main', onclick: () => complete(s.reps) }, 'Done, next')
+            : el('button', { class: 'btn', id: 'core-main', onclick: () => stopEarly() }, 'Stopped early')
+        ]));
       }
+      foot.appendChild(el('p', { class: 'core-auto', id: 'core-auto' }, s.mode === 'test' && !ready ? 'Tap when your hips sag or lift. This is the only step that waits for you.' : 'Runs by itself. No taps needed.'));
       root.appendChild(foot);
       sheet.scrollTop = 0;
     }
@@ -420,7 +415,7 @@ export async function openCore(ctx, opts = {}) {
       const anything = items.some(i => i.done.length) || Object.keys(run.tests).length;
       await clearCoreInProgress();
       if (!anything) { start(); return; }
-      const rec = { id: newId('core'), date: run.date, week: run.week, version: run.session.version, name: run.session.name, short: run.session.short, light: run.session.light, test: run.session.test,
+      const rec = { id: newId('core'), date: run.date, week: run.week, coreVersion: core.coreVersion, version: run.session.version, name: run.session.name, short: run.session.short, light: run.session.light, test: run.session.test,
         startedAt: run.startedAt, endedAt, seconds: Math.round((endedAt - run.startedAt) / 1000), status, items, tests: run.tests };
       const out = commitSession(core, state, rec);
       await save(out.state);
@@ -449,7 +444,7 @@ export async function openCore(ctx, opts = {}) {
         const ch = (rec.changes || []).find(c => c.ladderId === it.ladderId);
         const did = it.circuit ? `${it.done.length} of ${it.rounds} rounds` : it.done.length ? `${it.done.join(', ')}${it.unit === 's' ? ' s' : ''}${it.perSide ? ' a side' : ''}` : 'not done';
         body.appendChild(el('div', { class: 'core-rate', 'data-ladder': it.ladderId }, [
-          el('div', { class: 'row' }, [el('b', {}, it.circuit ? 'The circuit' : core.moves[it.move].name), el('span', { class: 'muted' }, did)]),
+          el('div', { class: 'row' }, [el('b', {}, it.circuit ? 'The circuit' : (core.moves[it.move] || {}).name || it.name), el('span', { class: 'muted' }, did)]),
           effortChips(rules, it.rpe, async l => {
             ratings[i] = it.rpe === l.rpe ? null : l.rpe;
             const out = rerate(core, state, rec.id, ratings);

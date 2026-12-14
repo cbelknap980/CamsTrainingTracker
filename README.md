@@ -51,10 +51,10 @@ Phone-sized browser checks (Playwright; each serves the repo on its own port): `
 | `data/rules.json` | Progression, phase overrides, ramp-up, trim order, timing estimates |
 | `data/settings.json` | Default settings (overridden in the app's Settings screen) |
 | `data/architecture.json` | Parts and flows for the Architecture tab |
-| `data/core.json` | v1.31.0: the home core session as data: three versions, the ladder of harder moves for each slot, every move's how-to, the progression steps, the plank tests |
-| `js/core.js` | v1.31.0: the home core rules: this week's version, the session as timer steps, what the next session asks for after the ratings |
-| `js/core-view.js` | v1.31.0: the home core screens: Home card, start page, a page per move with its ladder, the timer, the done page |
-| `js/core-anim.js` | v1.31.0: a moving stick figure for each of the 32 core moves, drawn as SVG from joint angles (no image files) |
+| `data/core.json` | v1.31.0: the home core session as data: three versions, the ladder of harder moves for each slot, every move's how-to, the progression steps, the plank tests. v1.34.0 (core 2.0): no rests, change-over times, the plank saw ladder in place of the walkouts, harder starts |
+| `js/core.js` | v1.31.0: the home core rules: this week's version, the session as timer steps (v1.34.0: all work, each with a short count before it and a clock), what the next session asks for after the ratings (v1.34.0: Easy goes up a level) |
+| `js/core-view.js` | v1.31.0: the home core screens: Home card, start page, a page per move with its ladder, the timer (v1.34.0: runs by itself after Start), the done page |
+| `js/core-anim.js` | v1.31.0: a moving stick figure for each of the 35 core moves, drawn as SVG from joint angles (no image files) |
 | `sw.js` | Service worker, versioned cache |
 | `vendor/xlsx.mini.min.js` | SheetJS (community edition) for the Excel export |
 | `CHANGELOG.md` | One line per labeled publish |
