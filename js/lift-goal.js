@@ -6,7 +6,7 @@
 
 import { epley, goalMax, incrementFor, isExcluded, weeklyFor, bodyweightOf, effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
-import { fmtWeight, dumbbellOk, snapLoad, weekNumber } from './data.js';
+import { fmtWeight, dumbbellOk, snapLoad, weekNumber, roundEst } from './data.js';
 
 /** A goal more than this far over today's estimated max (on the load moved) reads as a typo and can't be saved. */
 export const GOAL_TYPO = 0.5;
@@ -208,4 +208,64 @@ export function weekReaching(p, c, max) {
   if (max == null || p.kind !== 'weight') return null;
   const col = chartColumns(p, 'max').find(x => x.t[c] && x.t[c].max != null && x.t[c].max >= max);
   return col ? col.week : null;
+}
+
+/**
+ * v1.33.0: what the last logged session of a lift asked (its first work set's target) against what next time asks:
+ * { dir: 'up' | 'same' | 'down', text } ("↑ 5 lb from last week", "Same as last week"), or null before the first one.
+ * Weight first; at the same weight the reps (or a hold's seconds) decide.
+ */
+export function vsLast(data, it, b, t, phaseId, week) {
+  const { plan, sessions } = data;
+  const ex = plan.exercises[it.exercise] || {};
+  const last = (sessions || []).filter(x => (x.sets || []).some(st => st.exerciseId === it.exercise && !st.ramp && st.done && !st.skipped))
+    .sort((x, y) => String(y.startedAt || y.date).localeCompare(String(x.startedAt || x.date)))[0];
+  if (!last) return null;
+  const st = last.sets.find(z => z.exerciseId === it.exercise && !z.ramp && z.target && !z.baseline) || last.sets.find(z => z.exerciseId === it.exercise && !z.ramp && z.target);
+  if (!st || !st.target) return null;
+  const n = nextNumbers(data, it, b, t, phaseId);
+  const when = last.week && week && week - last.week === 1 ? 'last week' : (last.week ? `week ${last.week}` : 'last time');
+  const say = (dir, what) => ({ dir, text: dir === 'same' ? `Same as ${when}` : `${dir === 'up' ? '↑' : '↓'} ${what} from ${when}` });
+  // the weight he lifted on most of the work sets (push press asked 110 and done at 115 reads from 115); a tie keeps
+  // the weight asked, so two heavier singles on top of the asked doubles don't read as a drop
+  const work = last.sets.filter(z => z.exerciseId === it.exercise && !z.ramp && z.done && !z.skipped && z.weight != null);
+  const count = new Map(); work.forEach(z => count.set(z.weight, (count.get(z.weight) || 0) + 1));
+  const top = Math.max(0, ...count.values());
+  const modes = [...count].filter(([, c]) => c === top).map(([w]) => w);
+  const used = modes.length === 1 ? modes[0] : (modes.includes(st.target.weight) ? st.target.weight : (modes.length ? Math.min(...modes) : null));
+  const was = { ...st.target, weight: used != null ? used : st.target.weight };
+  if (n.hold != null || ex.timed) {
+    const a = n.hold, z = was.reps;
+    if (a == null || z == null) return null;
+    return a === z ? say('same') : say(a > z ? 'up' : 'down', `${Math.abs(a - z)} s`);
+  }
+  if (n.weight != null && was.weight != null && n.weight !== was.weight) return say(n.weight > was.weight ? 'up' : 'down', `${fmtWeight(Math.abs(n.weight - was.weight))} lb`);
+  if (n.reps != null && was.reps != null && n.reps !== was.reps) return say(n.reps > was.reps ? 'up' : 'down', `${Math.abs(n.reps - was.reps)} ${Math.abs(n.reps - was.reps) === 1 ? 'rep' : 'reps'}`);
+  if (n.weight == null && was.weight == null && n.reps == null) return null;
+  return say('same');
+}
+
+/**
+ * v1.33.0 (Cameron, Dec 13: "when I click into a weight, have the vertical line on the week we are at, include past
+ * weeks to see where I've come"): one column for each week before the projection starts, with the heaviest work set he
+ * logged that week (its estimated max on Est. max), or nothing for a week with no session of the lift.
+ */
+export function pastColumns({ sessions, exerciseId, ex, settings, rules, firstWeek }) {
+  const add = ex && ex.equipment === 'weighted_bw' ? Number((settings && settings.bodyweightLb) || 0) : 0;
+  const cols = [];
+  for (let w = 1; w < firstWeek && w <= 12; w++) {
+    let best = null;
+    for (const s of sessions || []) {
+      if (s.week !== w) continue;
+      for (const z of s.sets || []) {
+        if (z.exerciseId !== exerciseId || z.ramp || !z.done || z.skipped || z.weight == null || !z.reps || z.holdSeconds) continue;
+        if (!best || z.weight > best.weight || (z.weight === best.weight && z.reps > best.reps)) best = { weight: z.weight, reps: z.reps, date: s.date };
+      }
+    }
+    const max = best ? roundEst(epley(best.weight + add, best.reps) - add, rules) : null;
+    cols.push({ week: w, past: best ? { ...best, max } : null, t: {}, v: {} });
+  }
+  // from the first week with the lift logged: weeks before it (or a lift never logged) add nothing to look at
+  const first = cols.findIndex(c => c.past);
+  return first < 0 ? [] : cols.slice(first);
 }

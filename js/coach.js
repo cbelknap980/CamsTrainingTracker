@@ -14,7 +14,12 @@ export const TAGS = [
   { id: 'rest_short', label: 'Need more rest', needs: 'any' },
   { id: 'pain', label: 'Pain or tweak' },
   { id: 'tired', label: 'Slept badly' },
-  { id: 'good', label: 'Felt good' }
+  { id: 'good', label: 'Felt good' },
+  // v1.33.0 (Cameron, Dec 13: "ensure check in includes run performance"): how an interval run's fast parts felt. It is
+  // saved on the run, where it moves the interval pace the same way the run page's Easy / Solid / Hard does
+  { id: 'run_easy', label: 'Run felt easy', needs: 'run', feel: 'easy' },
+  { id: 'run_solid', label: 'Run felt right', needs: 'run', feel: 'solid' },
+  { id: 'run_hard', label: 'Run felt hard', needs: 'run', feel: 'hard' }
 ];
 export const REST_STEP = 15;      // seconds per rest tag
 export const REST_LIMIT = 45;     // the most a check-in can move one rest, either way, in total
@@ -39,9 +44,13 @@ function planRests(plan, key) {
  * What a check-in changes. Returns [{ kind: 'weight', exerciseId, from, to, reps } | { kind: 'rest', key, from, to }].
  * Weight: one increment of that lift, only when there is a target to move. Rest: 15 s a tag, at most 45 s from the plan.
  */
-export function changesFor(checkin, { plan, rules, targets, restAdjust }) {
+export function changesFor(checkin, { plan, rules, targets, restAdjust, runs }) {
   const out = [];
   const tags = checkin.tags || [];
+  // v1.33.0: a run's feel (the last run tag picked wins)
+  const feelTag = TAGS.filter(t => t.feel && tags.includes(t.id)).pop();
+  const run = checkin.runId ? (runs || []).find(r => r.id === checkin.runId) : null;
+  if (feelTag && run && run.feel !== feelTag.feel) out.push({ kind: 'runFeel', runId: run.id, from: run.feel || null, to: feelTag.feel });
   const id = checkin.exerciseId;
   const ex = id ? plan.exercises[id] : null;
   if (ex && (tags.includes('too_heavy') || tags.includes('too_light'))) {
@@ -67,11 +76,12 @@ export function changesFor(checkin, { plan, rules, targets, restAdjust }) {
 }
 
 /** The app's own answer to a check-in, in plain words. */
-export function replyFor(checkin, changes, plan) {
+export function replyFor(checkin, changes, plan, extra = {}) {
   const name = k => (k.startsWith('session:') ? (plan.sessions.find(s => `session:${s.id}` === k) || {}).name || 'that session' : (plan.exercises[k] || {}).name || k);
   // one sentence per lift or session: "Incline dumbbell press: next time 80 lb × 8 (was 90), and rests 15 s shorter than the plan."
   const byKey = new Map();
   for (const c of changes) {
+    if (c.kind === 'runFeel') continue;
     const k = c.kind === 'weight' ? c.exerciseId : c.key;
     if (!byKey.has(k)) byKey.set(k, []);
     byKey.get(k).push(c.kind === 'weight'
@@ -80,6 +90,9 @@ export function replyFor(checkin, changes, plan) {
   }
   const lines = [...byKey].map(([k, parts]) => `${name(k)}: ${parts.join(', and ')}.`);
   const tags = checkin.tags || [];
+  // v1.33.0: a run check-in says what the run did and what the next intervals ask (extra.runSay, from app.js)
+  if (extra.runSay) lines.push(extra.runSay);
+  if (TAGS.some(t => t.feel && tags.includes(t.id)) && !checkin.runId) lines.push('Pick the run it was about and its feel moves your interval pace.');
   if ((tags.includes('too_heavy') || tags.includes('too_light')) && !changes.some(c => c.kind === 'weight')) {
     lines.push(checkin.exerciseId ? 'No target for that lift yet, so nothing to move. The first logged session sets one.' : 'Pick the lift it was about and the target moves one step.');
   }

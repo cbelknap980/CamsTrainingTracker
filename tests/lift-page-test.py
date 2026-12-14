@@ -84,7 +84,8 @@ try:
     check('it fills the screen like a page, with a Back button', pg.evaluate("(() => { const s = document.querySelector('.sheet'); return s.classList.contains('sheet-page') && s.getBoundingClientRect().height >= window.innerHeight - 1; })()") and pg.locator('.lift-back').count() == 1)
     read = pg.locator('#lift-read').inner_text()
     vals = pg.locator('.lcc-v').all_inner_texts()
-    check('the chart opens on week 11, the weight lifted that week: 240 × 3 doing well, 220 × 3 steady, 215 × 3 struggling', 'Week 11' in read and vals == ['240 × 3', '220 × 3', '215 × 3'], [read, vals])
+    # v1.33.0 (Cameron, Dec 13: "have the vertical line on the week we are at"): it opens on the next session's week
+    check('the chart opens on the week we are at: week 3, next time, 195 × 5 in every case', 'Week 3, next time' in read and vals == ['195 × 5'] * 3, [read, vals])
     n = pg.locator('.lc-wk').count()
     check('a column for each week from the next session (week 3) to 12', n == 10 and pg.locator('.lc-wk').first.text_content() == '3', n)
     tap_week(pg, 0, n)
@@ -221,6 +222,39 @@ try:
     pg.click('.plan-session[data-session="lift1"] .ex-row[data-ex="back_squat"]'); pg.wait_for_selector('#lift-sheet')
     check('computer: the page opens, with no Edit and no goal buttons', pg.locator('#lift-edit').count() == 0 and pg.locator('#lift-g-edit').count() == 0 and 'set on the phone' in pg.locator('#lift-goal').inner_text())
     check('computer: no page errors', not errors2, errors2)
+    ctx.close()
+
+    # v1.33.0 (Cameron, Dec 13: "include past week to see where I've come"): the weeks done come first on the chart
+    print('v1.33.0: past weeks on the chart (Mon Dec 14, week 5, squat logged weeks 1, 2 and 4)')
+    errors4 = []
+    def sq_session(sid, week, date, sets):
+        return {'id': sid, 'sessionId': 'lift1', 'week': week, 'date': date, 'startedAt': date + 'T17:00:00', 'status': 'complete',
+                'sets': [{'exerciseId': 'back_squat', 'set': i + 1, 'weight': w, 'reps': r, 'done': True, 'target': {'weight': tw, 'reps': 5}} for i, (w, r, tw) in enumerate(sets)]}
+    past = [sq_session('p1', 1, '2026-11-17', [(185, 5, 185), (195, 4, 185), (195, 4, 185)]),
+            sq_session('p2', 2, '2026-11-24', [(195, 5, 195), (195, 5, 195), (195, 5, 195)]),
+            sq_session('p4', 4, '2026-12-07', [(195, 5, 195), (195, 5, 195), (195, 5, 195)])]
+    saved = dict(DATA); DATA['sessions'] = past; DATA['targets'] = {**DATA['targets'], 'back_squat': {'weight': 200, 'reps': 5, 'stall': 0, 'source': 'engine'}}
+    ctx, pg = open_at(browser, '2026-12-14T09:30:00-07:00', errors4)
+    DATA.clear(); DATA.update(saved)
+    to_lift1(pg)
+    pg.click('.ex-row[data-ex="back_squat"]'); pg.wait_for_selector('#lift-sheet')
+    wks = pg.locator('.lc-wk').all_text_contents()
+    check('a column for each week from the first squat logged (week 1) to 12', wks == [str(w) for w in range(1, 13)], wks)
+    read = pg.locator('#lift-read').inner_text()
+    check('it opens on week 5, the week we are at, with today\'s 200 × 5', 'Week 5, ' in read and pg.locator('.lcc-v').all_inner_texts() == ['200 × 5'] * 3 and pg.locator('.lc-wk.on').text_content() == '5', [read, pg.locator('.lcc-v').all_inner_texts()])
+    check('the weeks done are shaded, with a dot for each week logged and a line through them', pg.locator('#lift-chart .lc-past-bg').count() == 1 and pg.locator('#lift-chart .lc-you-dot').count() == 3 and pg.locator('#lift-chart path.lc-you').count() == 1)
+    tap_week(pg, 0, len(wks))
+    check('week 1: done, the heaviest work set 195 × 4 and its estimated max', 'Week 1' in pg.locator('#lift-read').inner_text() and 'done' in pg.locator('#lift-read').inner_text() and 'You lifted 195 × 4' in pg.locator('#lift-extra').inner_text(), [pg.locator('#lift-read').inner_text(), pg.locator('#lift-extra').inner_text()])
+    tap_week(pg, 2, len(wks))
+    check('week 3 had no squat: it says so', 'no session logged' in pg.locator('#lift-read').inner_text(), pg.locator('#lift-read').inner_text())
+    pg.click('#lift-chart .lc-more summary'); pg.wait_for_timeout(100)
+    check('Every week lists the weeks done too', pg.locator('#lift-weeks tr.past').count() == 4 and 'Done: 195 × 4' in pg.locator('#lift-weeks tr.past[data-week="1"]').inner_text(), pg.locator('#lift-weeks tr.past').all_inner_texts())
+    row = pg.locator('.ex-row[data-ex="back_squat"]')
+    pg.evaluate("() => import('./js/ui.js').then(m => m.closeModal())"); pg.wait_for_timeout(200)
+    vs = pg.locator('.ex-row[data-ex="back_squat"] .ex-vs').inner_text()
+    check('the Plan list: a faint line under the name, 200 after 195 last week', vs == '↑ 5 lb from last week', vs)
+    check('no Slow tag on any row', pg.locator('.plan-session .ex-tag').count() == 0 and 'Slow' not in pg.locator('.plan-session').inner_text())
+    check('v1.33.0: no page errors', not errors4, errors4)
     ctx.close()
     browser.close()
 finally:

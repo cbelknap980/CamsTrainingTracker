@@ -8,7 +8,7 @@ import { APP_VERSION, weekNumber, toISODate, parseISODate, fmtDate, getData } fr
 import { getRuns, putRun, deleteRun, getSettings, newId, ignoreGarmin } from './store.js';
 import { getSync, garminLinks, garminJobState, GARMIN_SECRET, GARMIN_FILE } from './sync.js';
 import { getGarminState, importFromGarmin, checkGarminNow } from './garmin.js';
-import { weekRuns, runLine, fmtDuration, parseMinutes, paceOf, planRunForType, countsMiles, settleWeek, openRunDays, needsCredit, creditOptions, countAs, keepAsSide, countCandidates, weekRange, fiveKSeconds, fiveKTests, fmtSeconds, workoutBlocks, planCheck, runGoals, typeKey, TYPE_KEYS, weeklyMilesByType, weekDays, blockWeeks, planRunOf } from './runs.js';
+import { weekRuns, runLine, fmtDuration, parseMinutes, paceOf, planRunForType, countsMiles, settleWeek, openRunDays, needsCredit, creditOptions, countAs, keepAsSide, countCandidates, weekRange, fiveKSeconds, fiveKTests, fmtSeconds, workoutBlocks, planCheck, runGoals, typeKey, TYPE_KEYS, weeklyMilesByType, weekDays, blockWeeks, planRunOf, FEELS, isPacedRun, nextIntervals, paceEventFor, fastParts, intervalPlan, longRunPlan } from './runs.js';
 import { svg, tooltip, yTicks } from './progress.js';
 import { openRunDetail } from './run-detail.js';
 
@@ -83,6 +83,9 @@ export function runForm(plan, settings, existing, onSaved, preset = {}) {
   const mk = (label, key, attrs, value) => { f[key] = el('input', { value: value !== undefined ? value : (r[key] == null ? '' : r[key]), ...attrs }); return el('div', { class: 'field' }, [el('label', {}, label), f[key]]); };
   const typeSel = el('select', { id: 'run-type' }, plan.runTypes.map(t => el('option', { value: t, selected: t === r.type }, t)));
   const paceOut = el('p', { class: 'muted', id: 'run-pace', style: 'margin:-2px 0 10px;font-size:var(--t-small)' });
+  let fastField = null;
+  const showFast = () => { if (fastField) fastField.style.display = typeSel.value === 'Intervals' ? '' : 'none'; };
+  typeSel.addEventListener('change', showFast);
   const showPace = () => { const p = paceOf(Number(f.distance.value) || null, parseMinutes(f.minutes.value)); paceOut.textContent = p ? `Pace ${fmtDuration(p)}/mi` : ''; };
   const form = el('div', {}, [
     el('h2', {}, existing ? 'Edit run' : 'Log a run'),
@@ -97,6 +100,10 @@ export function runForm(plan, settings, existing, onSaved, preset = {}) {
       mk('Effort (1 easy, 10 all out)', 'rpe', { type: 'number', step: '0.5', min: '1', max: '10', inputmode: 'decimal', id: 'run-rpe' }),
       mk('Avg heart rate', 'hr', { type: 'number', step: '1', inputmode: 'numeric', id: 'run-hr' })
     ]),
+    // v1.33.0: the fast parts' average pace moves the interval range; the watch fills it when the run was an interval
+    // workout on it, otherwise it can be typed
+    (fastField = el('div', { class: 'field', id: 'run-fast-field' }, [el('label', {}, 'Fast parts pace (7:25), if no watch workout'),
+      (f.fast = el('input', { type: 'text', inputmode: 'text', id: 'run-fast', placeholder: 'min:sec per mile', value: r.fastPace ? fmtDuration(r.fastPace) : '' }))])),
     el('div', { class: 'field' }, [el('label', {}, 'Notes'), (f.notes = el('textarea', { rows: 2 }, r.notes || ''))]),
     el('div', { class: 'btn-row' }, [
       el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Cancel'),
@@ -108,6 +115,14 @@ export function runForm(plan, settings, existing, onSaved, preset = {}) {
         const rec = { ...(existing || {}), id: r.id || newId('run'), date: f.date.value || today, type: typeSel.value, planId: planRun ? planRun.id : null, distance: num(f.distance), minutes, rpe: num(f.rpe), hr: num(f.hr), notes: f.notes.value.trim(), appVersion: APP_VERSION };
         rec.week = weekNumber(new Date(rec.date + 'T12:00:00'), settings.startDate);
         rec.pace = paceOf(rec.distance, rec.minutes);
+        // v1.33.0: a typed fast-parts pace counts as that week's planned reps (the watch's own split wins when it has one)
+        const fast = rec.type === 'Intervals' ? parseMinutes(f.fast.value) : null;
+        if (f.fast.value.trim() && rec.type === 'Intervals' && (fast === null || fast < 4 || fast > 15)) { toast('Fast parts pace looks off. Use 7:25.', 3000); return; }
+        if (fast && fast !== rec.fastPace) {
+          const run1 = (plan.runs || []).find(x => x.intervals);
+          const iv = run1 && (run1.intervals.find(i => rec.week >= i.weeks[0] && rec.week <= i.weeks[1]) || run1.intervals[0]);
+          Object.assign(rec, { fastPace: fast, fastReps: rec.fastReps || (iv ? iv.reps : null), fastSeconds: rec.fastSeconds || (iv ? iv.reps * iv.hardMin * 60 : null) });
+        } else if (!fast && rec.type === 'Intervals' && !rec.garminId) Object.assign(rec, { fastPace: null, fastReps: null, fastSeconds: null });
         await putRun(rec);
         await resettle([rec.date, existing && existing.date]);
         closeModal(); toast('Run saved'); onSaved && onSaved(rec);
@@ -115,7 +130,7 @@ export function runForm(plan, settings, existing, onSaved, preset = {}) {
     ])
   ]);
   showModal(form);
-  showPace();
+  showPace(); showFast();
 }
 
 // ---- one run, opened ----
@@ -144,8 +159,12 @@ function compareCard(r, chk, ctx, credits) {
     planCol = col('Plan', '5K', 'check-in, all out');
     youCol = col('You', fk ? fmtSeconds(fk) : 'No 5K time', [r.distance ? `${r.distance} mi` : null, hrText].filter(Boolean).join(' · '));
   } else if (ask.kind === 'intervals') {
+    // v1.33.0: the fast parts as the watch measured them, beside the pace asked (the whole run's pace mixes in the
+    // warm-up and the easy parts, so it says little about the intervals)
+    const fp = fastParts(run, r);
     planCol = col('Plan', `about ${Math.round(chk.planned)} min`, [`${ask.reps} × ${ask.hardMin} min fast`, ask.pace ? `${ask.pace}/mi` : null].filter(Boolean).join(' · '));
-    youCol = col('You', `${Math.round(chk.did)} min`, [pace ? `${fmtDuration(pace)}/mi` : null, hrText].filter(Boolean).join(' · '));
+    youCol = fp ? col('You', `${Math.round(chk.did)} min`, [`${fp.reps} × ${fmtDuration(fp.minutes || 0)} fast`, `${fmtSeconds(fp.pace)}/mi`, r.maxHr ? `max HR ${Math.round(r.maxHr)}` : hrText].filter(Boolean).join(' · '))
+      : col('You', `${Math.round(chk.did)} min`, [pace ? `${fmtDuration(pace)}/mi` : null, hrText].filter(Boolean).join(' · '));
   } else if (ask.kind === 'distance') {
     // the plan's heart rates started on rules.runCheck.hrFrom (v1.22.0); runs before were asked by effort
     const hrFrom = rules.runCheck && rules.runCheck.hrFrom;
@@ -159,13 +178,13 @@ function compareCard(r, chk, ctx, credits) {
   return el('div', { class: 'lift-card rp-compare', id: 'run-compare' }, [
     el('div', { class: 'row lc-top' }, [el('h3', {}, `${shortName(run)} · week ${chk.week}`), checkChip(chk)]),
     el('div', { class: 'rp-vs' }, [planCol, youCol]),
-    el('p', { class: 'muted small rp-why', id: 'run-check' }, verdict(chk, run, r)),
+    el('p', { class: 'muted small rp-why', id: 'run-check' }, verdict(chk, run, r, ask.kind === 'intervals' && isPacedRun(plan, r))),
     el('button', { type: 'button', class: 'link-btn rp-weeks', id: 'run-weeks', onclick: () => openRunDetail(ctx, run.id) }, ['See all 12 weeks', el('span', { class: 'ex-go', 'aria-hidden': 'true' }, chevron())])
   ]);
 }
 
 /** The plan check in words: how much of the ask, the heart rate against the easy range, and that it moves nothing. */
-function verdict(chk, run, r) {
+function verdict(chk, run, r, paced) {
   const said = [];
   if (chk.ratio != null && chk.planned) {
     const pct = Math.round(chk.ratio * 100);
@@ -178,8 +197,41 @@ function verdict(chk, run, r) {
     const hr = Math.round(r.hr);
     said.push(chk.hr.level === 'good' ? `Avg HR ${hr} is in the ${easy[0]}-${easy[1]} easy range.` : `Avg HR ${hr} is ${hr - easy[1]} over the ${easy[0]}-${easy[1]} easy range.`);
   }
-  said.push('The check is only a label: it never changes the plan or a target.');
+  // v1.33.0: on interval runs since paceFromRuns.from the fast parts (and how they felt) do set the next pace
+  said.push(paced ? 'The check is only a label. The fast parts and how they felt set the next interval pace (below).'
+    : 'The check is only a label: it never changes the plan or a target.');
   return said.join(' ');
+}
+
+/**
+ * v1.33.0 (Cameron, Dec 13: "the interval run was easy and I could go for 7:30 pace next time. Ensure that logic is in
+ * moving forward"): Easy / Solid / Hard for the fast parts, what this run did to the interval range, and the next
+ * intervals with their pace. A move over 5% faster waits here for his OK.
+ */
+function feelCard(r, ctx, save) {
+  const { plan, settings, readOnly } = ctx;
+  const all = (ctx.runs || []).some(x => x.id === r.id) ? ctx.runs.map(x => (x.id === r.id ? r : x)) : (ctx.runs || []).concat([r]);
+  const ev = paceEventFor(plan, all, r);
+  const next = nextIntervals(plan, settings, all, new Date());
+  const said = [];
+  if (!r.fastPace) said.push('No fast-part pace from the watch for this run, so it can\'t move your interval pace. Run the intervals as a workout on the watch, or type the fast parts\' pace under Edit.');
+  else if (ev && !ev.used) said.push(`Fast parts ${fmtDuration(r.fastPace)}/mi, but ${ev.why}, so the pace stays.`);
+  else if (ev && !ev.flagged) said.push(`Fast parts ${fmtSeconds(ev.fast)}/mi against ${fmtSeconds(ev.ask.fast)}-${fmtSeconds(ev.ask.slow)} asked: ${ev.why}.`);
+  if (next && next.ask.kind === 'intervals' && next.ask.pace && !(ev && ev.flagged)) said.push(`Next intervals, ${shortDate(next.date)}: ${next.ask.reps} × ${next.ask.hardMin} min at ${next.ask.pace}${next.ask.aim ? `, aim ${fmtSeconds(next.ask.aim)}` : ''}.`);
+  else if (next && next.ask.kind === 'test' && !(ev && ev.flagged)) said.push(`Next is the 5K check-in, ${shortDate(next.date)}: its time sets the paces after it.`);
+  return el('div', { class: 'lift-card rp-feel', id: 'run-feel' }, [
+    el('h3', {}, 'How did the fast parts feel?'),
+    readOnly ? el('p', { class: 'muted' }, r.feel ? (FEELS.find(f => f.id === r.feel) || {}).label : 'Not rated') : el('div', { class: 'tag-row', id: 'run-feel-row' }, FEELS.map(f => el('button', { type: 'button', class: 'tag-btn' + (r.feel === f.id ? ' on' : ''), 'data-feel': f.id, 'aria-pressed': String(r.feel === f.id), onclick: () => save({ feel: r.feel === f.id ? null : f.id, feelFrom: 'run' }) }, [el('b', {}, f.label), el('span', { class: 'muted' }, ` ${f.say}`)]))),
+    ev && ev.flagged ? el('div', { class: 'count-it', id: 'run-pace-check' }, [
+      el('p', { class: 'count-it-head' }, `Check this: ${ev.why}. The interval pace won't move until you say it's right.`),
+      readOnly ? null : el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn small', id: 'run-pace-ok', onclick: () => save({ paceOk: ev.fast }) }, 'The pace is right'),
+        el('button', { class: 'btn small ghost', onclick: () => runForm(plan, settings, r, ctx.refresh) }, 'Fix it')
+      ])
+    ]) : null,
+    el('p', { class: 'muted small', id: 'run-pace-say' }, said.join(' ')),
+    el('p', { class: 'muted small' }, 'Easy aims the next one at the fast end of its range, Hard at the slow end. The range itself moves to the pace you ran when you beat it, and a 5K check-in resets it.')
+  ]);
 }
 
 function runSheet(r, ctx) {
@@ -203,6 +255,7 @@ function runSheet(r, ctx) {
   const openIds = wk >= 1 && wk <= 12 ? weekRuns({ plan, settings, runs: (ctx.runs || []).filter(x => x.id !== r.id), week: wk, today: new Date() }).filter(x => x.status !== 'done').map(x => x.id) : (plan.runs || []).map(x => x.id);
   const credits = !readOnly && needsCredit(r) ? creditOptions(plan, r).filter(run => openIds.includes(run.id)) : [];
   const src = r.source === 'garmin' ? [`Garmin${r.startTime ? `, ${startClock(r.startTime)}` : ''}`, r.name || null].filter(Boolean).join(' · ') : 'Logged by hand';
+  const paced = isPacedRun(plan, r);
   const page = el('div', { class: 'lift run-one', id: 'run-sheet', 'data-id': r.id }, [
     el('div', { class: 'lift-head' }, [
       el('button', { type: 'button', class: 'lift-back', 'aria-label': 'Back to Runs', onclick: () => closeModal() }, '‹'),
@@ -228,10 +281,13 @@ function runSheet(r, ctx) {
     el('div', { class: 'run-stats' }, [
       stat('Distance', r.distance ? `${r.distance} mi` : null), stat('Time', r.minutes ? fmtDuration(r.minutes) : null), stat('Pace', pace ? `${fmtDuration(pace)}/mi` : null),
       stat('5K time', fk ? fmtSeconds(fk) : null),
+      stat('Fast parts', r.fastPace ? `${fmtDuration(r.fastPace)}/mi` : null),
       stat('Avg heart rate', r.hr ? Math.round(r.hr) : null), stat('Max heart rate', r.maxHr ? Math.round(r.maxHr) : null), stat('Climb', r.climbFt ? `${r.climbFt} ft` : null), stat('Cadence', r.cadence ? `${r.cadence} spm` : null)
     ]),
-    readOnly ? (r.rpe ? el('p', {}, `Effort ${r.rpe} of 10`) : null) : el('h3', {}, 'Effort (1 easy, 10 all out)'),
-    readOnly ? null : el('div', { class: 'tag-row', id: 'run-effort-row' }, [3, 4, 5, 6, 7, 8, 9, 10].map(n => el('button', { class: 'tag-btn' + (Number(r.rpe) === n ? ' on' : ''), 'data-rpe': n, onclick: () => save({ rpe: n }) }, String(n)))),
+    // v1.33.0: an interval run asks how the fast parts felt, as a lift's last set does; the answer moves the pace
+    paced ? feelCard(r, ctx, save) : null,
+    paced ? null : (readOnly ? (r.rpe ? el('p', {}, `Effort ${r.rpe} of 10`) : null) : el('h3', {}, 'Effort (1 easy, 10 all out)')),
+    paced || readOnly ? null : el('div', { class: 'tag-row', id: 'run-effort-row' }, [3, 4, 5, 6, 7, 8, 9, 10].map(n => el('button', { class: 'tag-btn' + (Number(r.rpe) === n ? ' on' : ''), 'data-rpe': n, onclick: () => save({ rpe: n }) }, String(n)))),
     readOnly ? null : el('h3', {}, 'Counts as'),
     readOnly ? null : el('div', { class: 'tag-row', id: 'run-type-row' }, plan.runTypes.map(t => el('button', { class: 'tag-btn' + (t === r.type ? ' on' : ''), onclick: () => { const pr = planRunForType(plan, t); save({ type: t, planId: pr ? pr.id : null, typeLocked: true, autoType: false, autoWhy: null }); } }, t))),
     r.notes ? el('p', { class: 'muted' }, r.notes) : null,
@@ -422,6 +478,59 @@ function blockStrip(full, today) {
         el('span', { class: 'rk-num' }, String(w.week))
       ]))),
     el('p', { class: 'muted rk-say', id: 'runs-missed' }, b.missed.length ? `Missed: ${missedText}.` : (planned ? 'None missed so far.' : 'The first runs are this week.'))
+  ]);
+}
+
+// ---- v1.33.0: the weeks ahead (Cameron, Dec 13: "make the bottom an estimated future pace tracker. What is my expected
+// distance and pace targets for intervals and long runs"). One row a week to week 12: the intervals with their pace (from
+// the latest 5K or interval run, runs.js paceAnchors) and the long run's distance (the 10% rule run forward). A week after
+// a 5K check-in still to come shows an estimate: today's range moved on at the plan's steady rate, until that 5K sets it.
+// Long runs carry no pace: they go by heart rate (130-150). ----
+function aheadCard(full, today) {
+  const { plan, settings, runs } = full;
+  const run1 = (plan.runs || []).find(r => r.intervals);
+  const run2 = (plan.runs || []).find(r => r.distance);
+  if (!run1 && !run2) return null;
+  const week = weekNumber(today, settings.startDate);
+  const ip = run1 ? intervalPlan(plan, settings, runs, run1, today) : [];
+  const lp = run2 ? longRunPlan(plan, settings, runs, run2, today) : [];
+  const thisWeekDone = [ip[week - 1], lp[week - 1]].filter(Boolean).every(x => x.done);
+  const first = Math.max(1, week + (thisWeekDone ? 1 : 0));
+  if (first > 12) return null;
+  const est = ip.find(x => x.week >= first && x.est);
+  const rows = [];
+  for (let w = first; w <= 12; w++) {
+    const i = ip[w - 1], l = lp[w - 1];
+    const ivCell = !i ? el('span', { class: 'muted' }, '–')
+      : (i.kind === 'test' ? el('span', { class: 'wa-iv' }, [el('span', { class: 'run-dot t-fk', 'aria-hidden': 'true' }), el('b', {}, '5K check-in')])
+        : el('span', { class: 'wa-iv' }, [
+          el('span', { class: 'wa-what' }, i.done ? `${i.text} ✓` : i.text),
+          i.pace ? el('b', { class: 'wa-pace' }, i.pace) : (i.est ? el('b', { class: 'wa-pace est', title: `Estimate: your week ${i.waitsFor} 5K sets it` }, `~${i.est.text}`) : el('span', { class: 'muted' }, 'from your 5K'))
+        ]));
+    const lrCell = !l ? el('span', { class: 'muted' }, '–') : el('span', { class: 'wa-lr' }, [el('b', {}, `${l.miles} mi`), l.done ? el('span', { class: 'muted' }, ' ✓') : null]);
+    rows.push(el('div', { class: 'wa-row' + (w === week ? ' now' : '') + (i && i.est ? ' est' : ''), role: 'row', 'data-week': w }, [
+      el('span', { class: 'wa-wk', role: 'cell' }, [el('b', {}, String(w)), el('span', { class: 'muted' }, shortDate(i ? i.date : weekRange(settings, w).start))]),
+      el('span', { role: 'cell' }, ivCell),
+      el('span', { role: 'cell' }, lrCell)
+    ]));
+  }
+  const hr = run2 && run2.hr && run2.hr.easy;
+  const next5k = ip.find(x => x.week >= first && x.kind === 'test');
+  return el('div', { class: 'card wa-card', id: 'runs-ahead' }, [
+    el('div', { class: 'row runs-week-head' }, [el('h3', {}, 'Weeks ahead'), el('span', { class: 'muted head-note' }, 'pace per mile for the fast parts')]),
+    el('div', { class: 'wa-table', role: 'table', 'aria-label': 'Weeks ahead: intervals and long run' }, [
+      el('div', { class: 'wa-row head', role: 'row' }, [
+        el('span', { role: 'columnheader' }, 'Week'),
+        el('span', { role: 'columnheader' }, [el('span', { class: 'run-dot t-iv', 'aria-hidden': 'true' }), 'Intervals']),
+        el('span', { role: 'columnheader' }, [el('span', { class: 'run-dot t-lr', 'aria-hidden': 'true' }), 'Long run'])
+      ]),
+      ...rows
+    ]),
+    el('p', { class: 'muted small wa-say', id: 'runs-ahead-say' }, [
+      'Interval paces move after each interval run you rate (and the fast parts your watch measures), and with each 5K check-in.',
+      est && next5k ? ` After the ${shortDate(next5k.date)} 5K they are estimates (~): steady progress of ${Math.round(((run1.projection || {}).perWeek || {}).steady * 1000) / 10}% a week, until that 5K sets them.` : '',
+      hr ? ` Long runs have no pace target: heart rate ${hr[0]}-${hr[1]} sets it. Distances assume each one is done; a missed one holds the next.` : ''
+    ].join(''))
   ]);
 }
 
@@ -672,11 +781,12 @@ export async function renderRunsTab(view, ctx) {
 
   const main = el('div', { class: 'runs-main' });
   const side = el('div', { class: 'runs-side' });
+  const foot = el('div', { class: 'runs-foot' });
   view.appendChild(el('div', { class: 'runs-cols' }, [main, side]));
+  view.appendChild(foot);
 
-  // 1. the goals, then 2 and 3. this week with its strip and the next run
-  const goals = goalCard(full, today);
-  if (goals) main.appendChild(goals);
+  // 2 and 3. this week with its strip and the next run (v1.33.0: the goals moved to the bottom, Cameron Dec 13: "lets put
+  // the goals at the bottom dont need them at the top")
   if (week >= 1 && week <= 12) main.appendChild(weekCard(full, week, today));
   if (week >= 1) main.appendChild(blockStrip(full, today));
   else main.appendChild(el('div', { class: 'card', id: 'runs-week' }, [el('h3', {}, 'The plan\'s runs'), ...plan.runs.map(r => el('p', { class: 'muted' }, [el('b', {}, `${r.name}. `), r.note]))]));
@@ -691,6 +801,11 @@ export async function renderRunsTab(view, ctx) {
 
   // 4. every run by week, Garmin's line under them
   side.appendChild(listCard(full, linked && garmin.lastError ? null : gRow));
+
+  // v1.33.0: at the bottom, the weeks ahead and the goals
+  if (week <= 12) { const ahead = aheadCard(full, today); if (ahead) foot.appendChild(ahead); }
+  const goals = goalCard(full, today);
+  if (goals) foot.appendChild(goals);
 
   // look for a newer Garmin file when the tab opens (at most once a minute; the file is small). The phone adds
   // what is new; a computer only notes that the file is there.

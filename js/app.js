@@ -7,13 +7,13 @@ import { Player, playTones } from './player.js';
 import { learnPacing, pacingLines, pacingConfig } from './pacing.js';
 import { saveSession, renderSummary, renderReview, setsTable, rateUnratedButton, gymSecondsOf, pausedInGym, isUnchecked, fmtLong } from './logger.js';
 import { epley, targetFromBenchmark, estimateStart, incrementFor, heavyStartDue, heavyStartTarget, flatWords, stalledLifts, progressBias } from './progression.js';
-import { getTargets, setTarget, setTargets, replaceTarget, getSessions, getRuns, deleteSession, putSession, getInProgress, clearInProgress, getPendingReview, setPendingReview, clearPendingReview, getSettings, saveSettings, setSettingsDefaults, wipeAll, getPairTotals, setPairTotals, pairWeightsOnFile, doublePairWeights, kvGet, getCheckins, addCheckin, getCoachApplied, setCoachApplied, newId } from './store.js';
+import { getTargets, setTarget, setTargets, replaceTarget, getSessions, getRuns, putRun, deleteSession, putSession, getInProgress, clearInProgress, getPendingReview, setPendingReview, clearPendingReview, getSettings, saveSettings, setSettingsDefaults, wipeAll, getPairTotals, setPairTotals, pairWeightsOnFile, doublePairWeights, kvGet, getCheckins, addCheckin, getCoachApplied, setCoachApplied, newId } from './store.js';
 import { backupNow, downloadBackup, restoreFromFile, exportExcel } from './export.js';
 import { renderArchitecture } from './architecture.js';
 import { renderProgress } from './progress.js';
 import { weekOwed, owedLines, buildCatchUpSession, slackDays } from './catchup.js';
 import { renderRunsTab, runForm, openRunText, countItBlock } from './runs-view.js';
-import { weekRuns, runLine, openRunDays } from './runs.js';
+import { weekRuns, runLine, openRunDays, runCheckinSay } from './runs.js';
 import { importFromGarmin } from './garmin.js';
 import { getSync, saveSync, clearSync, parseRepo, checkAccess, pushNow, pullNow, pullCoach, startAutoSync, setupLink, readSetupLink, SYNC_FILE, queueFoodOp, foodOutboxState, pullFoodInbox, sendFoodOps } from './sync.js';
 import { renderPlan } from './plan-view.js';
@@ -1409,14 +1409,20 @@ async function saveLiftGoal(id, goal) {
 async function sendCheckin(input) {
   const settings = await getSettings();
   const targets = await getTargets();
+  let runs = await getRuns();
   const c = { id: newId('chk'), at: new Date().toISOString(), ...input };
-  const changes = changesFor(c, { plan: D.plan, rules: D.rules, targets, restAdjust: settings.restAdjust });
+  const changes = changesFor(c, { plan: D.plan, rules: D.rules, targets, restAdjust: settings.restAdjust, runs });
   for (const ch of changes) {
     if (ch.kind === 'weight') await setTarget(ch.exerciseId, { weight: ch.to, source: 'coach', updated: c.at });
-    else await saveSettings({ restAdjust: { [ch.key]: ch.to } });
+    else if (ch.kind === 'runFeel') {
+      // v1.33.0: a run check-in's feel is saved on the run, where it moves the interval pace
+      const r = runs.find(x => x.id === ch.runId);
+      if (r) { await putRun({ ...r, feel: ch.to, feelFrom: 'checkin' }); runs = runs.map(x => (x.id === r.id ? { ...r, feel: ch.to, feelFrom: 'checkin' } : x)); }
+    } else await saveSettings({ restAdjust: { [ch.key]: ch.to } });
   }
   c.changes = changes;
-  c.reply = replyFor(c, changes, D.plan);
+  const aboutRun = c.runId ? runs.find(x => x.id === c.runId) : null;
+  c.reply = replyFor(c, changes, D.plan, { runSay: aboutRun ? runCheckinSay(D.plan, { ...settings, startDate: settings.startDate || D.plan.startDate }, runs, aboutRun, new Date()) : '' });
   await addCheckin(c);
   toast(changes.length ? 'Sent. Plan nudged.' : 'Sent');
   renderPlanTab();

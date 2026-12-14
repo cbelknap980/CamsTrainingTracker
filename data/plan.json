@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.12",
+  "planVersion": "1.13",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -1241,7 +1241,7 @@
       "day": "Tuesday",
       "type": "Intervals",
       "plannedMinutes": 35,
-      "note": "Warm up with 5 min easy jogging. Then rounds of fast and easy: weeks 1-4, 5 x 2 min fast / 2 min easy; weeks 5-8, 5 x 3 / 2; weeks 9-12, 4 x 4 / 2-3. Run the fast parts by pace. Until your first 5K check-in: 7:45-8:15 per mile for 2 min, 8:00-8:25 for 3 min, 8:10-8:35 for 4 min. After it, the paces come from your latest 5K (Daniels' interval pace), so they get faster as you do. Heart rate is the check: it should reach 170-180 by the end of each fast part, 90-95% of a 31-year-old's max of about 189 (it lags, so it is still climbing in the first minute). Over 180 before the end means ease off a little. Easy is a jog or a walk until heart rate is under 160. Cool down with 3 min easy, then the stretch block. Weeks 3, 7 and 12: a 5K check-in instead, about every 4-5 weeks, measured against a fit 31-year-old's 23:00.",
+      "note": "Warm up with 5 min easy jogging. Then rounds of fast and easy: weeks 1-4, 5 x 2 min fast / 2 min easy; weeks 5-8, 5 x 3 / 2; weeks 9-12, 4 x 4 / 2-3. Run the fast parts by pace. Until your first 5K check-in: 7:45-8:15 per mile for 2 min, 8:00-8:25 for 3 min, 8:10-8:35 for 4 min. After that, the paces come from your latest 5K (Daniels' interval pace) or, between check-ins, from the fast parts of your last interval run on the watch, so they get faster as you do. How the fast parts felt picks where in the range to aim: Easy, the fast end; Hard, the slow end. Heart rate is the check: it should reach 170-180 by the end of each fast part, 90-95% of a 31-year-old's max of about 189 (it lags, so it is still climbing in the first minute). Over 180 before the end means ease off a little. Easy is a jog or a walk until heart rate is under 160. Cool down with 3 min easy, then the stretch block. Weeks 3, 7 and 12: a 5K check-in instead, about every 4-5 weeks, measured against a fit 31-year-old's 23:00.",
       "effort": "fast by pace, heart rate as the check",
       "warmupMin": 5,
       "cooldownMin": 3,
@@ -1313,6 +1313,13 @@
         }
       ],
       "testsWhy": "Every 4-5 weeks (Cameron, Nov 26: regular 5K check-ins that update the plan). McMillan: recalculate training paces about every 4-8 weeks. VDOT O2 (Daniels): update paces from a recent race or time trial, otherwise about 1 VDOT point every 4-6 weeks. A 5K time trial varies about 1% test to test (Sunderland parkrun study: typical error 14.7 s, CV 0.95%), so 2 weeks of gains would hide in the noise; 4-5 weeks of interval training should show 2-4%.",
+      "paceFromRuns": {
+        "on": true,
+        "from": "2026-12-13",
+        "step": 5,
+        "maxChange": 0.05,
+        "why": "Cameron, Dec 13: after an interval run that felt easy he asked for 7:30 next time and for run feedback to move the targets from then on. Between 5K check-ins the range follows the fast parts the watch measured (Garmin's interval split): faster than the slow end of the ask and not rated Hard, the range moves so its fast end is the pace he ran, never past it, because Daniels (VDOT O2) trains at current fitness, not goal fitness, and moves paces only on proof (a race, or workouts that have become controlled and easy). How it felt picks where to aim inside the range, as McMillan's ranges do: the fast end on a day you feel great, the slow end when tired. Easy with heart rate never over the top of its range starts the range 5 s faster; Hard holds it, and Hard short of the pace eases it 5 s. Heart rate stays the check at the end of each fast part (Helgerud 2007; Buchheit & Laursen 2013: several minutes a session above 90% of VO2max). A move over 5% faster than the ask waits for his OK, like a 5K (his Nov 19 rule on numbers that look wrong). The newest of a good 5K and an interval run sets the range; the 5K is the stronger test. Counts interval runs from Dec 13, so the paces shown for earlier weeks stay what the app asked then."
+      },
       "paceFrom5k": {
         "upper": 1.0,
         "lower": 0.97,

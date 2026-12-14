@@ -6,7 +6,7 @@ import { epley } from './progression.js';
 import { el, infoBtn } from './ui.js';
 import { fmtWeight, fmtDate, weekNumber, phaseForWeek, parseISODate, roundEst } from './data.js';
 import { owedSetsFor, CATCHUP_ID } from './catchup.js';
-import { weekRuns, weeklyMiles, countsMiles, fmtDuration, paceOf } from './runs.js';
+import { weekRuns, weeklyMiles, countsMiles, fmtDuration, paceOf, fiveKTests, countsFor } from './runs.js';
 
 const WEEKS = 12;
 const isWork = st => !st.ramp && st.done && !st.skipped;
@@ -201,33 +201,45 @@ export function tooltip(wrap) {
 
 /** One series over time: 2px line, ringed dots, value at the end, crosshair and tooltip on hover or focus. */
 function lineChart(points, label) {
+  return seriesChart(points, {
+    label, value: p => p.e1rm, fmt: v => `${v}`, unit: ' lb',
+    tip: p => [`${fmtDate(p.date)} · week ${p.week}`, `best set ${fmtWeight(p.weight)} lb × ${p.reps}`]
+  });
+}
+
+/**
+ * v1.33.0: the same chart for any series: o.value(p) the number, o.fmt(v) how it reads, o.invert draws lower values
+ * higher (a pace: faster is up), o.step the tick step, o.tip(p) the tooltip's lines, o.unit after the value in the tip.
+ */
+function seriesChart(points, o) {
+  const val = o.value, fmt = o.fmt || (v => `${v}`);
   const W = 320, H = 132, L = 36, R = 44, T = 12, B = 22;
   const wrap = el('div', { class: 'viz' });
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${label}: ${points.map(p => `${shortDate(p.date)} ${p.e1rm} lb`).join(', ')}` });
-  const ticks = yTicks(points.map(p => p.e1rm));
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label}: ${points.map(p => `${shortDate(p.date)} ${fmt(val(p))}${o.unit || ''}`).join(', ')}` });
+  const ticks = yTicks(points.map(val), o.step || 5);
   const t0 = parseISODate(points[0].date).getTime();
   const t1 = parseISODate(points[points.length - 1].date).getTime();
   const x = p => (t1 === t0 ? (L + W - R) / 2 : L + (parseISODate(p.date).getTime() - t0) * (W - L - R) / (t1 - t0));
-  const y = v => H - B - (v - ticks[0]) * (H - T - B) / (ticks[2] - ticks[0]);
+  const y = v => (o.invert ? T + (v - ticks[0]) * (H - T - B) / (ticks[2] - ticks[0]) : H - B - (v - ticks[0]) * (H - T - B) / (ticks[2] - ticks[0]));
   ticks.forEach(t => {
     root.appendChild(svg('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: 'viz-grid' }));
-    root.appendChild(svg('text', { x: L - 6, y: y(t) + 3.5, 'text-anchor': 'end', class: 'viz-axis' }, `${t}`));
+    root.appendChild(svg('text', { x: L - 6, y: y(t) + 3.5, 'text-anchor': 'end', class: 'viz-axis' }, fmt(t)));
   });
   root.appendChild(svg('text', { x: x(points[0]), y: H - 6, 'text-anchor': points.length > 1 ? 'start' : 'middle', class: 'viz-axis' }, shortDate(points[0].date)));
   if (points.length > 1) root.appendChild(svg('text', { x: x(points[points.length - 1]), y: H - 6, 'text-anchor': 'end', class: 'viz-axis' }, shortDate(points[points.length - 1].date)));
   const cross = svg('line', { y1: T, y2: H - B, class: 'viz-cross', visibility: 'hidden' });
   root.appendChild(cross);
-  if (points.length > 1) root.appendChild(svg('path', { d: points.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(p.e1rm).toFixed(1)}`).join(' '), class: 'viz-line' }));
-  const dots = points.map(p => { const c = svg('circle', { cx: x(p), cy: y(p.e1rm), r: 4, class: 'viz-dot' }); root.appendChild(c); return c; });
+  if (points.length > 1) root.appendChild(svg('path', { d: points.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(val(p)).toFixed(1)}`).join(' '), class: 'viz-line' }));
+  const dots = points.map(p => { const c = svg('circle', { cx: x(p), cy: y(val(p)), r: 4, class: 'viz-dot' }); root.appendChild(c); return c; });
   const lastP = points[points.length - 1];
-  root.appendChild(svg('text', { x: x(lastP) + 9, y: y(lastP.e1rm) + 4, class: 'viz-value' }, `${lastP.e1rm}`));
+  root.appendChild(svg('text', { x: x(lastP) + 9, y: y(val(lastP)) + 4, class: 'viz-value' }, fmt(val(lastP))));
   wrap.appendChild(root);
   const tip = tooltip(wrap);
   const pick = i => {
     const p = points[i];
     cross.setAttribute('x1', x(p)); cross.setAttribute('x2', x(p)); cross.setAttribute('visibility', 'visible');
     dots.forEach((d, j) => d.setAttribute('r', j === i ? 5.5 : 4));
-    tip.show(x(p) / W, `${p.e1rm} lb`, [`${fmtDate(p.date)} · week ${p.week}`, `best set ${fmtWeight(p.weight)} lb × ${p.reps}`]);
+    tip.show(x(p) / W, `${fmt(val(p))}${o.unit || ''}`, o.tip ? o.tip(p) : [fmtDate(p.date)]);
   };
   const clear = () => { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('r', 4)); tip.hide(); };
   const nearest = ev => {
@@ -242,12 +254,54 @@ function lineChart(points, label) {
   root.addEventListener('pointerleave', clear);
   // keyboard: each point takes focus and shows the same readout
   points.forEach((p, i) => {
-    const hit = svg('circle', { cx: x(p), cy: y(p.e1rm), r: 13, class: 'viz-hit', tabindex: 0, 'aria-label': `${shortDate(p.date)}: ${p.e1rm} lb` });
+    const hit = svg('circle', { cx: x(p), cy: y(val(p)), r: 13, class: 'viz-hit', tabindex: 0, 'aria-label': `${shortDate(p.date)}: ${fmt(val(p))}${o.unit || ''}` });
     hit.addEventListener('focus', () => pick(i));
     hit.addEventListener('blur', clear);
     root.appendChild(hit);
   });
   return wrap;
+}
+
+/** v1.33.0: a small trend line for a folded row: the points scaled into 64 x 22 (lower is better when invert). */
+function sparkline(values, invert = false) {
+  const v = values.filter(n => n != null);
+  if (v.length < 2) return null;
+  const W = 64, H = 22, P = 3;
+  const lo = Math.min(...v), hi = Math.max(...v);
+  const y = n => (hi === lo ? H / 2 : (invert ? P + (n - lo) * (H - 2 * P) / (hi - lo) : H - P - (n - lo) * (H - 2 * P) / (hi - lo)));
+  const x = i => P + i * (W - 2 * P) / (v.length - 1);
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'spark', 'aria-hidden': 'true' });
+  g.appendChild(svg('path', { d: v.map((n, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join(' '), class: 'spark-line' }));
+  g.appendChild(svg('circle', { cx: x(v.length - 1), cy: y(v[v.length - 1]), r: 2.4, class: 'spark-dot' }));
+  return g;
+}
+
+// v1.33.0 (Cameron, Dec 13: "make the strength sections for weight collapsible"): which folded rows are open, kept
+// while the app is open; all start closed so the page is a list of lifts and runs first
+const openFolds = new Set();
+
+/**
+ * v1.33.0: one folded row: name, a small trend line, the number now and its change; a tap opens the chart under it.
+ * o = { key, name, now, unit, change, dir: 'up' | 'down' | null, spark, body: () => node, more: { label, onClick } }
+ */
+function foldCard(o) {
+  const open = openFolds.has(o.key);
+  const body = el('div', { class: 'fold-body', id: `fold-${o.key}`, hidden: !open });
+  if (open) body.appendChild(o.body());
+  const head = el('button', { type: 'button', class: 'fold-head', 'aria-expanded': String(open), 'aria-controls': `fold-${o.key}`, onclick: () => {
+    const now = !openFolds.has(o.key);
+    if (now) { openFolds.add(o.key); if (!body.firstChild) body.appendChild(o.body()); } else openFolds.delete(o.key);
+    body.hidden = !now;
+    head.setAttribute('aria-expanded', String(now));
+    card.classList.toggle('open', now);
+  } }, [
+    el('span', { class: 'fold-name' }, [el('b', {}, o.name), el('span', { class: 'fold-change' + (o.dir ? ` ${o.dir}` : '') }, o.change || '')]),
+    el('span', { class: 'fold-spark' }, o.spark || ''),
+    el('span', { class: 'fold-now' }, [o.now, o.unit ? el('small', {}, o.unit) : null]),
+    el('span', { class: 'fold-chev', 'aria-hidden': 'true' }, '›')
+  ]);
+  const card = el('div', { class: 'fold-card' + (open ? ' open' : '') + (o.cls ? ` ${o.cls}` : ''), 'data-fold': o.key, ...(o.data || {}) }, [head, body]);
+  return card;
 }
 
 /**
@@ -332,24 +386,76 @@ function statusCard(a, plan, runs, ra, rs) {
 function strengthCard(s, target, onOpen) {
   const up = s.delta > 0, flat = s.delta === 0;
   const one = s.points.length < 2;
-  const change = one ? `estimated 1RM from ${shortDate(s.points[0].date)}` : (flat ? 'no change since the first session' : `${up ? '+' : '−'}${Math.abs(s.delta)} lb (${up ? '+' : '−'}${Math.abs(s.pct)}%) since ${shortDate(s.points[0].date)}`);
+  const change = one ? `from ${shortDate(s.points[0].date)}` : (flat ? 'no change yet' : `${up ? '↑' : '↓'} ${Math.abs(s.delta)} lb since ${shortDate(s.points[0].date)}`);
   // v1.9: with one session a chart is a lone dot, so show the set it came from and what is next instead
   const p = s.points[0];
-  const baseline = one ? el('div', { class: 'baseline-box' }, [
-    el('div', {}, [el('div', { class: 'label' }, 'Best set'), el('div', { class: 'baseline-num' }, `${fmtWeight(p.weight)} × ${p.reps}`)]),
-    el('div', {}, [el('div', { class: 'label' }, 'Next time'), el('div', { class: 'baseline-num' }, target && target.weight != null ? `${fmtWeight(target.weight)} × ${target.reps != null ? target.reps : '–'}` : '–')])
-  ]) : null;
-  const card = el('div', { class: 'card strength-card' + (onOpen ? ' tappable' : ''), 'data-ex': s.id, ...(onOpen ? { tabindex: 0, role: 'button', 'aria-label': `${s.name}: every set` } : {}) }, [
-    el('div', { class: 'row' }, [el('b', {}, s.name), el('span', { class: 'e1rm-now' }, [`${s.last}`, el('small', {}, ' lb')])]),
-    el('div', { class: 'muted change' + (!one && !flat ? (up ? ' up' : ' down') : '') }, [!one && !flat ? el('span', { class: 'arrow' }, up ? '↑ ' : '↓ ') : null, change]),
-    one ? baseline : lineChart(s.points, `${s.name} estimated 1RM`),
-    one ? el('div', { class: 'muted card-foot' }, 'The trend line starts with the second session.') : null
+  const body = () => el('div', {}, [
+    one ? el('div', { class: 'baseline-box' }, [
+      el('div', {}, [el('div', { class: 'label' }, 'Best set'), el('div', { class: 'baseline-num' }, `${fmtWeight(p.weight)} × ${p.reps}`)]),
+      el('div', {}, [el('div', { class: 'label' }, 'Next time'), el('div', { class: 'baseline-num' }, target && target.weight != null ? `${fmtWeight(target.weight)} × ${target.reps != null ? target.reps : '–'}` : '–')])
+    ]) : lineChart(s.points, `${s.name} estimated 1RM`),
+    one ? el('div', { class: 'muted card-foot' }, 'The trend line starts with the second session.') : null,
+    onOpen ? el('button', { type: 'button', class: 'link-btn fold-more', 'data-sets': s.id, onclick: () => onOpen(s.id) }, 'Every set') : null
   ]);
-  if (onOpen) {
-    card.addEventListener('click', e => { if (!e.target.closest('.viz-hit')) onOpen(s.id); });
-    card.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); onOpen(s.id); } });
-  }
-  return card;
+  // the old card's attributes stay, so a tap on the row is still "this lift"
+  return foldCard({ key: `lift:${s.id}`, cls: 'strength-card', data: { 'data-ex': s.id }, name: s.name, now: `${s.last}`, unit: ' lb', change, dir: !one && !flat ? (up ? 'up' : 'down') : null, spark: sparkline(s.points.map(x => x.e1rm)), body });
+}
+
+/**
+ * v1.33.0 (Cameron, Dec 13: "add a run section and also put progress"): the runs as folded rows like the lifts: the
+ * 5K check-ins against the goal, the intervals' fast parts (the pace the watch measured), the long run's distance and
+ * the miles per week. Pure: the numbers come from runs.js.
+ */
+export function runProgress(runs, plan, settings, rules) {
+  const run1 = (plan.runs || []).find(r => r.intervals);
+  const run2 = (plan.runs || []).find(r => r.distance);
+  const byDate = (a, b) => (`${a.date} ${a.startTime || ''}` < `${b.date} ${b.startTime || ''}` ? -1 : 1);
+  const list = (runs || []).filter(r => r && r.date && r.date >= settings.startDate).sort(byDate);
+  const tests = run1 ? fiveKTests(list, run1.fiveKCheck).filter(t => !t.flagged) : [];
+  const intervals = run1 ? list.filter(r => countsFor(plan, r, run1) && r.type === run1.type && r.fastPace).map(r => ({ date: r.date, week: r.week, pace: Math.round(r.fastPace * 60), reps: r.fastReps, each: r.fastSeconds && r.fastReps ? r.fastSeconds / r.fastReps / 60 : null, maxHr: r.maxHr, feel: r.feel || null })) : [];
+  const longs = run2 ? list.filter(r => countsFor(plan, r, run2) && r.distance && countsMiles(rules, r.type)).map(r => ({ date: r.date, week: r.week, miles: r.distance, hr: r.hr, pace: r.pace })) : [];
+  return { tests, goal: run1 && run1.goal ? run1.goal.fiveK : null, intervals, longs, cap: run2 && run2.distance ? run2.distance.capMiles : null };
+}
+
+function runSection(rp, rs, current, onRuns) {
+  const pace = sec => fmtDuration(sec / 60);
+  const cards = [];
+  // 5K
+  const t = rp.tests;
+  const last5 = t[t.length - 1];
+  cards.push(foldCard({ key: 'run:5k', name: '5K', now: last5 ? pace(last5.seconds) : 'No time yet', change: last5 && t.length > 1 ? `${last5.seconds <= t[0].seconds ? '↑ ' : '↓ '}${pace(Math.abs(t[0].seconds - last5.seconds))} ${last5.seconds <= t[0].seconds ? 'faster' : 'slower'} since ${shortDate(t[0].date)}` : (rp.goal ? `goal ${rp.goal}` : ''), dir: last5 && t.length > 1 ? (last5.seconds <= t[0].seconds ? 'up' : 'down') : null, spark: sparkline(t.map(x => x.seconds), true), body: () => (t.length > 1
+    ? seriesChart(t.map(x => ({ ...x })), { label: '5K check-ins', value: p => Math.round(p.seconds / 60 * 10) / 10, fmt: v => pace(v * 60), invert: true, step: 1, tip: p => [fmtDate(p.date)] })
+    : el('p', { class: 'muted', style: 'margin:0' }, last5 ? `One check-in so far: ${pace(last5.seconds)} on ${fmtDate(last5.date)}. The line starts with the second.${rp.goal ? ` Goal ${rp.goal}.` : ''}` : `No 5K check-in logged yet. Each one sets your interval paces${rp.goal ? `; the goal is ${rp.goal}` : ''}. The dates are on the Runs tab.`)) }));
+  // intervals: the fast parts
+  const iv = rp.intervals;
+  const lastIv = iv[iv.length - 1];
+  // a pace within 1% of the first is the same run to run (watch and conditions), so it reads as level, not up or down
+  const ivSame = iv.length > 1 && Math.abs(iv[0].pace - lastIv.pace) <= iv[0].pace * 0.01;
+  cards.push(foldCard({ key: 'run:iv', name: 'Interval pace', now: lastIv ? pace(lastIv.pace) : '–', unit: lastIv ? ' /mi' : '', change: lastIv ? (iv.length > 1 ? (ivSame ? `about the same as ${shortDate(iv[0].date)}` : `${lastIv.pace <= iv[0].pace ? '↑' : '↓'} ${Math.abs(iv[0].pace - lastIv.pace)} s ${lastIv.pace <= iv[0].pace ? 'faster' : 'slower'} since ${shortDate(iv[0].date)}`) : `fast parts, ${shortDate(lastIv.date)}`) : 'fast parts, from the watch', dir: iv.length > 1 && !ivSame ? (lastIv.pace <= iv[0].pace ? 'up' : 'down') : null, spark: sparkline(iv.map(x => x.pace), true), body: () => (iv.length
+    ? el('div', {}, [
+      iv.length > 1 ? seriesChart(iv, { label: 'Interval fast parts, pace per mile', value: p => p.pace, fmt: v => pace(v), invert: true, step: 10, unit: ' /mi', tip: p => [`${fmtDate(p.date)}${p.reps ? ` · ${p.reps} × ${fmtDuration(p.each || 0)}` : ''}`, `${p.maxHr ? `max HR ${Math.round(p.maxHr)}` : ''}${p.feel ? ` · ${p.feel}` : ''}`] }) : null,
+      el('p', { class: 'muted small', style: 'margin:6px 0 0' }, `Average pace of the fast parts, as your watch measured them when the run was an interval workout on it.${iv.length === 1 ? ` One so far: ${pace(lastIv.pace)} on ${fmtDate(lastIv.date)}.` : ''}`)
+    ])
+    : el('p', { class: 'muted', style: 'margin:0' }, 'No interval run with fast parts from the watch yet. Run the intervals as a workout on the watch and their pace shows here.')) }));
+  // long run
+  const lr = rp.longs;
+  const lastLr = lr[lr.length - 1];
+  cards.push(foldCard({ key: 'run:lr', name: 'Long run', now: lastLr ? `${Math.round(lastLr.miles * 100) / 100}` : '–', unit: lastLr ? ' mi' : '', change: lastLr ? (lr.length > 1 ? `${lastLr.miles >= lr[0].miles ? '↑' : '↓'} ${Math.round(Math.abs(lastLr.miles - lr[0].miles) * 100) / 100} mi since ${shortDate(lr[0].date)}` : `goal ${rp.cap} mi`) : (rp.cap ? `goal ${rp.cap} mi` : ''), dir: lr.length > 1 ? (lastLr.miles >= lr[0].miles ? 'up' : 'down') : null, spark: sparkline(lr.map(x => x.miles)), body: () => (lr.length > 1
+    ? el('div', {}, [seriesChart(lr, { label: 'Long run miles', value: p => Math.round(p.miles * 10) / 10, step: 1, unit: ' mi', tip: p => [fmtDate(p.date), [p.pace ? `${fmtDuration(p.pace)}/mi` : null, p.hr ? `avg HR ${Math.round(p.hr)}` : null].filter(Boolean).join(' · ')] }),
+      rp.cap ? el('p', { class: 'muted small', style: 'margin:6px 0 0' }, `Goal ${rp.cap} mi by week 12. Each long run is at most 10% past your longest run in the 30 days before it.`) : null])
+    : el('p', { class: 'muted', style: 'margin:0' }, lastLr ? `One so far: ${lastLr.miles} mi on ${fmtDate(lastLr.date)}${lastLr.pace ? `, ${fmtDuration(lastLr.pace)}/mi` : ''}.` : 'No long run logged yet.')) }));
+  // miles per week
+  // the number is this week's miles; the block's total sits under the name, the weeks in the sparkline
+  const wkNow = rs ? rs.weeks[Math.max(0, Math.min(rs.weeks.length, current) - 1)] : null;
+  if (rs) cards.push(foldCard({ key: 'run:miles', name: 'Miles this week', now: `${wkNow ? Math.round(wkNow.miles * 10) / 10 : 0}`, unit: ' mi', change: `${rs.miles} mi in ${rs.count} ${rs.count === 1 ? 'run' : 'runs'} so far`, spark: sparkline(rs.weeks.slice(0, Math.max(2, Math.min(12, current))).map(w => w.miles)), body: () => el('div', {}, [
+    weekBars(rs.weeks, current, { value: r => r.miles, what: 'mi', title: 'Miles per week', step: 5, sub: r => `week ${r.week} · ${r.runs} ${r.runs === 1 ? 'run' : 'runs'}` }),
+    el('p', { class: 'muted small', style: 'margin:6px 0 0' }, 'Miles you logged or imported from Garmin, by plan week. Bike and ski days count as a run done but not as miles.')
+  ]) }));
+  return el('section', { id: 'run-progress' }, [
+    el('h2', { class: 'section-title' }, ['Runs', infoBtn('Runs', 'Your 5K check-ins, the pace of your intervals\' fast parts, your long runs and the miles each week. Tap a row for its chart. Every run is on the Runs tab.')]),
+    el('div', { class: 'card fold-list', id: 'run-folds' }, cards),
+    onRuns ? el('button', { type: 'button', class: 'link-btn', id: 'run-progress-open', onclick: onRuns }, 'Open the Runs tab') : null
+  ]);
 }
 
 /** v1.9: sets per muscle group this week against what the plan holds, with the 10-set mark. */
@@ -377,22 +483,6 @@ function muscleCard(rows, week, muscles) {
   ]);
 }
 
-/** v1.18: running on the Progress page: miles per week, and the totals behind them. */
-function runCard(rs, current, onOpen) {
-  const fact = (label, value) => el('div', { class: 'run-stat' }, [el('span', {}, label), el('b', {}, value)]);
-  return el('div', { class: 'card', id: 'run-progress' }, [
-    el('h3', {}, ['Running: miles per week', infoBtn('Running', 'Miles you logged or imported from Garmin, by plan week. Bike and ski days count as a run done but not as miles. Every run is on the Runs tab.')]),
-    weekBars(rs.weeks, current, { value: r => r.miles, what: 'mi', title: 'Miles per week', step: 5, sub: r => `week ${r.week} · ${r.runs} ${r.runs === 1 ? 'run' : 'runs'}` }),
-    el('div', { class: 'run-stats', style: 'margin-top:10px' }, [
-      fact('Runs', `${rs.count}`),
-      fact('Miles', `${rs.miles}`),
-      rs.longest ? fact('Longest', `${Math.round(rs.longest.distance * 10) / 10} mi`) : null,
-      rs.latestPace && rs.latestPace.pace ? fact('Latest pace', `${fmtDuration(rs.latestPace.pace)}/mi`) : null
-    ]),
-    onOpen ? el('button', { type: 'button', class: 'link-btn', id: 'run-progress-open', onclick: onOpen }, 'Open the Runs tab') : null
-  ]);
-}
-
 /**
  * Draw the Progress page. `data` = { plan, rules, settings, sessions, runs, today }; `opts.onLoadBackup(file)` is
  * offered when the app is not installed (a computer browser), so the phone's backup can be opened there.
@@ -417,7 +507,7 @@ export function renderProgress(view, data, opts = {}) {
   const week = weekNumber(today, settings.startDate);
   if (!sessions.length) {
     view.appendChild(el('div', { class: 'card' }, [el('h2', {}, 'No workouts logged yet'), el('p', { class: 'muted', style: 'margin:0' }, 'After the first saved session this page shows your 12-week status, strength trend per lift and personal records.')]));
-    if (rs) view.appendChild(runCard(rs, week, opts.onRuns));
+    if (rs) view.appendChild(runSection(runProgress(runs, plan, settings, data.rules), rs, week, opts.onRuns));
     if (loadCard) view.appendChild(loadCard);
     return;
   }
@@ -428,9 +518,11 @@ export function renderProgress(view, data, opts = {}) {
   const series = strengthSeries(sessions, plan, settings);
   if (series.length) {
     // v1.14: the how-it's-worked-out note sits behind an (i), so the numbers lead
-    view.appendChild(el('h2', { class: 'section-title' }, ['Strength: estimated 1RM', infoBtn('Estimated 1RM', [`Your likely one-rep max, worked out from each session's best set (weight × (1 + reps ÷ 30)).${series.some(s => s.addsBodyweight) ? ' Weighted pull-up counts bodyweight plus the added weight.' : ''}`, 'Tap a lift for every set behind it.'])]));
-    view.appendChild(el('div', { class: 'strength-grid', id: 'strength-grid' }, series.map(x => strengthCard(x, (data.targets || {})[x.id], opts.onExercise))));
+    view.appendChild(el('h2', { class: 'section-title' }, ['Strength: estimated 1RM', infoBtn('Estimated 1RM', [`Your likely one-rep max, worked out from each session's best set (weight × (1 + reps ÷ 30)).${series.some(s => s.addsBodyweight) ? ' Weighted pull-up counts bodyweight plus the added weight.' : ''}`, 'Tap a lift for its chart, then Every set for the sets behind it.'])]));
+    view.appendChild(el('div', { class: 'card fold-list', id: 'strength-grid' }, series.map(x => strengthCard(x, (data.targets || {})[x.id], opts.onExercise))));
   }
+  // v1.33.0: the runs as rows like the lifts, right under them
+  if (rs) view.appendChild(runSection(runProgress(runs || [], plan, settings, data.rules), rs, a.current, opts.onRuns));
 
   const prs = prList(sessions);
   const acc = accessoryRows(sessions, plan);
@@ -440,7 +532,6 @@ export function renderProgress(view, data, opts = {}) {
     el('h3', {}, ['Work sets per week', infoBtn('Work sets per week', 'Sets you finished, not counting ramp-ups. Week number along the bottom.')]),
     weekBars(weeklySets(sessions), a.current)
   ]));
-  if (rs) lower.appendChild(runCard(rs, a.current, opts.onRuns));
   lower.appendChild(el('div', { class: 'card', id: 'pr-list' }, [
     el('h3', {}, 'Personal records'),
     prs.length ? el('table', {}, prs.slice(0, 12).map(p => el('tr', {}, [
