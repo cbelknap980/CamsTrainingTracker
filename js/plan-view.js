@@ -10,11 +10,11 @@
 // shows the phases on the week strip, and keeps goals, check-ins and an "About this plan" fold in a right column.
 
 import { el, infoBtn } from './ui.js';
-import { nextNumbers, nextWeekOf } from './lift-goal.js';
+import { nextNumbers, nextWeekOf, vsLast } from './lift-goal.js';
 import { openLiftDetail } from './lift-detail.js';
 import { fmtWeight, fmtDate, repsText, weekNumber, phaseForWeek, parseISODate, toISODate } from './data.js';
 import { TAGS, thread } from './coach.js';
-import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds } from './runs.js';
+import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
 import { stationFor, emomMinutesFor, extraFor } from './builder.js';
 import { engineTargets, stationLabel, targetFor } from './engine.js';
@@ -171,8 +171,11 @@ function sessionCard(data, s, onEx) {
       const ex = plan.exercises[it.exercise] || { name: it.exercise };
       const n = rowNumbers(data, it, b, targets[it.exercise], phaseId);
       const tap = onEx ? () => onEx(it.exercise, s.id) : null;
-      rows.push(el(tap ? 'button' : 'div', { class: 'ex-row', 'data-ex': it.exercise, ...(tap ? { type: 'button', onclick: tap, 'aria-label': `${ex.name}, ${n.sets}${n.weight ? `, ${n.weight}` : ''}. Open for the plan and chart.` } : {}) }, [
-        el('span', { class: 'ex-name' }, [ex.name, ex.slow ? el('span', { class: 'slow-tag', title: ex.slow }, 'Slow') : null]),
+      // v1.33.0 (Cameron, Dec 13: "remove slow sub text its confusing. replace w/ a faint last week indicator. Show if
+      // I'm increasing from last week or staying the same"): next time against what the last session of this lift asked
+      const vs = vsLast(data, it, b, targets[it.exercise], phaseId, week);
+      rows.push(el(tap ? 'button' : 'div', { class: 'ex-row', 'data-ex': it.exercise, ...(tap ? { type: 'button', onclick: tap, 'aria-label': `${ex.name}, ${n.sets}${n.weight ? `, ${n.weight}` : ''}${vs ? `, ${vs.text}` : ''}. Open for the plan and chart.` } : {}) }, [
+        el('span', { class: 'ex-name' }, [ex.name, vs ? el('span', { class: `ex-vs ${vs.dir}`, 'data-vs': vs.dir }, vs.text) : null]),
         el('span', { class: 'ex-sets' }, n.sets),
         el('span', { class: 'ex-wt' + (n.weight === 'bw' || !n.weight ? ' muted' : '') }, n.weight || '–'),
         tap ? el('span', { class: 'ex-go' }, chevron()) : null
@@ -235,13 +238,41 @@ function runsCard(data, onRun) {
   ]);
 }
 
+/** v1.33.0: the latest logged run that counts for each planned run, newest first: [{ run, r }]. */
+function latestPlanRuns(data) {
+  const { plan, runs } = data;
+  const out = [];
+  for (const run of plan.runs || []) {
+    const r = (runs || []).filter(x => countsFor(plan, x, run)).sort((a, b) => (`${a.date} ${a.startTime || ''}` < `${b.date} ${b.startTime || ''}` ? 1 : -1))[0];
+    if (r) out.push({ run, r });
+  }
+  return out.sort((a, b) => (a.r.date < b.r.date ? 1 : -1));
+}
+
+/** "Intervals, Sun Dec 13" for a run. */
+function runLabel(data, id) {
+  const r = (data.runs || []).find(x => x.id === id);
+  return r ? `${r.type}, ${parseISODate(r.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}` : 'a run';
+}
+
+/** A run's numbers for the check-in box: the fast parts and heart rate for intervals, distance and heart rate otherwise. */
+function runPerf(data, r) {
+  const parts = [r.distance ? `${r.distance} mi` : null, r.minutes ? fmtDuration(r.minutes) : null];
+  if (r.fastPace) parts.push(`fast parts ${fmtDuration(r.fastPace)}/mi${r.fastReps ? ` (${r.fastReps} reps)` : ''}`);
+  else if (r.pace) parts.push(`${fmtDuration(r.pace)}/mi`);
+  if (r.hr) parts.push(`avg HR ${Math.round(r.hr)}`);
+  if (r.maxHr) parts.push(`max ${Math.round(r.maxHr)}`);
+  if (r.feel) parts.push(`rated ${(FEELS.find(f => f.id === r.feel) || {}).label}`);
+  return parts.filter(Boolean).join(' · ');
+}
+
 /** The check-in thread and, on the phone, the box to write one. */
 function checkinCard(data, opts) {
   const { plan, checkins, coachFile, sessions } = data;
   const items = thread(checkins, coachFile);
   const list = el('div', { class: 'chat', id: 'chat-list' }, items.length ? items.map(m => el('div', { class: `msg ${m.from}`, 'data-from': m.from }, [
     el('div', { class: 'msg-meta' }, [m.from === 'you' ? 'You' : (m.from === 'coach' ? 'Coach' : 'App'), ' · ', when(m.at),
-      m.from === 'you' && (m.exerciseId || m.sessionId) ? ` · ${m.exerciseId ? (plan.exercises[m.exerciseId] || {}).name : (plan.sessions.find(s => s.id === m.sessionId) || {}).name}` : '']),
+      m.from === 'you' && m.runId ? ` · ${runLabel(data, m.runId)}` : (m.from === 'you' && (m.exerciseId || m.sessionId) ? ` · ${m.exerciseId ? (plan.exercises[m.exerciseId] || {}).name : (plan.sessions.find(s => s.id === m.sessionId) || {}).name}` : '')]),
     m.from === 'you' && m.tags && m.tags.length ? el('div', { class: 'msg-tags' }, m.tags.map(t => el('span', { class: 'tag' }, (TAGS.find(x => x.id === t) || { label: t }).label))) : null,
     m.text ? el('div', { class: 'msg-text' }, m.text) : null
   ])) : [el('p', { class: 'muted', style: 'margin:0' }, 'No check-ins yet. After a session, say how it felt: a lift that was too heavy, rests that dragged, a knee that talked. Nothing here is required. The app keeps adjusting from your logged sets either way.')]);
@@ -257,8 +288,14 @@ function checkinCard(data, opts) {
   // what it is about: the latest session's exercises first, then the rest
   const latest = sessions[0];
   const recentIds = latest ? [...new Set(latest.sets.filter(st => st.exerciseId && !st.ramp).map(st => st.exerciseId))] : [];
+  // v1.33.0 (Cameron, Dec 13: "ensure check in includes run performance"): the latest run of each planned run, picked
+  // when a run is the newest thing logged today
+  const runPicks = latestPlanRuns(data);
+  const todayIso = toISODate(new Date());
+  const runToday = runPicks.find(x => x.r.date === todayIso && !(latest && latest.date === todayIso && String(latest.endedAt || '') > `${x.r.date}T${x.r.startTime || '00:00'}`));
   const about = el('select', { id: 'checkin-about' }, [
     el('option', { value: '' }, 'Nothing specific'),
+    runPicks.length ? el('optgroup', { label: 'Runs' }, runPicks.map(x => el('option', { value: `run:${x.r.id}`, selected: !!(runToday && runToday.r.id === x.r.id) }, runLabel(data, x.r.id)))) : null,
     el('optgroup', { label: 'Session' }, plan.sessions.map(s => el('option', { value: `session:${s.id}`, selected: latest && latest.sessionId === s.id && latest.date === toISODate(new Date()) }, s.name))),
     recentIds.length ? el('optgroup', { label: `From ${latest.sessionName || 'the last session'}` }, recentIds.filter(id => plan.exercises[id]).map(id => el('option', { value: id }, plan.exercises[id].name))) : null,
     el('optgroup', { label: 'All exercises' }, Object.entries(plan.exercises).filter(([id]) => !recentIds.includes(id)).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, ex]) => el('option', { value: id }, ex.name)))
@@ -267,11 +304,19 @@ function checkinCard(data, opts) {
   const picked = new Set();
   const tagRow = el('div', { class: 'tag-row', id: 'checkin-tags' });
   const send = el('button', { class: 'btn primary', id: 'checkin-send', disabled: true }, 'Send');
+  const perf = el('p', { class: 'muted small checkin-run', id: 'checkin-run' });
   const drawTags = () => {
     const v = about.value;
-    const isEx = v && !v.startsWith('session:');
+    const isRun = v.startsWith('run:');
+    const isEx = v && !v.startsWith('session:') && !isRun;
+    // a run shows its numbers, so the note can say how they felt
+    const r = isRun ? (data.runs || []).find(x => x.id === v.slice(4)) : null;
+    perf.textContent = r ? runPerf(data, r) : '';
+    perf.style.display = r ? '' : 'none';
     tagRow.innerHTML = '';
     TAGS.forEach(t => {
+      if (t.needs === 'run' && !(r && isPacedRun(plan, r))) { picked.delete(t.id); return; }
+      if (isRun && (t.needs === 'exercise' || t.needs === 'any')) { picked.delete(t.id); return; }
       const off = (t.needs === 'exercise' && !isEx) || (t.needs === 'any' && !v);
       if (off) picked.delete(t.id);
       tagRow.appendChild(el('button', { type: 'button', class: 'tag-btn' + (picked.has(t.id) ? ' on' : ''), 'data-tag': t.id, disabled: off, title: off ? (t.needs === 'exercise' ? 'Pick an exercise first' : 'Pick an exercise or session first') : '', onclick: () => {
@@ -279,6 +324,7 @@ function checkinCard(data, opts) {
           picked.add(t.id);
           const opposite = { too_heavy: 'too_light', too_light: 'too_heavy', rest_long: 'rest_short', rest_short: 'rest_long' }[t.id];
           if (opposite) picked.delete(opposite);
+          if (t.feel) TAGS.filter(x => x.feel && x.id !== t.id).forEach(x => picked.delete(x.id));
         }
         drawTags();
       } }, t.label));
@@ -290,10 +336,12 @@ function checkinCard(data, opts) {
   send.addEventListener('click', async () => {
     const v = about.value;
     send.disabled = true;
+    const isRun = v.startsWith('run:');
     await opts.onSend({
       text: text.value.trim(), tags: [...picked],
-      exerciseId: v && !v.startsWith('session:') ? v : null,
-      sessionId: v && v.startsWith('session:') ? v.slice(8) : (latest && latest.date === toISODate(new Date()) ? latest.sessionId : null)
+      exerciseId: v && !v.startsWith('session:') && !isRun ? v : null,
+      sessionId: v && v.startsWith('session:') ? v.slice(8) : (!isRun && latest && latest.date === toISODate(new Date()) ? latest.sessionId : null),
+      ...(isRun ? { runId: v.slice(4) } : {})
     });
   });
   drawTags();
@@ -302,10 +350,11 @@ function checkinCard(data, opts) {
     list,
     el('div', { class: 'composer' }, [
       el('div', { class: 'field' }, [el('label', {}, 'About'), about]),
+      perf,
       tagRow,
       text,
       send,
-      el('p', { class: 'muted card-foot' }, 'Too heavy or Too light moves that lift\'s next target one step. Rest tags move its rest 15 s, up to 45 s. The coach review reads every check-in and answers here.')
+      el('p', { class: 'muted card-foot' }, 'Too heavy or Too light moves that lift\'s next target one step. Rest tags move its rest 15 s, up to 45 s. On an interval run, how it felt moves the next one\'s pace. The coach review reads every check-in and answers here.')
     ])
   ]);
 }

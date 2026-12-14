@@ -168,11 +168,115 @@ const secPerMileAt = (share, vdot) => METERS_PER_MILE / speedFor(share * vdot) *
  * to 97%), shifted by cfg.stages[hardMin] seconds (shorter reps a little faster), to the nearest 5 s. "8:20-8:45".
  */
 export function paceFrom5k(seconds, hardMin, cfg) {
-  const v = vdotFrom5k(seconds);
+  const r = paceRange(vdotFrom5k(seconds), hardMin, cfg);
+  return `${fmtSeconds(r.fast)}-${fmtSeconds(r.slow)}`;
+}
+
+/** v1.33.0: the same range from a VDOT, in seconds per mile: { fast, slow }, each to the nearest 5 s. */
+export function paceRange(vdot, hardMin, cfg) {
   const off = (cfg.stages || {})[String(hardMin)] || [0, 5];
   const r5 = x => Math.round(x / 5) * 5;
-  const fast = r5(secPerMileAt(cfg.upper || 1, v) + off[0]), slow = r5(secPerMileAt(cfg.lower || 0.97, v) + off[1]);
-  return `${fmtSeconds(fast)}-${fmtSeconds(slow)}`;
+  return { fast: r5(secPerMileAt(cfg.upper || 1, vdot) + off[0]), slow: r5(secPerMileAt(cfg.lower || 0.97, vdot) + off[1]) };
+}
+
+/** v1.33.0: the VDOT whose range for this rep length starts (fast end) at `sec` seconds per mile, unrounded. */
+export function vdotForFastEnd(sec, hardMin, cfg) {
+  const off = (cfg.stages || {})[String(hardMin)] || [0, 5];
+  const speed = METERS_PER_MILE / ((sec - off[0]) / 60);
+  return vo2Cost(speed) / (cfg.upper || 1);
+}
+
+/** "7:45-8:15" to { fast, slow } seconds per mile, or null. */
+export function parsePaceRange(text) {
+  const [a, b] = String(text || '').split('-');
+  const fast = parseMinutes(a), slow = parseMinutes(b === undefined ? a : b);
+  return fast && slow ? { fast: Math.round(fast * 60), slow: Math.round(slow * 60) } : null;
+}
+
+// ---- v1.33.0: interval paces follow the fast parts he runs (Cameron, Dec 13: "I Just left a note saying that the interval
+// run was easy and I could go for 7:30 pace next time. Ensure that logic is in moving forward"). Between 5K check-ins,
+// each interval run the watch measured moves the range (run.paceFromRuns):
+// - fast parts at or faster than the slow end of the ask, not rated Hard: the range moves so its fast end is the pace he
+//   ran (never past it: Daniels trains at current fitness, not goal fitness). Rated Easy, with heart rate never over the
+//   top of its range, it starts 5 s faster still (McMillan: the fast end on days you feel great).
+// - rated Hard: the range holds; Hard and short of the slow end: it eases 5 s.
+// - a move more than maxChange (5%) faster than the ask waits for his OK (his Nov 19 rule on numbers that look wrong).
+// - the newest of a good 5K check-in and an interval run sets the range; a 5K stays the stronger test (Daniels, VDOT O2).
+// The rep length comes from the watch (fast seconds / fast reps), so 3-minute reps are compared with the 3-minute range. ----
+
+const stageOf = (run, hardMin) => (run.intervals || []).find(i => i.hardMin === hardMin) || null;
+
+/** The fast parts of an interval run as the watch saw them: { reps, minutes (each), pace (s/mi), stage } or null. */
+export function fastParts(run, r) {
+  if (!r || !r.fastPace || !r.fastReps || r.fastReps < 2) return null;
+  const each = r.fastSeconds ? r.fastSeconds / r.fastReps / 60 : null;
+  const stages = (run.intervals || []).map(i => i.hardMin);
+  const hardMin = each ? stages.reduce((b, h) => (Math.abs(h - each) < Math.abs(b - each) ? h : b), stages[0]) : null;
+  const fits = hardMin && each >= hardMin * 0.8 && each <= hardMin * 1.2;
+  return { reps: r.fastReps, minutes: each ? Math.round(each * 100) / 100 : null, pace: Math.round(r.fastPace * 60), hardMin: fits ? hardMin : null, stage: fits ? stageOf(run, hardMin) : null };
+}
+
+const isIntervalRun = (run, r) => r && (r.planId ? r.planId === run.id : !needsCredit(r)) && r.type === run.type;
+const runOrder = (a, b) => (`${a.date} ${a.startTime || ''}` < `${b.date} ${b.startTime || ''}` ? -1 : 1);
+
+/**
+ * Every 5K check-in and interval run that could set the interval paces, oldest first, with what each did, and the range
+ * the next run starts from. anchor = { vdot, kind: '5k' | 'run', date, id } or null (the plan's own paces).
+ * events: [{ kind, id, date, ... }]; an interval run's event has { fast, ask: { fast, slow }, hardMin, feel, hrOver,
+ * moved: 'faster' | 'slower' | null, why, flagged, to: { fast, slow } at that rep length }.
+ */
+export function paceAnchors(run, runs) {
+  const cfg = run.paceFromRuns || null;
+  const p5 = run.paceFrom5k;
+  if (!p5) return { anchor: null, events: [] };
+  const tests = fiveKTests(runs, run.fiveKCheck);
+  const items = tests.map(t => ({ t, date: t.date, startTime: ((runs || []).find(r => r.id === t.id) || {}).startTime }));
+  if (cfg && cfg.on !== false) {
+    for (const r of runs || []) if (isIntervalRun(run, r) && r.date >= (cfg.from || '') && r.fastPace) items.push({ r, date: r.date, startTime: r.startTime });
+  }
+  items.sort(runOrder);
+  const hrTop = run.hr && run.hr.fastEnd ? run.hr.fastEnd[1] : null;
+  const step = (cfg && cfg.step) || 5;
+  let anchor = null;
+  const events = [];
+  for (const it of items) {
+    if (it.t) {
+      if (!it.t.flagged) anchor = { vdot: vdotFrom5k(it.t.seconds), kind: '5k', date: it.t.date, id: it.t.id, seconds: it.t.seconds };
+      events.push({ kind: '5k', id: it.t.id, date: it.t.date, seconds: it.t.seconds, flagged: it.t.flagged, why: it.t.why });
+      continue;
+    }
+    const r = it.r;
+    const fp = fastParts(run, r);
+    if (!fp || !fp.stage) {
+      events.push({ kind: 'run', id: r.id, date: r.date, used: false, fast: fp ? fp.pace : null, why: 'the fast parts were not one of the plan\'s rep lengths' });
+      continue;
+    }
+    const h = fp.hardMin;
+    const ask = anchor ? paceRange(anchor.vdot, h, p5) : parsePaceRange(fp.stage.pace);
+    if (!ask) continue;
+    const feel = r.feel || null;
+    const hrOver = !!(hrTop && r.maxHr && r.maxHr > hrTop);
+    let fastEnd = null, moved = null, why;
+    if (fp.pace <= ask.slow) {
+      if (feel === 'hard') why = 'rated Hard, so the range holds';
+      else {
+        const extra = feel === 'easy' && !hrOver ? step : 0;
+        fastEnd = fp.pace - extra;
+        if (fastEnd < ask.fast - 2) { moved = 'faster'; why = extra ? 'faster than asked and Easy, so the range starts 5 s past it' : 'faster than asked, so the range starts at the pace you ran'; }
+        else { fastEnd = null; why = 'in the range, so it holds'; }
+      }
+    } else if (feel === 'hard') { fastEnd = ask.fast + step; moved = 'slower'; why = 'short of the pace and Hard, so the range eases 5 s'; }
+    else why = 'short of the pace, so the range holds (Hard would ease it 5 s)';
+    let flagged = false;
+    // the check is on the pace he ran, not the Easy step on top of it
+    if (moved === 'faster' && (ask.fast - fp.pace) / ask.fast > ((cfg && cfg.maxChange) || 0.05) && r.paceOk !== fp.pace) {
+      flagged = true;
+      why = `${fmtSeconds(fp.pace)} is ${Math.round(100 * (ask.fast - fp.pace) / ask.fast)}% faster than the ${fmtSeconds(ask.fast)}-${fmtSeconds(ask.slow)} asked`;
+    }
+    if (moved && !flagged) anchor = { vdot: vdotForFastEnd(fastEnd, h, p5), kind: 'run', date: r.date, id: r.id, fast: fp.pace };
+    events.push({ kind: 'run', id: r.id, date: r.date, used: true, fast: fp.pace, reps: fp.reps, hardMin: h, ask, feel, hrOver, maxHr: r.maxHr || null, moved: flagged ? null : moved, flagged, why, to: anchor ? paceRange(anchor.vdot, h, p5) : ask });
+  }
+  return { anchor, events };
 }
 
 /** Long run: the distance to aim for next, one step past the longest one done so far, up to the cap. */
@@ -218,17 +322,27 @@ export function prescription(run, week, runs, asOf) {
     // v1.18.4 (Cameron, Nov 24: "Put a pace target. Instead of RPE can we use heartrate"): the fast parts go by pace,
     // with heart rate as the check at the end of each one (it lags on a 2-4 min rep); numbers from his Garmin runs
     const hr = run.hr || {};
-    // v1.23.0: once there is a 5K check-in, the fast parts go at the pace it gives (run.paceFrom5k)
-    const good = run.paceFrom5k ? fiveKTests(runs, run.fiveKCheck).filter(t => !t.flagged) : [];
-    const from = good[good.length - 1] || null;
-    const pace = from ? paceFrom5k(from.seconds, iv.hardMin, run.paceFrom5k) : iv.pace;
+    // v1.23.0: once there is a 5K check-in, the fast parts go at the pace it gives (run.paceFrom5k). v1.33.0: or at the
+    // pace his last interval run set (run.paceFromRuns), whichever is newer
+    const a = run.paceFrom5k ? paceAnchors(run, runs) : { anchor: null, events: [] };
+    const from = a.anchor && a.anchor.kind === '5k' ? { id: a.anchor.id, date: a.anchor.date, seconds: a.anchor.seconds } : null;
+    const fromRun = a.anchor && a.anchor.kind === 'run' ? { id: a.anchor.id, date: a.anchor.date, fast: a.anchor.fast } : null;
+    const range = a.anchor ? paceRange(a.anchor.vdot, iv.hardMin, run.paceFrom5k) : parsePaceRange(iv.pace);
+    const pace = a.anchor ? `${fmtSeconds(range.fast)}-${fmtSeconds(range.slow)}` : iv.pace;
+    // the last interval run the watch measured: how it felt picks where in the range to aim, and its heart rate
+    const lastRun = a.events.filter(e => e.kind === 'run' && e.used).pop() || null;
+    const lastRunOk = lastRun && !a.events.slice(a.events.indexOf(lastRun) + 1).some(e => e.kind === '5k' && !e.flagged);
+    const aim = lastRunOk && range ? (lastRun.feel === 'easy' ? range.fast : (lastRun.feel === 'hard' ? range.slow : null)) : null;
     if (pace && hr.fastEnd) {
+      const said = from ? ` (from your ${fmtShort(from.date)} 5K, ${fmtSeconds(from.seconds)})` : (fromRun ? ` (from your ${fmtShort(fromRun.date)} intervals: fast parts ${fmtSeconds(fromRun.fast)})` : '');
       const lines = [
-        `Fast: ${pace} per mile${from ? ` (from your ${fmtShort(from.date)} 5K, ${fmtSeconds(from.seconds)})` : ''}. Heart rate ${hr.fastEnd[0]}-${hr.fastEnd[1]} by the end of each one.`,
+        `Fast: ${pace} per mile${said}. Heart rate ${hr.fastEnd[0]}-${hr.fastEnd[1]} by the end of each one.`,
+        aim ? `Aim: ${fmtSeconds(aim)}, the ${aim === range.fast ? 'fast' : 'slow'} end, since your last intervals felt ${lastRun.feel === 'easy' ? 'easy' : 'hard'}.` : null,
+        lastRunOk && lastRun.hrOver ? `Last time heart rate reached ${Math.round(lastRun.maxHr)}. If it passes ${hr.fastEnd[1]} before the last 30 s of a fast part, ease toward ${fmtSeconds(range.slow)}.` : null,
         `Easy: jog or walk until heart rate is under ${hr.easyUnder}.`,
         `Warm up ${run.warmupMin} min easy first, cool down ${run.cooldownMin} min after.`
-      ];
-      return { kind: 'intervals', ...iv, pace, paceFrom: from, text: `${iv.reps} × ${iv.hardMin} min fast, ${iv.easyMin} min easy`, lines, detail: lines.join(' ') };
+      ].filter(Boolean);
+      return { kind: 'intervals', ...iv, pace, range, aim, paceFrom: from, paceRun: fromRun, lastRun: lastRunOk ? lastRun : null, text: `${iv.reps} × ${iv.hardMin} min fast, ${iv.easyMin} min easy`, lines, detail: lines.join(' ') };
     }
     return { kind: 'intervals', ...iv, text: `${iv.reps} × ${iv.hardMin} min hard, ${iv.easyMin} min easy`, detail: `${run.warmupMin} min easy first, ${run.cooldownMin} min easy after · ${run.effort}` };
   }
@@ -337,6 +451,18 @@ export function fiveKProjection(run, runs, settings) {
 export function intervalPlan(plan, settings, runs, run, today) {
   const todayIso = toISODate(today);
   const tested = fiveKTests(runs, run.fiveKCheck).map(x => testWeek(x, settings));
+  // v1.33.0: a week after a check-in still to come gets an estimate (est) for the Runs tab's weeks ahead: today's range
+  // moved on at the plan's steady rate (run.projection.perWeek.steady, 0.3% a week) from the week it was set
+  const now = run.paceFrom5k ? paceAnchors(run, (runs || []).filter(r => r.date <= todayIso)) : { anchor: null };
+  const rate = ((run.projection || {}).perWeek || {}).steady || 0;
+  const fromWeek = now.anchor ? Math.max(1, weekNumber(parseISODate(now.anchor.date), settings.startDate)) : null;
+  const estFor = (w, hardMin, stagePace) => {
+    const base = now.anchor ? paceRange(now.anchor.vdot, hardMin, run.paceFrom5k) : parsePaceRange(stagePace);
+    if (!base) return null;
+    const k = now.anchor ? (1 - rate) ** Math.max(0, w - fromWeek) : 1;
+    const r5 = x => Math.round(x * k / 5) * 5;
+    return { fast: r5(base.fast), slow: r5(base.slow), text: `${fmtSeconds(r5(base.fast))}-${fmtSeconds(r5(base.slow))}` };
+  };
   // check-in weeks still to come (not over yet, no 5K logged in them)
   const ahead = (run.tests || []).map(t => t.week).filter(tw => !tested.includes(tw) && weekRange(settings, tw).end >= todayIso);
   const out = [];
@@ -350,7 +476,8 @@ export function intervalPlan(plan, settings, runs, run, today) {
     out.push({
       week: w, date: runDay(plan, settings, run.id, w), kind: p.kind, name: p.kind === 'test' ? p.name : null,
       text: p.kind === 'test' ? p.name : `${p.reps} × ${p.hardMin} min`, reps: p.reps || null, hardMin: p.hardMin || null,
-      pace: waitsFor ? null : (p.pace || null), paceFrom: waitsFor ? null : (p.paceFrom || null), waitsFor, done: hit
+      pace: waitsFor ? null : (p.pace || null), paceFrom: waitsFor ? null : (p.paceFrom || null), paceRun: waitsFor ? null : (p.paceRun || null), waitsFor, done: hit,
+      est: waitsFor && p.kind === 'intervals' ? estFor(w, p.hardMin, p.pace) : null, range: waitsFor ? null : (p.range || null), aim: waitsFor ? null : (p.aim || null)
     });
   }
   return out;
@@ -430,8 +557,22 @@ export function garminToRun(a, { rules }) {
     cadence: cadence === null ? null : Math.round(cadence),
     // v1.23.0: Garmin's fastest 5K inside the activity (seconds), so a 5K check-in with a warm-up still reads right
     best5k: num(pick(a, 'fastestSplit_5000')),
-    intervalLike: intervalSignal(a, (cfg.assign || {}))
+    intervalLike: intervalSignal(a, (cfg.assign || {})),
+    // v1.33.0: the fast parts of an interval workout on the watch (Garmin's INTERVAL_ACTIVE split: reps, total seconds,
+    // average speed). A run with no workout on the watch has one "active" split, the whole run, so it gets none.
+    ...fastSplit(a)
   };
+}
+
+/** v1.33.0: { fastReps, fastSeconds, fastPace (min/mi) } from Garmin's interval split, or nulls. */
+export function fastSplit(a) {
+  const list = Array.isArray(a && a.splitSummaries) ? a.splitSummaries : [];
+  const s = list.find(x => x && x.splitType === 'INTERVAL_ACTIVE');
+  const reps = s ? num(s.noOfSplits) : null;
+  const secs = s ? num(s.duration) : null;
+  const speed = s ? (num(s.averageSpeed) || (num(s.distance) && secs ? num(s.distance) / secs : null)) : null;
+  if (!reps || reps < 2 || !secs || !speed) return { fastReps: null, fastSeconds: null, fastPace: null };
+  return { fastReps: reps, fastSeconds: Math.round(secs), fastPace: round(METERS_PER_MILE / speed / 60, 3) };
 }
 
 /**
@@ -449,7 +590,7 @@ function intervalSignal(a, cfg) {
   return null;
 }
 
-const MEASURED = ['date', 'startTime', 'distance', 'minutes', 'pace', 'hr', 'maxHr', 'climbFt', 'cadence', 'garminType', 'name', 'intervalLike', 'best5k'];
+const MEASURED = ['date', 'startTime', 'distance', 'minutes', 'pace', 'hr', 'maxHr', 'climbFt', 'cadence', 'garminType', 'name', 'intervalLike', 'best5k', 'fastReps', 'fastSeconds', 'fastPace'];
 
 /**
  * Work out what the log needs from a Garmin file.
@@ -801,4 +942,75 @@ export function blockWeeks({ plan, settings, runs, today }) {
     }) });
   }
   return out;
+}
+
+// ---- v1.33.0: how an interval run felt, and what the next one asks (Cameron, Dec 13) ----
+
+/** The three answers to "How did the fast parts feel?", as the lifts rate a last set. */
+export const FEELS = [
+  { id: 'easy', label: 'Easy', say: 'could have gone faster' },
+  { id: 'solid', label: 'Solid', say: 'about right' },
+  { id: 'hard', label: 'Hard', say: 'barely held it' }
+];
+
+/** True when a logged run is the plan's interval run (Run 1 counted as Intervals), the one whose feel moves the paces. */
+export function isPacedRun(plan, r) {
+  const run = (plan.runs || []).find(x => x.paceFromRuns && x.paceFromRuns.on);
+  const from = run && run.paceFromRuns.from;
+  return !!(run && r && countsFor(plan, r, run) && r.type === run.type && (!from || r.date >= from));
+}
+
+/**
+ * The next interval run not done yet, from today: { run, week, date, ask } (ask = prescription), or null after week 12.
+ * A check-in week names the 5K; the run after it is the next with intervals.
+ */
+export function nextIntervals(plan, settings, runs, today) {
+  const run = (plan.runs || []).find(x => x.intervals);
+  if (!run) return null;
+  const todayIso = toISODate(today);
+  const first = Math.max(1, weekNumber(today, settings.startDate));
+  for (let w = first; w <= 12; w++) {
+    const row = weekRuns({ plan, settings, runs, week: w, today }).find(x => x.id === run.id);
+    if (!row || row.status === 'done') continue;
+    if (row.status === 'open' && weekRange(settings, w).end < todayIso) continue;
+    const ask = prescription(run, w, (runs || []).filter(r => r.date <= todayIso), weekRange(settings, w).start);
+    return { run, week: w, date: row.date, ask };
+  }
+  return null;
+}
+
+/** The interval range one run set or held: its paceAnchors event (null for a run the rule does not read). */
+export function paceEventFor(plan, runs, r) {
+  const run = (plan.runs || []).find(x => x.paceFromRuns);
+  if (!run || !r) return null;
+  return paceAnchors(run, runs).events.find(e => e.kind === 'run' && e.id === r.id) || null;
+}
+
+/**
+ * v1.33.0: the app's answer to a check-in about a run, in plain words: what the run was, what it did to the interval
+ * pace (an interval run) and what the next one asks. A long run says its distance, heart rate and the next distance.
+ */
+export function runCheckinSay(plan, settings, runs, r, today) {
+  if (!r) return '';
+  const day = parseISODate(r.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const feel = r.feel ? (FEELS.find(f => f.id === r.feel) || {}).label : null;
+  if (isPacedRun(plan, r)) {
+    const ev = paceEventFor(plan, runs, r);
+    const next = nextIntervals(plan, settings, runs, today);
+    const out = [`Intervals ${day}${feel ? `, rated ${feel}` : ''}.`];
+    if (!r.fastPace) out.push('The watch has no fast-part pace for it, so the pace stays where it was.');
+    else if (ev && ev.flagged) out.push(`Check it on the run's page first: ${ev.why}.`);
+    else if (ev && ev.used) out.push(`Fast parts ${fmtSeconds(ev.fast)} a mile against ${fmtSeconds(ev.ask.fast)}-${fmtSeconds(ev.ask.slow)} asked: ${ev.why}.`);
+    if (next && next.ask.kind === 'intervals' && !(ev && ev.flagged)) out.push(`Next intervals ${parseISODate(next.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}: ${next.ask.reps} × ${next.ask.hardMin} min at ${next.ask.pace}${next.ask.aim ? `, aim ${fmtSeconds(next.ask.aim)}` : ''}.`);
+    if (ev && ev.hrOver && next && next.ask.kind === 'intervals') out.push(`Heart rate reached ${Math.round(ev.maxHr)}, over the ${next.run.hr.fastEnd[0]}-${next.run.hr.fastEnd[1]} range, so ${feel === 'Easy' ? 'Easy aims you at the fast end without adding a step' : 'watch it'}: past ${next.run.hr.fastEnd[1]} before the last 30 s of a fast part, ease toward the slow end.`);
+    return out.join(' ');
+  }
+  const run = planRunOf(plan, r);
+  const out = [`${r.type} ${day}: ${runLine(r, null)}.`];
+  if (run && run.distance) {
+    const lp = longRunPlan(plan, settings, runs, run, today);
+    const n = lp.find(w => !w.done && !w.past);
+    if (n) out.push(`Next long run ${n.miles} mi, week ${n.week}${run.hr && run.hr.easy ? `, heart rate ${run.hr.easy[0]}-${run.hr.easy[1]}` : ''}.`);
+  }
+  return out.join(' ');
 }

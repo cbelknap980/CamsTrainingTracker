@@ -37,6 +37,12 @@ import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
 // v1.31.0
 import { versionForWeek, coreActive, isLightWeek, plannedDate, resolve, doseText, buildSession, applyResult, commitSession, rerate, setByHand, setGear, testDue, doneInWeek, testLines } from '../js/core.js';
 import { animIds, hasAnim, moveCycle, VIEW } from '../js/core-anim.js';
+// v1.33.0
+import { fastSplit, fastParts, paceAnchors, paceRange, vdotForFastEnd, parsePaceRange, isPacedRun, nextIntervals, paceEventFor, runCheckinSay, FEELS } from '../js/runs.js';
+import { upgrade1330, DEC13_NOTE } from '../js/upgrade.js';
+import { vsLast, pastColumns } from '../js/lift-goal.js';
+import { runProgress } from '../js/progress.js';
+import { roundEst } from '../js/data.js';
 // v1.32.0
 import { weekRings, coreRing } from '../js/rings.js';
 
@@ -2594,6 +2600,113 @@ console.log('\nv1.32.1: versioned files');
   const unversioned = mods.map(m => [m, read('js/' + m)]).filter(([, t]) => /fetch\((['"`])(data|js|css)\//.test(t) && !/fetch\(`(data|js|css)\/[^`]*\?v=\$\{APP_VERSION\}`/.test(t));
   check('no module fetches one of the app\'s files without the version', unversioned.length === 0, unversioned.map(x => x[0]));
   check('the start-up check is in index.html and boot() tells it the modules loaded', html.includes('The app did not start') && html.includes('boot-reload') && read('js/app.js').includes('window.__appStarted = true'));
+}
+
+// ---- v1.33.0: interval paces follow the fast parts and how they felt (Cameron, Dec 13: "I Just left a note saying
+// that the interval run was easy and I could go for 7:30 pace next time. Ensure that logic is in moving forward"),
+// run check-ins, the Plan tab's last-week line and past weeks on the lift chart, the Progress tab's runs ----
+console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last week, past weeks, run progress');
+{
+  const st = { ...settings, startDate: '2026-11-16' };
+  const run1 = plan.runs.find(r => r.intervals);
+  const run2 = plan.runs.find(r => r.distance);
+  const MI = 1609.344;
+  // Garmin's split for his Dec 13 watch workout: 5 fast parts of 2:00 at 7:25 a mile (444.8 s)
+  const act = { splitSummaries: [{ splitType: 'INTERVAL_ACTIVE', noOfSplits: 5, duration: 600.2, averageSpeed: MI / 444.8 }, { splitType: 'INTERVAL_RECOVERY', noOfSplits: 5, duration: 450 }] };
+  const fs = fastSplit(act);
+  check('fastSplit reads Garmin\'s interval split: 5 reps, 600 s, 7:25 a mile', fs.fastReps === 5 && fs.fastSeconds === 600 && Math.round(fs.fastPace * 60) === 445, fs);
+  check('a run with no workout on the watch (one split, the whole run) has no fast parts', fastSplit({ splitSummaries: [{ splitType: 'INTERVAL_ACTIVE', noOfSplits: 1, duration: 1600, averageSpeed: 3.3 }] }).fastPace === null && fastSplit({}).fastReps === null);
+  const dec13 = { id: 'garmin-25387870393', date: '2026-12-13', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 2.76, minutes: 27.28, hr: 163, maxHr: 186, week: 4, source: 'garmin', ...fs };
+  const nov26 = { id: 'garmin-nov26', date: '2026-11-26', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 2.6, minutes: 28, hr: 160, maxHr: 186, week: 2, source: 'garmin', fastReps: 5, fastSeconds: 600, fastPace: 7.38 };
+  const fp = fastParts(run1, dec13);
+  check('fastParts: 2-minute reps matched to the 2-minute stage', fp.reps === 5 && fp.hardMin === 2 && fp.pace === 445 && fp.stage && fp.stage.pace === '7:45-8:15', fp);
+  check('paceRange and vdotForFastEnd agree: the VDOT for a 7:30 fast end gives 7:30 again', paceRange(vdotForFastEnd(450, 3, run1.paceFrom5k), 3, run1.paceFrom5k).fast === 450);
+  check('parsePaceRange reads "7:45-8:15"', JSON.stringify(parsePaceRange('7:45-8:15')) === JSON.stringify({ fast: 465, slow: 495 }));
+
+  const wk5 = (runs) => prescription(run1, 5, runs, '2026-12-14');
+  const easy = { ...dec13, feel: 'easy' };
+  const p5 = wk5([nov26, easy]);
+  check('his Dec 13 run, rated Easy: Tue Dec 15 is 5 × 3 min at 7:30-7:45, aim 7:30', p5.pace === '7:30-7:45' && p5.reps === 5 && p5.hardMin === 3 && p5.aim === 450 && p5.paceRun && p5.paceRun.id === dec13.id && !p5.paceFrom, p5);
+  check('the lines say where the pace came from, the aim and the heart-rate check (186 > 180, so no extra step)', /from your Dec 13 intervals: fast parts 7:25/.test(p5.lines[0]) && p5.lines.some(l => l === 'Aim: 7:30, the fast end, since your last intervals felt easy.') && p5.lines.some(l => /reached 186\. If it passes 180 before the last 30 s of a fast part, ease toward 7:45/.test(l)), p5.lines);
+  const a = paceAnchors(run1, [nov26, easy]);
+  check('the Nov 26 run is before the rule started (paceFromRuns.from) and moves nothing', a.events.length === 1 && a.events[0].id === dec13.id && a.events[0].moved === 'faster' && !a.events[0].flagged && a.events[0].hrOver, a.events);
+  const unrated = wk5([dec13]);
+  check('unrated: the range still moves to the pace he ran, with no aim line', unrated.pace === '7:30-7:45' && unrated.aim === null && !unrated.lines.some(l => /^Aim/.test(l)), unrated);
+  const cool = wk5([{ ...easy, maxHr: 178 }]);
+  check('Easy with heart rate in range starts 5 s faster still: 7:25 on 3-minute reps', cool.range.fast === 445 && cool.aim === 445, cool.range);
+  const hard = wk5([{ ...dec13, feel: 'hard' }]);
+  check('rated Hard: the range holds at the plan\'s 8:00-8:25 for week 5, aim the slow end', hard.pace === '8:00-8:25' && !hard.paceRun && hard.aim === 505 && hard.lines.some(l => l === 'Aim: 8:25, the slow end, since your last intervals felt hard.'), hard.lines);
+  const slowHard = paceAnchors(run1, [{ ...dec13, fastPace: 8.5, feel: 'hard' }]).events[0];
+  check('Hard and short of the pace (8:30 vs 7:45-8:15): the range eases 5 s', slowHard.moved === 'slower' && slowHard.to.fast === 470, slowHard);
+  const slowOk = paceAnchors(run1, [{ ...dec13, fastPace: 8.5, feel: 'solid' }]).events[0];
+  check('short of the pace but not Hard: holds', slowOk.moved === null && /holds/.test(slowOk.why), slowOk);
+  const fast = { ...dec13, fastPace: 400 / 60, feel: 'easy' };
+  const ev = paceAnchors(run1, [fast]).events[0];
+  check('a fast part 14% faster than asked waits for his OK and moves nothing', ev.flagged && ev.moved === null && /14% faster than the 7:45-8:15 asked/.test(ev.why) && wk5([fast]).pace === '8:00-8:25', ev);
+  check('"The pace is right" (paceOk) lets it count', paceAnchors(run1, [{ ...fast, paceOk: 400 }]).events[0].moved === 'faster');
+  const fiveK = { id: 'g-5k', date: '2026-12-29', type: '5K test', planId: 'run1', typeLocked: true, distance: 3.11, minutes: 24, week: 7 };
+  const p8 = prescription(run1, 8, [easy, fiveK], '2027-01-04');
+  check('a 5K check-in after the run sets the range from the 5K and drops the aim', p8.paceFrom && p8.paceFrom.id === 'g-5k' && !p8.paceRun && p8.aim === null && p8.pace === paceFrom5k(fiveKSeconds(fiveK), 3, run1.paceFrom5k), p8);
+  const p9 = prescription(run1, 9, [easy, fiveK, { ...dec13, id: 'g-jan5', date: '2027-01-05', feel: 'easy', fastSeconds: 900, fastReps: 5, fastPace: 7.2 }], '2027-01-11');
+  check('an interval run after the 5K moves the range again (3-minute reps at 7:12 on 4-minute week)', p9.paceRun && p9.paceRun.id === 'g-jan5', p9);
+
+  // the weeks ahead (Runs tab)
+  const sun = new Date(2026, 11, 14, 9, 0);
+  const ip = intervalPlan(plan, st, [nov26, easy], run1, sun);
+  const w = n => ip.find(x => x.week === n);
+  check('weeks ahead: weeks 5 and 6 ask 7:30-7:45, aim 7:30; week 7 is the 5K check-in', w(5).pace === '7:30-7:45' && w(6).pace === '7:30-7:45' && w(5).aim === 450 && w(7).kind === 'test', [w(5), w(6), w(7)].map(x => x.pace || x.kind));
+  check('after the check-in, estimates at the steady rate: week 8 ~7:25-7:40, week 9 (4 min) ~7:30-7:45', w(8).pace === null && w(8).waitsFor === 7 && w(8).est.text === '7:25-7:40' && w(9).est.text === '7:30-7:45' && w(9).hardMin === 4, [w(8).est, w(9).est]);
+  const lp = longRunPlan(plan, st, [{ id: 'lr', date: '2026-12-12', type: 'Long run', planId: 'run2', typeLocked: true, distance: 4.01, minutes: 43.9, hr: 152 }], run2, sun);
+  check('long runs ahead: 4.25 mi Dec 19, then 4.5, 4.75, 5, 5.5, 6, 6.5, 7 mi by week 12', lp.slice(4).map(x => x.miles).join() === '4.25,4.5,4.75,5,5.5,6,6.5,7' && lp[4].date === '2026-12-19', lp.slice(4).map(x => x.miles));
+
+  // run check-ins
+  check('isPacedRun: his Dec 13 intervals yes; Nov 26 (before the rule) and a long run no', isPacedRun(plan, dec13) && !isPacedRun(plan, nov26) && !isPacedRun(plan, { ...dec13, type: 'Long run', planId: 'run2' }));
+  const nx = nextIntervals(plan, st, [nov26, easy], sun);
+  check('nextIntervals on Mon Dec 14: week 5, Tue Dec 15', nx.week === 5 && nx.date === '2026-12-15' && nx.ask.pace === '7:30-7:45', nx && { week: nx.week, date: nx.date });
+  check('paceEventFor finds the run\'s event', paceEventFor(plan, [easy], easy).moved === 'faster' && paceEventFor(plan, [easy], nov26) === null);
+  const say = runCheckinSay(plan, st, [nov26, easy], easy, sun);
+  check('the check-in answer: fast parts vs the ask, the next intervals with the aim, and the heart rate', /rated Easy/.test(say) && /Fast parts 7:25 a mile against 7:45-8:15 asked/.test(say) && /Next intervals Tue, Dec 15: 5 × 3 min at 7:30-7:45, aim 7:30/.test(say) && /Heart rate reached 186/.test(say), say);
+  const lsay = runCheckinSay(plan, st, [{ id: 'lr', date: '2026-12-12', type: 'Long run', planId: 'run2', typeLocked: true, distance: 4.01, minutes: 43.9, hr: 152 }], { id: 'lr', date: '2026-12-12', type: 'Long run', planId: 'run2', typeLocked: true, distance: 4.01, minutes: 43.9, hr: 152 }, sun);
+  check('a long run check-in says the next long run and its heart rate', /Next long run 4\.25 mi, week 5, heart rate 130-150/.test(lsay), lsay);
+  check('FEELS: Easy, Solid, Hard', FEELS.map(f => f.id).join() === 'easy,solid,hard');
+  const ch = changesFor({ tags: ['run_easy'], runId: dec13.id }, { plan, rules, targets: {}, restAdjust: {}, runs: [dec13] });
+  check('a check-in with Run felt easy rates the run', ch.length === 1 && ch[0].kind === 'runFeel' && ch[0].to === 'easy' && ch[0].from === null, ch);
+  check('the same rating again changes nothing', changesFor({ tags: ['run_easy'], runId: dec13.id }, { plan, rules, targets: {}, restAdjust: {}, runs: [easy] }).length === 0);
+  const rep = replyFor({ tags: ['run_easy'], runId: dec13.id }, ch, plan, { runSay: say });
+  check('the reply carries the run answer', rep.includes('Next intervals Tue, Dec 15'), rep);
+
+  // the one-time upgrade for his Dec 13 note
+  const note = { id: 'chk_mxmhv6os_p7hrv', date: '2026-12-13', text: 'Run felt pretty good actually. Think I could probably shoot for 7:30 pace basleine next time', tags: [] };
+  const up = upgrade1330({ runs: [nov26, dec13], checkins: [note], plan });
+  const tied = up.checkins.find(c => c.id === note.id);
+  check('upgrade1330 ties his Dec 13 note to the run and rates it Easy', up.runs.length === 1 && up.runs[0].feel === 'easy' && up.runs[0].feelFrom === 'checkin' && tied.runId === dec13.id && tied.reply === DEC13_NOTE.reply, up);
+  const after = nextIntervals(plan, st, [nov26, up.runs[0]], sun);
+  check('the upgrade\'s reply matches what the app now asks (pace, aim, the 5K date)', DEC13_NOTE.reply.includes(`5 × 3 min at ${after.ask.pace}, aim ${fmtSeconds(after.ask.aim)}`) && DEC13_NOTE.reply.includes('Tue Dec 15') && runDay(plan, st, 'run1', 7) === '2026-12-29', after.ask.pace);
+  check('a note already tied, or a run he rated himself, is left alone', upgrade1330({ runs: [dec13], checkins: [{ ...note, runId: 'x' }], plan }).checkins === null
+    && upgrade1330({ runs: [{ ...dec13, feel: 'solid' }], checkins: [note], plan }).runs.length === 0);
+
+  // Plan tab: the faint last-week line
+  const s1 = plan.sessions.find(x => x.id === 'lift1');
+  const blk = s1.blocks.find(b => (b.items || []).some(i => i.exercise === 'back_squat'));
+  const it = blk.items.find(i => i.exercise === 'back_squat');
+  const squatSets = (wt, n, tw) => Array.from({ length: n }, (_, k) => ({ exerciseId: 'back_squat', set: k + 1, weight: wt, reps: 5, done: true, target: { weight: tw, reps: 5 } }));
+  const last = [{ id: 'w4', sessionId: 'lift1', week: 4, date: '2026-12-07', startedAt: '2026-12-07T17:00', sets: squatSets(195, 3, 195) }];
+  const dataL = { plan, rules, settings: st, sessions: last };
+  check('vsLast: 200 after 195 reads "↑ 5 lb from last week"', vsLast(dataL, it, blk, { weight: 200, reps: 5 }, 'build', 5).text === '↑ 5 lb from last week');
+  check('vsLast: the same weight and reps reads "Same as last week"', vsLast(dataL, it, blk, { weight: 195, reps: 5 }, 'build', 5).dir === 'same');
+  check('vsLast: it reads the weight he lifted on most sets (115 done on a 110 ask, next 115 is the same)', vsLast({ ...dataL, sessions: [{ ...last[0], sets: squatSets(115, 3, 110) }] }, it, blk, { weight: 115, reps: 5 }, 'build', 5).dir === 'same');
+  check('vsLast: two weeks back says the week; nothing logged says nothing', vsLast(dataL, it, blk, { weight: 200, reps: 5 }, 'build', 6).text === '↑ 5 lb from week 4' && vsLast({ ...dataL, sessions: [] }, it, blk, { weight: 200, reps: 5 }, 'build', 5) === null);
+
+  // the lift chart's past weeks
+  const past = pastColumns({ sessions: [{ week: 1, date: '2026-11-17', sets: [...squatSets(185, 1, 185), { exerciseId: 'back_squat', weight: 195, reps: 4, done: true }, { exerciseId: 'back_squat', weight: 135, reps: 5, done: true, ramp: true }] }], exerciseId: 'back_squat', ex: plan.exercises.back_squat, settings: st, rules, firstWeek: 3 });
+  check('pastColumns: a column a week before the projection, the heaviest work set (ramp-ups left out), a week with none empty', past.length === 2 && past[0].past.weight === 195 && past[0].past.reps === 4 && past[0].past.max === roundEst(epley(195, 4), rules) && past[1].past === null, past);
+  check('pastColumns: none for a lift never logged, and none before its first week', pastColumns({ sessions: [], exerciseId: 'back_squat', ex: plan.exercises.back_squat, settings: st, rules, firstWeek: 5 }).length === 0);
+  const pu = pastColumns({ sessions: [{ week: 2, date: '2026-11-25', sets: [{ exerciseId: 'weighted_pullup', weight: 30, reps: 5, done: true }] }], exerciseId: 'weighted_pullup', ex: plan.exercises.weighted_pullup, settings: { ...st, bodyweightLb: 165 }, rules, firstWeek: 3 });
+  check('pastColumns: a weighted pull-up\'s max counts bodyweight, then takes it off (week 1 not logged, so it starts at week 2)', pu.length === 1 && pu[0].past.max === roundEst(epley(195, 5) - 165, rules), pu);
+
+  // Progress tab: runs
+  const rp = runProgress([nov26, easy, { id: 'lr', date: '2026-12-12', type: 'Long run', planId: 'run2', typeLocked: true, distance: 4.01, minutes: 43.9, hr: 152 }, { id: 'old', date: '2026-10-26', type: 'Intervals', fastPace: 7, fastReps: 5 }], plan, st, rules);
+  check('runProgress: fast parts by date from the plan start (7:23, 7:25), the long run, no 5K yet', rp.intervals.map(x => x.pace).join() === '443,445' && rp.longs.length === 1 && rp.longs[0].miles === 4.01 && rp.tests.length === 0 && rp.cap === 7, rp);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

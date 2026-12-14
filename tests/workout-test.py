@@ -561,7 +561,9 @@ with sync_playwright() as p:
     check('Progress: the two planned runs sit under the lifts, week by week', run_rows.count() == 2 and run_rows.nth(0).locator('.adh-name').inner_text() == 'Intervals' and run_rows.nth(1).locator('.adh-name').inner_text() == 'Long run' and cells(0) == ['missed', 'done', 'missed', 'open'] and cells(1) == ['missed', 'done', 'missed', 'open'], (run_rows.all_inner_texts(), cells(0), cells(1)))
     check('Progress: the status line counts runs and miles, and planned runs missed', '2 runs, 8.6 mi, 4 planned runs missed' in st.locator('p.muted').inner_text(), st.locator('p.muted').inner_text())
     rp = page.locator('#run-progress')
-    check('Progress: a Running card with miles per week, the longest run and the latest pace', rp.count() == 1 and '8.6' in rp.inner_text() and '5.5 mi' in rp.inner_text() and '10:00/mi' in rp.inner_text() and page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), rp.inner_text() if rp.count() else 'no card')
+    # v1.33.0: the runs are folded rows; the long run opens to its pace
+    if rp.count(): page.click('#run-folds [data-fold="run:lr"] .fold-head'); page.wait_for_timeout(150)
+    check('Progress: a Runs section with miles per week, the longest run and its pace', rp.count() == 1 and '8.6' in rp.inner_text() and '5.5 mi' in rp.inner_text() and '10:00/mi' in rp.inner_text() and page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), rp.inner_text() if rp.count() else 'no card')
     page.click('#run-progress-open'); page.wait_for_timeout(200)
     check('Progress: the card opens the Runs tab', page.locator('#tabs .tab.active').get_attribute('data-view') == 'runs')
 

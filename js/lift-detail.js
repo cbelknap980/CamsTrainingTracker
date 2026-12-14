@@ -12,8 +12,8 @@
 import { el, showModal, closeModal, toast, haptic } from './ui.js';
 import { projectExercise } from './projection.js';
 import { incrementFor } from './progression.js';
-import { fmtWeight, repsText, phaseForWeek, pairText } from './data.js';
-import { checkGoal, checkTarget, chartColumns, weekReaching, canPush, pushStep, goalShownMax, goalAtReps, GOAL_REPS, nextNumbers, nextWeekOf } from './lift-goal.js';
+import { fmtWeight, repsText, phaseForWeek, pairText, weekNumber } from './data.js';
+import { checkGoal, checkTarget, chartColumns, weekReaching, canPush, pushStep, goalShownMax, goalAtReps, GOAL_REPS, nextNumbers, nextWeekOf, pastColumns } from './lift-goal.js';
 
 // the three cases (v1.18.8): amber, blue and a dashed grey read apart on the dark surface, also without colour
 const CASE = {
@@ -116,7 +116,7 @@ function build(root, st, exerciseId, opts, draw) {
   put(root, nextCard(st, { ex, exerciseId, stored, place, canWrite, opts, draw, settings, rules, plan, p }));
 
   // ---- the 12 weeks ----
-  put(root, chartCard(st, { p, ex, exerciseId, goal: shownGoal, settings: sets, rules, plan, draw }));
+  put(root, chartCard(st, { p, ex, exerciseId, goal: shownGoal, settings: sets, rules, plan, draw, sessions: d.sessions, today }));
 
   // ---- goal ----
   if (p && p.kind === 'weight') put(root, goalCard(st, { p, ex, exerciseId, stored, goal, canWrite: !!(opts.canWrite && opts.saveGoal), opts, draw, settings, rules, plan, today }));
@@ -241,7 +241,7 @@ function tickStep(span) {
   return 200;
 }
 
-function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw }) {
+function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw, sessions, today }) {
   const card = el('div', { class: 'lift-card lift-chart', id: 'lift-chart' });
   if (!p || p.kind === 'self') {
     const H = rules && rules.progressBias && rules.progressBias.on ? rules.progressBias.holds : null;
@@ -251,10 +251,17 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
     return card;
   }
   const mode = p.kind === 'reps' ? 'weight' : view.mode;
-  const cols = chartColumns(p, mode);
-  // opens on the last training week (week 11 for a main lift: week 12 is its retest)
+  const future = chartColumns(p, mode);
+  // v1.33.0: the weeks already done come first, with what he lifted (weight lifts only)
+  const past = p.kind === 'weight' ? pastColumns({ sessions, exerciseId, ex, settings, rules, firstWeek: future[0].week }) : [];
+  const pv = c => (c.past ? (mode === 'max' ? c.past.max : c.past.weight) : null);
+  const cols = past.concat(future);
+  const nPast = past.length;
+  // v1.33.0: opens on the week we are in (the next session's week when this week's is done), not the last week
+  const nowWeek = Math.max(1, Math.min(12, weekNumber(today || new Date(), settings.startDate)));
   let sel = cols.findIndex(c => c.week === st.week);
-  if (sel < 0) { sel = cols.length - 1; while (sel > 0 && cols[sel].retest) sel -= 1; }
+  if (sel < 0) sel = cols.findIndex((c, i) => i >= nPast && c.week === nowWeek);
+  if (sel < 0) sel = nPast;
   const inc = incrementFor(rules, exerciseId, ex) || 5;
 
   // goal marker: on estimated max a line; on weight, a mark at the last week in that week's reps (5 on the retest)
@@ -275,7 +282,7 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
 
   // ---- the svg ----
   const W = 340, H = 176, L = 34, R = 14, T = 12, B = 24;
-  const vals = cols.flatMap(c => CASES.map(k => c.v[k])).filter(v => v != null);
+  const vals = cols.flatMap(c => CASES.map(k => c.v[k]).concat([pv(c)])).filter(v => v != null);
   if (goalV != null) vals.push(goalV);
   if (bench != null) vals.push(bench);
   let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -296,6 +303,21 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
   if (goalV != null && mode === 'max') {
     g.appendChild(svg('line', { x1: L, x2: W - R, y1: y(goalV), y2: y(goalV), class: 'lc-goal-line', stroke: GOAL_COLOR }));
     g.appendChild(svg('text', { x: W - R, y: y(goalV) - 4, 'text-anchor': 'end', class: 'lc-note', fill: GOAL_COLOR }, [`Goal ${wTxt(ex, goalV)}`]));
+  }
+  // v1.33.0: the weeks done, shaded, with what he lifted as a solid white line, joined to where each case starts
+  const pastPts = past.map((c, i) => ({ i, v: pv(c) })).filter(q => q.v != null);
+  if (nPast) {
+    g.appendChild(svg('rect', { x: L, y: T - 4, width: Math.max(0, (x(nPast - 1) + x(nPast)) / 2 - L), height: H - B - T + 6, class: 'lc-past-bg' }));
+    g.appendChild(svg('text', { x: L + 4, y: T + 6, class: 'lc-note lc-past-note' }, ['Done']));
+  }
+  if (pastPts.length) {
+    const lastP = pastPts[pastPts.length - 1];
+    for (const k of CASES) {
+      const f = future[0] && future[0].v[k];
+      if (f != null && !future[0].retest) g.appendChild(svg('path', { d: `M${x(lastP.i).toFixed(1)},${y(lastP.v).toFixed(1)} L${x(nPast).toFixed(1)},${y(f).toFixed(1)}`, class: 'lc-join', stroke: CASE[k].color }));
+    }
+    if (pastPts.length > 1) g.appendChild(svg('path', { d: pastPts.map((q, j) => `${j ? 'L' : 'M'}${x(q.i).toFixed(1)},${y(q.v).toFixed(1)}`).join(' '), class: 'lc-you' }));
+    for (const q of pastPts) g.appendChild(svg('circle', { cx: x(q.i), cy: y(q.v), r: 3, class: 'lc-you-dot' }));
   }
   // lines: the picked case bold with a dot each week, the other two thin
   const order = CASES.filter(k => k !== view.pick).concat(view.pick);
@@ -323,6 +345,7 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
   const cursor = svg('line', { y1: T - 4, y2: H - B + 2, class: 'lc-cursor' });
   g.appendChild(cursor);
   const hits = CASES.map(k => { const c = svg('circle', { r: k === view.pick ? 5.5 : 3.5, class: 'lc-hit', fill: CASE[k].color, 'data-case': k }); g.appendChild(c); return c; });
+  const youHit = svg('circle', { r: 5, class: 'lc-hit lc-you-hit' }); g.appendChild(youHit);
   const pad = svg('rect', { x: 0, y: 0, width: W, height: H, class: 'lc-pad' });
   g.appendChild(pad);
 
@@ -334,10 +357,22 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
     st.week = col.week;
     cursor.setAttribute('x1', x(i)); cursor.setAttribute('x2', x(i));
     CASES.forEach((k, j) => { const v = col.v[k]; hits[j].setAttribute('cx', x(i)); hits[j].setAttribute('cy', v != null ? y(v) : -20); });
+    youHit.setAttribute('cx', x(i)); youHit.setAttribute('cy', pv(col) != null ? y(pv(col)) : -20);
     labels.forEach((t, j) => t.classList.toggle('on', j === i));
     g.setAttribute('aria-valuenow', col.week);
     const cur = st.data.current;
-    const ph = i === 0 ? `Week ${col.week}, ${cur && cur.week === col.week ? 'today' : 'next time'}` : `Week ${col.week}`;
+    if (i < nPast) {
+      // a week done: what he lifted
+      const d = col.past;
+      readout.innerHTML = '';
+      put(readout, el('b', {}, `Week ${col.week}`), el('span', { class: 'muted' }, d ? ' · done' : ' · no session logged'));
+      picks.querySelectorAll('.lc-case').forEach(btn => { btn.querySelector('.lcc-v').textContent = '–'; });
+      extra.textContent = d ? `You lifted ${wTxt(ex, d.weight)} × ${d.reps} (estimated max ${wTxt(ex, d.max)} lb${ex.equipment === 'weighted_bw' ? ' added' : ''})` : '';
+      g.setAttribute('aria-valuetext', `Week ${col.week}: ${d ? `done, ${wTxt(ex, d.weight)} × ${d.reps}` : 'no session logged'}`);
+      if (table) table.querySelectorAll('tr[data-week]').forEach(tr => tr.classList.toggle('on', Number(tr.dataset.week) === col.week));
+      return;
+    }
+    const ph = i === nPast ? `Week ${col.week}, ${cur && cur.week === col.week ? 'today' : (col.week === nowWeek ? 'this week' : 'next time')}` : `Week ${col.week}`;
     const phase = col.retest ? 'Retest: work up to a set of 5' : (PHASE_NAME[col.phase] || '');
     readout.innerHTML = '';
     put(readout, el('b', {}, ph), phase ? el('span', { class: 'muted' }, ` · ${phase}`) : null);
@@ -377,10 +412,12 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
   const rows = cols;
   table = el('table', { class: 'lc-table', id: 'lift-weeks' }, [
     el('tr', {}, [el('th', {}, 'Week'), ...CASES.map(k => el('th', {}, CASE[k].label))]),
-    ...rows.map(c => el('tr', { 'data-week': c.week, onclick: () => select(cols.indexOf(c), true) }, [
-      el('td', {}, `${c.week}${c.retest ? ' test' : (c.phase === 'heavy' && p.mainLift ? ' H' : (c.phase === 'light' ? ' L' : ''))}`),
-      ...CASES.map(k => el('td', {}, valText(p, ex, c, k, mode)))
-    ]))
+    ...rows.map(c => (c.past !== undefined
+      ? el('tr', { 'data-week': c.week, class: 'past', onclick: () => select(cols.indexOf(c), true) }, [el('td', {}, `${c.week}`), el('td', { colspan: '3', class: 'muted' }, c.past ? `Done: ${mode === 'max' ? `est. max ${wTxt(ex, c.past.max)}` : `${wTxt(ex, c.past.weight)} × ${c.past.reps}`}` : 'No session logged')])
+      : el('tr', { 'data-week': c.week, onclick: () => select(cols.indexOf(c), true) }, [
+        el('td', {}, `${c.week}${c.retest ? ' test' : (c.phase === 'heavy' && p.mainLift ? ' H' : (c.phase === 'light' ? ' L' : ''))}`),
+        ...CASES.map(k => el('td', {}, valText(p, ex, c, k, mode)))
+      ])))
   ]);
   const tKey = st.inWorkout ? 'tableInWorkout' : 'table';
   const det = el('details', { class: 'lc-more', ...(view[tKey] ? { open: true } : {}) }, [el('summary', {}, 'Every week'), table,
@@ -388,12 +425,12 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw })
   det.addEventListener('toggle', () => { view[tKey] = det.open; });
 
   const head = el('div', { class: 'row lc-top' }, [
-    el('h3', {}, 'Next 12 weeks'),
+    el('h3', {}, nPast ? 'Your 12 weeks' : 'Next 12 weeks'),
     p.kind === 'weight' ? el('div', { class: 'segmented lc-mode', role: 'tablist' }, [['weight', 'Weight'], ['max', 'Est. max']].map(([m, label]) =>
       el('button', { type: 'button', role: 'tab', 'data-mode': m, 'aria-selected': String(mode === m), class: mode === m ? 'on' : '', onclick: () => { view.mode = m; draw(); } }, label))) : null
   ]);
   put(card, head, readout, picks, g, extra,
-    el('p', { class: 'muted small lc-hint' }, p.kind === 'weight' && mode === 'max' ? 'Estimated max: what a target works out to for one rep, so 5-rep and 3-rep weeks compare. Tap or drag across the chart to read a week.' : 'Tap or drag across the chart to read any week.'),
+    el('p', { class: 'muted small lc-hint' }, `${nPast ? 'White: what you lifted. ' : ''}${p.kind === 'weight' && mode === 'max' ? 'Estimated max: what a target works out to for one rep, so 5-rep and 3-rep weeks compare. Tap or drag across the chart to read a week.' : 'Tap or drag across the chart to read any week.'}`),
     det);
   select(sel, false);
   return card;

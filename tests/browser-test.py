@@ -318,11 +318,16 @@ with sync_playwright() as p:
     check('v1.6 progress: week 1 status with three lifts done', 'Week 1 of 12' in page.locator('#progress-status h1').inner_text() and page.locator('#progress-status .adh-row:not(.run) .adh-cell.done').count() == 3, [page.locator('#progress-status h1').inner_text(), page.locator('#progress-status .adh-row:not(.run) .adh-cell.done').count()])
     # v1.18 (Cameron: "add runs to progress tracker")
     check('v1.18 progress: the planned runs sit under the lifts and the logged run ticks its week', page.locator('#progress-status .adh-row.run').count() == 2 and page.locator('#progress-status .adh-row.run .adh-cell.done').count() == 1 and '1 run, 3.1 mi' in page.locator('#progress-status p.muted').inner_text(), page.locator('#progress-status').inner_text()[:300])
-    check('v1.18 progress: a Running card with miles per week, longest run and latest pace', page.locator('#run-progress').count() == 1 and '3.1' in page.locator('#run-progress').inner_text() and '8:52/mi' in page.locator('#run-progress').inner_text(), page.locator('#run-progress').inner_text()[:300] if page.locator('#run-progress').count() else 'no card')
-    check('v1.6 progress: a strength card for each of the 7 benchmark lifts', page.locator('.strength-card').count() == 7, page.locator('.strength-card').count())
+    # v1.33.0 (Cameron, Dec 13: "add a run section and also put progress"): the runs as folded rows
+    rp = page.locator('#run-progress').inner_text() if page.locator('#run-progress').count() else 'no section'
+    check('v1.33.0 progress: a Runs section: 5K, interval pace, long run and miles this week, the 3.1 mi run in it', page.locator('#run-folds .fold-card').count() == 4 and all(w in rp for w in ('5K', 'Interval pace', 'Long run', 'Miles this week')) and '3.1' in rp, rp[:300])
+    check('v1.6 progress: a strength row for each of the 7 benchmark lifts', page.locator('.strength-card').count() == 7, page.locator('.strength-card').count())
     sq_card = page.locator('.strength-card[data-ex="back_squat"]')
-    check('v1.9 progress: one session shows the best set and next target, not a lone dot', sq_card.locator('.e1rm-now').inner_text().strip().endswith('lb') and sq_card.locator('.baseline-box').count() == 1 and sq_card.locator('.viz-dot').count() == 0 and '×' in sq_card.locator('.baseline-num').first.inner_text(), sq_card.inner_text())
-    sq_card.click(); page.wait_for_selector('.modal table')
+    # v1.33.0 (Cameron, Dec 13: "make the strength sections for weight collapsible"): closed until tapped
+    check('v1.33.0 progress: the lifts start folded (name, now, a chevron), the chart hidden', sq_card.locator('.fold-body').is_hidden() and sq_card.locator('.fold-head').get_attribute('aria-expanded') == 'false' and 'lb' in sq_card.locator('.fold-now').inner_text(), sq_card.inner_text())
+    sq_card.locator('.fold-head').click(); page.wait_for_timeout(150)
+    check('v1.9 progress: one session shows the best set and next target, not a lone dot', sq_card.locator('.fold-body').is_visible() and sq_card.locator('.fold-now').inner_text().strip().endswith('lb') and sq_card.locator('.baseline-box').count() == 1 and sq_card.locator('.viz-dot').count() == 0 and '×' in sq_card.locator('.baseline-num').first.inner_text(), sq_card.inner_text())
+    sq_card.locator('.fold-more').click(); page.wait_for_selector('.modal table')
     check('v1.9 progress: tapping a lift opens every set of it', page.locator('.modal h2').inner_text() == 'Back squat' and page.locator('.modal table tr').count() >= 2, page.locator('.modal').inner_text()[:200])
     page.click('.modal button:has-text("Close")')
     mus = page.locator('#muscle-sets')

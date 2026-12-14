@@ -2,7 +2,7 @@
 // after a restore or (on the computer) a pull brings in data an older version wrote: importAll keeps that data's
 // appVersion as dataVersion, and every change for a newer version runs once.
 
-import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings } from './store.js';
+import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings, getCheckins } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
 import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift } from './sanity.js';
@@ -193,7 +193,28 @@ export function upgrade1290({ targets, sessions, plan }) {
   return { targets, zeroed: 0, runs: [], sessions: [record] };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }];
+/**
+ * v1.33.0, on plain data: Cameron's Dec 13 check-in, written before a check-in could be about a run ("Run felt pretty
+ * good actually. Think I could probably shoot for 7:30 pace basleine next time"; to the coach he called it easy), is tied
+ * to that day's interval run and rates its fast parts Easy, the way the new run tags do. The app's answer to it says what
+ * that did. A run he already rated keeps its rating. Returns { runs, checkins } that changed.
+ */
+export const DEC13_NOTE = { checkinId: 'chk_mxmhv6os_p7hrv', date: '2026-12-13', feel: 'easy',
+  reply: 'Tied to your Dec 13 intervals and rated Easy. The watch had the fast parts at 7:25 a mile against 7:45-8:15 asked, so the interval range now starts at the pace you ran: Tue Dec 15 is 5 × 3 min at 7:30-7:45, aim 7:30 as you asked. Your heart rate reached 186, over the 170-180 range, so Easy doesn\'t add a step past that: if it passes 180 before the last 30 s of a fast part, ease toward 7:45. The Dec 29 5K check-in resets the range.' };
+export function upgrade1330({ runs, checkins, plan }) {
+  const none = { targets: null, zeroed: 0, runs: [], sessions: [], checkins: null };
+  const N = DEC13_NOTE;
+  const list = checkins || [];
+  const c = list.find(x => x && x.id === N.checkinId);
+  const run1 = (plan.runs || []).find(x => x.paceFromRuns);
+  const r = run1 && (runs || []).filter(x => x.date === N.date && x.type === run1.type && x.planId === run1.id).sort((a, b) => ((b.fastReps || 0) - (a.fastReps || 0)))[0];
+  if (!c || c.runId || !r) return none;
+  const outRuns = r.feel ? [] : [{ ...r, feel: N.feel, feelFrom: 'checkin' }];
+  const next = list.map(x => (x.id === c.id ? { ...x, runId: r.id, changes: [{ kind: 'runFeel', runId: r.id, from: r.feel || null, to: r.feel || N.feel }], reply: N.reply } : x));
+  return { ...none, runs: outRuns, checkins: next };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,
@@ -209,11 +230,12 @@ export async function runUpgrades() {
   const { rules, plan } = getData();
   let zeroed = 0, runsChanged = 0;
   for (const u of due) {
-    const [targets, runs, sessions, settings] = await Promise.all([getTargets(), getRuns(), getSessions(), getSettings()]);
-    const out = u.run({ targets, runs, sessions, rules, plan, settings });
+    const [targets, runs, sessions, settings, checkins] = await Promise.all([getTargets(), getRuns(), getSessions(), getSettings(), getCheckins()]);
+    const out = u.run({ targets, runs, sessions, rules, plan, settings, checkins });
     if (out.zeroed) await setTargets(out.targets);
     for (const r of out.runs) await putRun(r);
     for (const s of out.sessions || []) await putSession(s);
+    if (out.checkins) await kvSet('checkins', out.checkins);   // v1.33.0
     zeroed += out.zeroed; runsChanged += out.runs.length;
   }
   await kvSet('dataVersion', APP_VERSION);

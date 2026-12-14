@@ -56,8 +56,9 @@ try:
 
     print('Thursday Nov 26 (week 2): intervals done, long run next')
     ctx, pg = open_at(browser, '2026-11-26T15:00:00-07:00', errors, [R1, R2, R3], garmin=OK_GARMIN)
-    order = pg.evaluate("[...document.querySelectorAll('.runs-main > *, .runs-side > .card')].map(c => c.id)")
-    check('the goals come first, then this week, the planned runs, miles by week and the runs', order == ['runs-goal', 'runs-week', 'runs-done', 'runs-miles', 'runs-list'], order)
+    order = pg.evaluate("[...document.querySelectorAll('.runs-main > *, .runs-side > .card, .runs-foot > *')].map(c => c.id)")
+    # v1.33.0 (Cameron, Dec 13: "lets put the goals at the bottom done need them at the top"): weeks ahead, then the goals
+    check('this week first, the planned runs, miles by week, the runs, then weeks ahead and the goals at the bottom', order == ['runs-week', 'runs-done', 'runs-miles', 'runs-list', 'runs-ahead', 'runs-goal'], order)
     # v1.26.0 1. the goals as two tiles side by side, a big number on each
     five = txt(pg, '[data-goal="5k"]'); long = txt(pg, '[data-goal="long"]')
     check('1. 5K tile: no time yet, goal 23:00, check-in Tue Dec 1 in 5 days', 'No time yet' in five and 'goal 23:00' in five and 'Check-in Tue, Dec 1' in five and 'in 5 days' in five, five)
@@ -207,8 +208,8 @@ try:
 
     print('The computer')
     ctx, pg = open_at(browser, '2026-11-26T15:00:00-07:00', errors, [R1, R2, R3], size={'width': 1280, 'height': 900}, garmin=OK_GARMIN)
-    cols = pg.evaluate("[[...document.querySelectorAll('.runs-main > *')].map(c => c.id), [...document.querySelectorAll('.runs-side > .card')].map(c => c.id), document.querySelector('.runs-main').getBoundingClientRect().top === document.querySelector('.runs-side').getBoundingClientRect().top]")
-    check('two columns: goals, this week and the planned runs on the left, miles and runs on the right', cols == [['runs-goal', 'runs-week', 'runs-done'], ['runs-miles', 'runs-list'], True], cols)
+    cols = pg.evaluate("[[...document.querySelectorAll('.runs-main > *')].map(c => c.id), [...document.querySelectorAll('.runs-side > .card')].map(c => c.id), document.querySelector('.runs-main').getBoundingClientRect().top === document.querySelector('.runs-side').getBoundingClientRect().top, [...document.querySelectorAll('.runs-foot > *')].map(c => c.id), document.querySelector('.runs-foot').getBoundingClientRect().top >= Math.max(document.querySelector('.runs-main').getBoundingClientRect().bottom, document.querySelector('.runs-side').getBoundingClientRect().bottom) - 1]")
+    check('two columns: this week and the planned runs on the left, miles and runs on the right; weeks ahead and goals below both', cols == [['runs-week', 'runs-done'], ['runs-miles', 'runs-list'], True, ['runs-ahead', 'runs-goal'], True], cols)
     ctx.close()
 
     # v1.30.0 (Cameron, Dec 12: "its a little more unclear"): a Saturday like his Dec 12. The intervals Tue were not
@@ -252,6 +253,33 @@ try:
     pg.evaluate("() => import('./js/ui.js').then(m => m.closeModal())"); pg.wait_for_timeout(200)
     pg.click('.run-item[data-id="garmin-5"]'); pg.wait_for_selector('#run-sheet')
     check('the bike ride the Sunday after the week 2 intervals: nothing left to count it for, and it says so', pg.locator('#run-count-it').count() == 0 and txt(pg, '#run-compare') == 'It counts for no planned run and adds no miles.', txt(pg, '#run-sheet'))
+    check('page fits the phone width', pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+    ctx.close()
+
+    print('Monday Dec 14 (week 5): his Dec 13 intervals on the watch, rated Easy (v1.33.0)')
+    I13 = {'id': 'garmin-7', 'garminId': '7', 'date': '2026-12-13', 'startTime': '11:20', 'type': 'Intervals', 'planId': 'run1', 'typeLocked': True, 'distance': 2.76, 'minutes': 27.28, 'hr': 163, 'maxHr': 186, 'week': 4, 'source': 'garmin',
+           'fastReps': 5, 'fastSeconds': 600, 'fastPace': 7.413, 'feel': 'easy'}
+    ctx, pg = open_at(browser, '2026-12-14T09:00:00-07:00', errors, [R1, R2, R3, B1, L4, I13], garmin=OK_GARMIN)
+    row = lambda w: txt(pg, f'#runs-ahead .wa-row[data-week="{w}"]')
+    check('weeks ahead starts at this week: week 5 Tue Dec 15 5 × 3 min at 7:30-7:45, long run 4.25 mi', 'Dec 15' in row(5) and '5 × 3 min' in row(5) and '7:30-7:45' in row(5) and '4.25 mi' in row(5), row(5))
+    check('week 7 is the 5K check-in; week 8 is an estimate (~) until it', '5K check-in' in row(7) and '~7:25-7:40' in row(8) and 'est' in pg.get_attribute('#runs-ahead .wa-row[data-week="8"]', 'class'), [row(7), row(8)])
+    check('week 12: 7 mi long run', '7 mi' in row(12), row(12))
+    say = txt(pg, '#runs-ahead-say')
+    check('the note says what moves the paces, the estimate rate, and that long runs go by heart rate', 'rate' in say and '0.3% a week' in say and 'heart rate 130-150' in say, say)
+    nxt = txt(pg, '#runs-next')
+    check('the next run card asks 7:30-7:45 with the aim and the heart-rate check', '7:30-7:45' in nxt and 'Aim: 7:30' in nxt and 'reached 186' in nxt, nxt)
+    pg.click('.run-item[data-id="garmin-7"]'); pg.wait_for_selector('#run-compare')
+    cmp = txt(pg, '#run-compare')
+    check('the run page: You 5 × 2:00 fast at 7:25 a mile, max HR 186', '5 × 2:00 fast · 7:25/mi · max HR 186' in cmp, cmp)
+    check('the check says the fast parts and how they felt set the next pace', 'set the next interval pace' in txt(pg, '#run-check'), txt(pg, '#run-check'))
+    feel = txt(pg, '#run-feel')
+    check('How did the fast parts feel: Easy picked, what it did, the next ask', pg.locator('#run-feel-row .on').count() == 1 and 'Easy' in txt(pg, '#run-feel-row .on') and '7:30-7:45' in feel, feel)
+    check('no 1-10 effort row on a paced run', pg.locator('#run-effort-row').count() == 0)
+    pg.click('#run-feel-row [data-feel="hard"]'); pg.wait_for_timeout(300)
+    feel = txt(pg, '#run-feel')
+    check('Hard instead: the range holds at the plan\'s 8:00-8:25', '8:00-8:25' in feel and pg.locator('#run-feel-row .on').count() == 1 and 'Hard' in txt(pg, '#run-feel-row .on'), feel)
+    pg.click('#run-feel-row [data-feel="easy"]'); pg.wait_for_timeout(300)
+    check('back to Easy: 7:30-7:45 again', '7:30-7:45' in txt(pg, '#run-feel'))
     check('page fits the phone width', pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
     ctx.close()
 
