@@ -1,8 +1,12 @@
-// core.js (v1.31.0) - the home core session's rules, with no screen in them (core-view.js draws it). Cameron, Dec 12:
+// core.js (v1.31.0, rebuilt in v1.34.0) - the home core session's rules, with no screen in them (core-view.js draws it). Cameron, Dec 12:
 // "lets notionally plan for abs to be done on thursday but this one can float if needed ... Confrim we have a
 // progression plan for this." The session is data (data/core.json): three versions that take turns by week, each move
 // on a ladder of harder versions. This file picks the week's version, turns it into steps for the timer, and works
 // out what the next session asks for from how this one went.
+//
+// v1.34.0 (Cameron, Dec 13: "too much breaks and downtime ... high-tempo back to back workouts, limited rest ...
+// Should function similar to workout app where I start it and it goes"): there are no rest steps any more. Every step
+// is work with a short count before it (`ready`), every step has a clock, and the timer moves on by itself.
 //
 // What is kept on the phone (the `core` entry): { gear: { wheel, weight }, slots: { ladder: { level, target, short } },
 // carryLb, log: [record...], tests: [{ date, week, plank, sideLeft, sideRight }] }. A slot is where a ladder stands:
@@ -14,6 +18,20 @@ const RPE_KEY = rpe => (rpe == null ? 'unrated' : rpe <= 6.9 ? 'easy' : rpe <= 8
 
 export const emptyCore = () => ({ gear: {}, slots: {}, carryLb: null, log: [], tests: [] });
 export const withDefaults = s => ({ ...emptyCore(), ...(s || {}) });
+
+/**
+ * The state brought up to the session data it is used with. When data/core.json changes a ladder's moves (2.0 took
+ * the plank walkouts off the front ladder and re-timed the circuit), a level kept from the old ladder would point at
+ * a different move, so those ladders go back to their start. Everything else he earned stays.
+ */
+export function migrate(core, state) {
+  const st = withDefaults(state);
+  if (st.v === core.coreVersion) return st;
+  const out = copy(st);
+  (core.resetOnUpgrade || []).forEach(id => { delete out.slots[id]; });
+  out.v = core.coreVersion;
+  return out;
+}
 
 /** Is the session on the plan this week? It starts in its first week and carries on after week 12. */
 export const coreActive = (core, week) => week >= core.weeks[0];
@@ -74,7 +92,8 @@ export function resolve(core, state, ladderId, opts = {}) {
   const unit = unitOf(entry);
   let target = null;
   if (entry.workSeconds) target = entry.workSeconds;
-  else if (range) target = clamp(opts.offset || slot.target == null ? range[0] : slot.target, range[0], range[1]);
+  // a ladder nobody has done yet can start above the bottom of its range (startTarget); a level reached later starts at the bottom
+  else if (range) target = clamp(opts.offset ? range[0] : slot.target != null ? slot.target : slot.level == null && ladder.startTarget ? ladder.startTarget : range[0], range[0], range[1]);
   const weightLb = entry.loaded ? (st.carryLb || core.carry.startLb) : (entry.weightLb || null);
   return { ladderId, ladder, level, max, entry, unit, range, target, weightLb, short: slot.short || 0 };
 }
@@ -91,12 +110,15 @@ export function doseText(r, rounds) {
 }
 
 // ---- the session as steps ----
-const repSeconds = (core, moveId, e) => (((core.moves[moveId] || {}).repSeconds || core.timing.secondsPerRep) + (e && e.holdSeconds ? e.holdSeconds : 0));
+const repSeconds = (core, moveId) => ((core.moves[moveId] || {}).repSeconds || core.timing.secondsPerRep);
 
 /**
  * The session for a version: { version, name, items, steps, seconds, flexionReps }.
- * opts: { version, light, short, test }. items are the moves that progress (one per ladder); steps are what the
- * timer walks through: { kind: 'work' | 'rest', mode: 'reps' | 'timed' | 'test', move, section, ... }.
+ * opts: { version, light, short, test }. items are the moves that progress (one per ladder). steps are what the timer
+ * walks through, all of them work: { kind: 'work', mode: 'timed' | 'reps' | 'test', move, section, ready, seconds, ... }.
+ * `ready` is the count before the step (10 s to change moves, 5 s to switch sides, 20 s before a new block) and
+ * `seconds` is how long the step runs: a hold's time, or the time a set of reps gets (reps x seconds a rep). Only a
+ * plank test has no end of its own.
  */
 export function buildSession(core, state, opts) {
   const st = withDefaults(state);
@@ -104,25 +126,34 @@ export function buildSession(core, state, opts) {
   const T = core.timing;
   const steps = [], items = [];
   const rounds = n => (opts.light ? Math.ceil(n / 2) : n);
-  const work = (x, est) => { steps.push({ kind: 'work', ...x, est: Math.round(est) }); };
-  const rest = (seconds, section, label) => { if (seconds > 0) steps.push({ kind: 'rest', seconds, section, label: label || 'Rest', est: seconds }); };
+  let gap = T.readySeconds, gapLabel = null;   // the count before the next step, and what it is called
+  const work = x => {
+    const ready = x.second ? T.switchSeconds : gap;
+    steps.push({ kind: 'work', ...x, ready, readyLabel: x.second ? null : gapLabel, est: Math.round(ready + (x.mode === 'test' ? 100 : x.seconds)) });
+    gap = T.changeSeconds; gapLabel = null;
+  };
+  const pause = (seconds, label) => { gap = Math.max(gapLabel ? gap : 0, seconds); gapLabel = label; };
   const timed = (x, seconds) => {
     if (x.perSide) {
-      work({ ...x, mode: 'timed', seconds, side: 'left', ready: T.readySeconds }, seconds + T.readySeconds);
-      work({ ...x, mode: 'timed', seconds, side: 'right', ready: T.switchSeconds, second: true }, seconds + T.switchSeconds);
-    } else work({ ...x, mode: 'timed', seconds, ready: T.readySeconds }, seconds + T.readySeconds);
+      work({ ...x, mode: 'timed', seconds, side: 'left' });
+      work({ ...x, mode: 'timed', seconds, side: 'right', second: true });
+    } else work({ ...x, mode: 'timed', seconds });
   };
 
-  // warm-up: the same three moves every time
-  core.warmup.forEach(w => work({ mode: 'reps', move: w.move, section: 'Warm-up', reps: w.reps, perSide: !!w.perSide, big: `${w.reps}${w.perSide ? ' a side' : ''}`, warmup: true },
-    w.reps * (w.perSide ? 2 : 1) * T.warmupSecondsPerRep + T.betweenSeconds));
+  // warm-up: the same three moves every time, 5 s apart
+  core.warmup.forEach(w => {
+    work({ mode: 'reps', move: w.move, section: 'Warm-up', reps: w.reps, perSide: !!w.perSide, big: `${w.reps}${w.perSide ? ' a side' : ''}`, warmup: true,
+      seconds: w.reps * (w.perSide ? 2 : 1) * T.warmupSecondsPerRep });
+    gap = T.warmupChangeSeconds;
+  });
 
-  // plank tests, on the days they are due, before the work
+  // plank tests, on the days they are due, before the work. They are the only steps that wait for a tap.
   if (opts.test) {
     core.tests.items.forEach((t, i) => {
-      work({ mode: 'test', move: t.move, section: 'Plank tests', testId: t.id, side: t.side || null, title: t.name, ready: T.readySeconds }, 100);
+      if (i === 0) pause(T.changeSeconds, 'Plank tests');
+      work({ mode: 'test', move: t.move, section: 'Plank tests', testId: t.id, side: t.side || null, title: t.name });
       const lastTest = i === core.tests.items.length - 1;
-      rest(lastTest ? T.afterTestsSeconds : T.testRestSeconds, 'Plank tests', lastTest ? 'Rest, then the session' : 'Rest before the next test');
+      pause(lastTest ? T.afterTestsSeconds : T.testRestSeconds, lastTest ? 'Rest, then the session' : 'Rest before the next test');
     });
   }
 
@@ -133,12 +164,14 @@ export function buildSession(core, state, opts) {
   const doItem = (r, idx, round, n, section) => {
     const e = r.entry;
     const base = { move: e.move, section, item: idx, round, rounds: n, perSide: !!e.perSide, tempo: e.tempo || null, weightLb: r.weightLb };
-    if (e.holds) {
-      const reps = e.holds[round - 1];
-      work({ ...base, mode: 'reps', reps, big: `${reps} a side`, note: `${e.holdSeconds} s holds` }, reps * 2 * (e.holdSeconds + 2) + T.betweenSeconds);
+    const sides = e.perSide ? 2 : 1;
+    if (e.holds || (r.unit === 'reps' && e.holdSeconds)) {
+      // reps that are short holds: a beep every `pace` seconds says when to switch
+      const reps = e.holds ? e.holds[round - 1] : r.target;
+      const pace = e.holdSeconds + T.paceGapSeconds;
+      work({ ...base, mode: 'reps', reps, big: `${reps}${e.perSide ? ' a side' : ''}`, note: `${e.holdSeconds} s holds`, pace, seconds: reps * sides * pace });
     } else if (r.unit === 'reps') {
-      work({ ...base, mode: 'reps', reps: r.target, big: `${r.target}${e.perSide ? ' a side' : ''}`, note: e.holdSeconds ? `${e.holdSeconds} s holds` : null },
-        r.target * (e.perSide ? 2 : 1) * repSeconds(core, e.move, e) + T.betweenSeconds);
+      work({ ...base, mode: 'reps', reps: r.target, big: `${r.target}${e.perSide ? ' a side' : ''}`, note: null, seconds: r.target * sides * repSeconds(core, e.move) });
     } else timed({ ...base, upTo: !!e.upTo, total: !!e.total }, r.target);
   };
 
@@ -146,19 +179,17 @@ export function buildSession(core, state, opts) {
     const pairs = opts.short ? v.pairs.slice(0, 1) : v.pairs;
     pairs.forEach((p, pi) => {
       const n = rounds(p.rounds);
-      const section = `Pair ${pi + 1} of ${pairs.length}`;
+      const section = pairs.length > 1 ? `Block ${pi + 1} of ${pairs.length}` : 'Block 1';
       const rs = p.items.map(it => resolve(core, st, it.ladder));
       const idx = rs.map(r => addItem(r, n));
-      for (let round = 1; round <= n; round++) {
-        rs.forEach((r, i) => doItem(r, idx[i], round, n, section));
-        const lastOfAll = round === n && pi === pairs.length - 1 && (opts.test || !v.finisher);
-        if (!lastOfAll) rest(round === n ? Math.max(p.restSeconds, 45) : p.restSeconds, section, round === n ? 'Rest, then the next part' : 'Rest');
-      }
+      pause(T.blockSeconds, section);
+      for (let round = 1; round <= n; round++) rs.forEach((r, i) => doItem(r, idx[i], round, n, section));
     });
     // the finisher is left out on a test day (the tests are the long holds)
     if (v.finisher && !opts.test) {
       const r = resolve(core, st, v.finisher.ladder);
       const idx = addItem(r, 1, { finisher: true });
+      pause(T.blockSeconds, 'Finisher');
       doItem(r, idx, 1, 1, 'Finisher');
     }
   }
@@ -169,16 +200,19 @@ export function buildSession(core, state, opts) {
     const workS = r.entry.workSeconds, sw = r.entry.switchSeconds;
     const idx = addItem(r, n, { name: 'Circuit', circuit: true, switchSeconds: sw });
     for (let round = 1; round <= n; round++) {
+      pause(round === 1 ? T.blockSeconds : c.roundRestSeconds, `Round ${round} of ${n}`);
       c.stations.forEach((s, si) => {
         const move = s.move || resolve(core, st, s.ladder, { offset: s.offset, maxLevel: s.maxLevel }).entry.move;
-        work({ mode: 'timed', move, section: `Round ${round} of ${n}`, seconds: workS, side: s.side || null, ready: si === 0 && round === 1 ? T.readySeconds : sw, station: si + 1, stations: c.stations.length,
-          cue: s.cue || null, item: si === c.stations.length - 1 ? idx : null, round, rounds: n, circuit: true }, workS + sw);
+        if (si > 0) gap = sw;
+        work({ mode: 'timed', move, section: `Round ${round} of ${n}`, seconds: workS, side: s.side || null, station: si + 1, stations: c.stations.length,
+          cue: s.cue || null, item: si === c.stations.length - 1 ? idx : null, round, rounds: n, circuit: true });
       });
-      if (round < n) rest(c.roundRestSeconds, `Round ${round} of ${n}`, 'Rest, then the next round');
     }
   }
   const flexionReps = items.filter(i => i.flexion && i.unit === 'reps').reduce((a, i) => a + i.target * i.rounds, 0);
-  return { version: opts.version, name: v.name, light: !!opts.light, short: !!opts.short, test: !!opts.test, items, steps, seconds: steps.reduce((a, s) => a + s.est, 0), flexionReps };
+  const seconds = steps.reduce((a, s) => a + s.est, 0);
+  return { coreVersion: core.coreVersion, version: opts.version, name: v.name, light: !!opts.light, short: !!opts.short, test: !!opts.test, items, steps, seconds,
+    workSeconds: steps.reduce((a, s) => a + (s.est - s.ready), 0), flexionReps };
 }
 
 // ---- what the next session asks for ----
@@ -225,7 +259,7 @@ export function applyResult(core, state, record) {
         const nx = ladder.levels[slot.level - 1];
         slot.target = nx.workSeconds;
         say(it, 'up', `Circuit: ${nx.workSeconds} s of work and ${nx.switchSeconds} s to change over next time (was ${before.entry.workSeconds} and ${before.entry.switchSeconds}).`);
-      } else say(it, 'same', !finished ? 'Circuit: not every round done, so the same again next time.' : before.level >= before.max ? 'Circuit: at the top (50 s of work, 10 s to change over). Same again.' : `Circuit: rated ${key === 'hard' ? 'Hard' : 'Maxed'}, so the same again next time.`);
+      } else say(it, 'same', !finished ? 'Circuit: not every round done, so the same again next time.' : before.level >= before.max ? `Circuit: at the top (${before.entry.workSeconds} s of work, ${before.entry.switchSeconds} s to change over). Same again.` : `Circuit: rated ${key === 'hard' ? 'Hard' : 'Maxed'}, so the same again next time.`);
       continue;
     }
     // a carry with a weight: the time stays, the weight goes up
@@ -262,6 +296,14 @@ export function applyResult(core, state, record) {
       continue;
     }
     slot.short = 0;
+    // rated Easy: the move itself gets harder (v1.34.0, "Overall too easy too. Increase intensity.")
+    if (P.easyLevelUp && key === 'easy' && before.level < before.max) {
+      slot.level = before.level + 1;
+      const up = entryOf(ladder.levels[slot.level - 1], st.gear), r = rangeOf(up);
+      slot.target = r ? r[0] : null;
+      say(it, 'level', `${it.name}: rated Easy, so up a level to ${moveName(core, up.move)}, ${slot.target} ${unitWord(unitOf(up), slot.target)}${up.perSide ? ' a side' : ''}${up.weightLb ? `, ${up.weightLb} lb` : ''}.`);
+      continue;
+    }
     const stepTable = it.finisher ? P.finisherStep : unit === 'reps' ? P.repStep : P.secondStep;
     const step = stepTable[key];
     // beating the target counts: the next one starts from what he did (reps only; a hold ends on its timer)

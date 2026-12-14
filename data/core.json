@@ -1,8 +1,8 @@
 {
-  "coreVersion": "1.0",
+  "coreVersion": "2.0",
   "id": "core",
   "name": "Home core",
-  "source": "Home core session: plan for approval (Dec 7 2026; 40 studies and 22 other sources). Cameron approved it on Dec 12 with three changes: no Pallof press, planned for Thursday but free to float, and an animation for every move.",
+  "source": "Home core session: plan for approval (Dec 7 2026; 40 studies and 22 other sources). Cameron approved it on Dec 12 with three changes: no Pallof press, planned for Thursday but free to float, and an animation for every move. Rebuilt on Dec 13 2026 (coreVersion 2.0) from his notes after the first session: too much rest, too easy, no plank walkouts, and it should run by itself like the gym workout. See \"format\", \"frontSwap\" and \"harder\".",
   "plannedDow": 4,
   "plannedDay": "Thursday",
   "floats": true,
@@ -22,17 +22,21 @@
   "testWeeks": [
     12
   ],
-  "rpe": "Stop each set with 1-2 clean reps or 5-10 seconds left, about RPE 8.",
+  "rpe": "Each set should end with 1-2 clean reps or 5-10 seconds left, about RPE 8. If it does not, rate it Easy and the next one moves up a level.",
   "brace": "Brace like you're about to take a punch to the stomach and breathe behind the brace. Don't suck the belly in.",
   "flexionCapReps": 60,
   "timing": {
-    "readySeconds": 5,
+    "note": "Every step runs on the clock and moves on by itself. changeSeconds is the count before a new move, switchSeconds before the second side, blockSeconds before a new block or circuit round, warmupChangeSeconds in the warm-up. A reps move gets reps x seconds-per-rep on the clock.",
+    "readySeconds": 10,
+    "changeSeconds": 10,
     "switchSeconds": 5,
+    "blockSeconds": 20,
+    "warmupChangeSeconds": 5,
     "secondsPerRep": 3,
     "warmupSecondsPerRep": 3,
-    "betweenSeconds": 10,
-    "testRestSeconds": 150,
-    "afterTestsSeconds": 90
+    "paceGapSeconds": 2,
+    "testRestSeconds": 60,
+    "afterTestsSeconds": 30
   },
   "gear": {
     "wheel": {
@@ -63,11 +67,10 @@
   "versions": {
     "A": {
       "name": "Strength",
-      "minutes": 18,
+      "minutes": 15,
       "pairs": [
         {
           "rounds": 3,
-          "restSeconds": 45,
           "items": [
             {
               "ladder": "front"
@@ -79,7 +82,6 @@
         },
         {
           "rounds": 3,
-          "restSeconds": 30,
           "items": [
             {
               "ladder": "crunch"
@@ -97,11 +99,10 @@
     },
     "B": {
       "name": "Size and rotation",
-      "minutes": 17,
+      "minutes": 13,
       "pairs": [
         {
           "rounds": 3,
-          "restSeconds": 45,
           "items": [
             {
               "ladder": "v_up"
@@ -113,7 +114,6 @@
         },
         {
           "rounds": 3,
-          "restSeconds": 30,
           "items": [
             {
               "ladder": "reverse_crunch"
@@ -131,11 +131,11 @@
     },
     "C": {
       "name": "Endurance circuit",
-      "minutes": 18,
+      "minutes": 16,
       "circuit": {
         "ladder": "circuit",
         "rounds": 3,
-        "roundRestSeconds": 60,
+        "roundRestSeconds": 20,
         "stations": [
           {
             "move": "dead_bug",
@@ -165,8 +165,8 @@
     }
   },
   "short": {
-    "note": "Warm-up, the first pair and the finisher, about 10 minutes. Version C runs 2 rounds.",
-    "minutes": 10
+    "note": "Warm-up, the first block and the finisher, about 8 minutes. Version C runs 2 rounds.",
+    "minutes": 8
   },
   "ladders": {
     "front": {
@@ -174,14 +174,14 @@
       "job": "Stops your back arching",
       "start": {
         "wheel": 3,
-        "else": 2
+        "else": 3
       },
       "levels": [
         {
           "move": "rkc_plank",
           "seconds": [
-            15,
-            20
+            20,
+            30
           ]
         },
         {
@@ -192,10 +192,10 @@
           ],
           "needs": "wheel",
           "else": {
-            "move": "walkout_knees",
-            "reps": [
-              5,
-              10
+            "move": "long_lever_plank",
+            "seconds": [
+              20,
+              40
             ]
           }
         },
@@ -207,10 +207,10 @@
           ],
           "needs": "wheel",
           "else": {
-            "move": "walkout_toes",
+            "move": "plank_saw",
             "reps": [
-              4,
-              8
+              10,
+              16
             ]
           }
         },
@@ -222,10 +222,10 @@
           ],
           "needs": "wheel",
           "else": {
-            "move": "walkout_long",
+            "move": "plank_saw_long",
             "reps": [
-              4,
-              8
+              8,
+              16
             ]
           }
         }
@@ -278,7 +278,7 @@
       "job": "Ab size",
       "flexion": true,
       "start": {
-        "else": 1
+        "else": 2
       },
       "levels": [
         {
@@ -329,7 +329,8 @@
             "tempo": "3 s down, 2 s squeeze at the top"
           }
         }
-      ]
+      ],
+      "startTarget": 12
     },
     "bird_dog": {
       "name": "Bird dog",
@@ -430,7 +431,7 @@
       "name": "Twist",
       "job": "Stops you twisting",
       "start": {
-        "else": 2
+        "else": 3
       },
       "levels": [
         {
@@ -475,7 +476,7 @@
       "job": "Ab size, from the hips up",
       "flexion": true,
       "start": {
-        "else": 1
+        "else": 2
       },
       "levels": [
         {
@@ -516,7 +517,8 @@
       "name": "Carry",
       "job": "Obliques and hips, one side loaded",
       "start": {
-        "else": 1
+        "weight": 1,
+        "else": 2
       },
       "levels": [
         {
@@ -580,26 +582,30 @@
       "name": "Circuit",
       "job": "Endurance",
       "start": {
-        "else": 1
+        "else": 2
       },
       "levels": [
         {
           "workSeconds": 40,
-          "switchSeconds": 20
+          "switchSeconds": 10
         },
         {
           "workSeconds": 45,
-          "switchSeconds": 15
+          "switchSeconds": 10
         },
         {
           "workSeconds": 50,
+          "switchSeconds": 10
+        },
+        {
+          "workSeconds": 60,
           "switchSeconds": 10
         }
       ]
     }
   },
   "progress": {
-    "note": "One session a week and three versions means each move comes round every third week, so the steps are bigger than a weekly lift's. Every set made and the last one rated Easy: 3 more reps (10 s on a hold). Solid, or not rated: 2 reps (5 s). Hard: 1 rep (5 s). Maxed, or a set short of the target: the same again. A target past the top of the range moves up a level and starts at the bottom of that level's range. Two sessions running short of the bottom of the range move down a level. Holds get harder, not longer (Lum and Barbosa 2019); only the two finishers grow in time. The carry adds 5 lb after an Easy or Solid day. The circuit's work time grows 5 s after an Easy or Solid day. Crunch-type reps stay at 60 or fewer a session: a step that would pass that moves up a level instead. Beating the target counts: the next target starts from the reps you did. Level and target can always be set by hand.",
+    "note": "One session a week and three versions means each move comes round every third week, so the steps are big. Every set made and the last one rated Easy: up a level (at the top level, 3 more reps or 10 s). Solid, or not rated: 2 reps (5 s). Hard: 1 rep (5 s). Maxed, or a set short of the target: the same again. A target past the top of the range moves up a level and starts at the bottom of that level's range. Two sessions running short of the bottom of the range move down a level. Holds get harder, not longer (Lum and Barbosa 2019); only the two finishers grow in time. The carry adds 5 lb after an Easy or Solid day. The circuit's work time grows after an Easy or Solid day. Crunch-type reps stay at 60 or fewer a session: a step that would pass that moves up a level instead. The clock gives every reps move its time, so the reps count as done unless the move is skipped; the rating says how it went. Level and target can always be set by hand.",
     "repStep": {
       "easy": 3,
       "solid": 2,
@@ -622,11 +628,12 @@
       "unrated": 10
     },
     "carryStepLb": 5,
-    "shortRunsDown": 2
+    "shortRunsDown": 2,
+    "easyLevelUp": true
   },
   "tests": {
-    "note": "First session and week 12, after the warm-up: a front plank and a side plank on each side, held as long as the straight line holds, 2.5 minutes apart. The finisher is left out on a test day. The tests can be switched off on the start page; they stay due until they are done.",
-    "restSeconds": 150,
+    "note": "First session and week 12, after the warm-up: a front plank and a side plank on each side, held as long as the straight line holds, 1 minute apart. The finisher is left out on a test day. The tests can be switched off on the start page; they stay due until they are done.",
+    "restSeconds": 60,
     "items": [
       {
         "id": "plank",
@@ -687,6 +694,23 @@
       "how": "Forearms under your shoulders, a straight line from head to heels. Stop when your hips sag.",
       "view": "side"
     },
+    "long_lever_plank": {
+      "name": "Long-lever plank",
+      "how": "Forearm plank with your elbows a hand ahead of your shoulders, up by your nose. Tuck your pelvis, squeeze your glutes hard and keep the line from shoulders to heels.",
+      "view": "side"
+    },
+    "plank_saw": {
+      "name": "Plank saw",
+      "how": "Forearm plank. Push your body back through your forearms until your shoulders are behind your elbows, then pull forward again, like a saw. Hips level the whole way. On a hard floor, put a towel under your toes and slide; on carpet, rock on your toes.",
+      "view": "side",
+      "repSeconds": 3
+    },
+    "plank_saw_long": {
+      "name": "Long-lever plank saw",
+      "how": "The plank saw, starting with your elbows a hand ahead of your shoulders. Push back as far as your hips stay level, then pull forward. Pelvis tucked, glutes tight.",
+      "view": "side",
+      "repSeconds": 3
+    },
     "wheel_short": {
       "name": "Ab wheel, short roll to a wall",
       "how": "Kneel about 2 feet from a wall, knees padded. Roll out until the wheel touches the wall, pelvis tucked, then pull back with your abs.",
@@ -712,19 +736,22 @@
       "name": "Plank walkout from the knees",
       "how": "On hands and knees. Walk your hands forward until your body is long and your hips are low, pelvis tucked, then walk back.",
       "view": "side",
-      "repSeconds": 6
+      "repSeconds": 6,
+      "retired": true
     },
     "walkout_toes": {
       "name": "Plank walkout",
       "how": "From a push-up position, walk your hands forward past your head as far as your hips stay level, then walk back.",
       "view": "side",
-      "repSeconds": 6
+      "repSeconds": 6,
+      "retired": true
     },
     "walkout_long": {
       "name": "Long plank walkout",
       "how": "From a push-up position, walk your hands out until your arms are nearly straight overhead, hold 2 s, and walk back.",
       "view": "side",
-      "repSeconds": 8
+      "repSeconds": 8,
+      "retired": true
     },
     "side_plank_knees": {
       "name": "Side plank from the knees",
@@ -774,7 +801,7 @@
     },
     "bird_dog": {
       "name": "Bird dog",
-      "how": "On hands and knees. Reach one arm forward and the opposite leg back until both are level with your back. Hold 10 s without letting your hips turn, sweep them back under you, and go again.",
+      "how": "On hands and knees. Reach one arm forward and the opposite leg back until both are level with your back. Hold 10 s without letting your hips turn; switch sides on the beep.",
       "view": "side"
     },
     "tuck_hold": {
@@ -813,12 +840,12 @@
     },
     "plank_arm_reach": {
       "name": "Plank arm reach",
-      "how": "Forearm plank, feet a little wider than your hips. Reach one arm straight ahead and hold it 3 s without your hips turning or lifting. Switch arms.",
+      "how": "Forearm plank, feet a little wider than your hips. Reach one arm straight ahead and hold it 3 s without your hips turning or lifting. Switch arms on the beep.",
       "view": "side"
     },
     "plank_bird_dog": {
       "name": "Plank arm and leg lift",
-      "how": "Forearm plank. Lift one arm straight ahead and the opposite foot off the floor together, and hold without your hips turning. Switch sides.",
+      "how": "Forearm plank. Lift one arm straight ahead and the opposite foot off the floor together, and hold without your hips turning. Switch sides on the beep.",
       "view": "side"
     },
     "reverse_crunch": {
@@ -853,5 +880,18 @@
     "startLb": 25,
     "stepLb": 5,
     "note": "The weight is whatever you load: the app starts at 25 lb and adds 5 lb after an Easy or Solid day. Change it on the start page to what you have."
-  }
+  },
+  "format": {
+    "note": "Cameron, Dec 13 2026: \"Overall there was too much breaks and downtime. This ab workout should be high-tempo back to back workouts, limited rest ... Should function similar to workout app where I start it and it goes\". The 45 s and 30 s rests are gone. Moves run back to back with 10 s to change over (5 s to switch sides) and 20 s before a new block; every step has a clock and moves on by itself. Klika and Jordan 2013 (ACSM Health Fit J): body-weight circuits of 30 s work with 10 s transitions, repeated 2-3 times, at about 8 of 10 effort. Iversen et al. 2021 (Sports Med): pairing moves back to back roughly halves training time and keeps the volume; 30-60 s rests are the endurance range, and two trials found similar strength after cutting rest from 2 min to 30 s. ACSM 2009 position stand (Med Sci Sports Exerc): short rests, under 1 min for sets of 10-15, for muscular endurance. His own log: on Dec 13 the rests were about half of his 12.5 minutes."
+  },
+  "frontSwap": {
+    "note": "Cameron, Dec 13 2026: \"I did not like plant walks either. Switch.\" Without an ab wheel the front row is now the long-lever plank, then the plank saw. Schoenfeld et al. 2014 (Sports Biomech, 19 people): the long-lever posterior-tilt plank gave higher upper abs, lower abs and external oblique activity than the standard plank (each p < 0.001), mostly from the longer lever. McGill, Andersen and Cannon 2015 (J Sports Sci, 14 men): body saw, walkout and hanging leg raise all load the abs hard, and the body saw does it with the least spine load (under 2,500 N). Cugliari and Boccia 2017 (J Hum Kinet): of four suspension moves the body saw was second only to the roll-out (lower abs near 100% of max, upper abs 57%, external oblique 59%)."
+  },
+  "harder": {
+    "note": "Cameron, Dec 13 2026: \"Overall too easy too. Increase intensity.\" He rated both moves he did Easy. Starts move up a level where the next level is a small step (plank saw, long-arm crunch at 12, plank arm and leg lift, reverse crunch with straight legs, side plank with the top leg up at 20 s, circuit 45 s on and 10 s to change), and a move rated Easy goes up a level next time instead of adding 3 reps. Refalo et al. 2023 (Sports Med meta-analysis): sets that end closer to failure grow more muscle, with no need to reach failure, so an Easy set is too far from it. ACSM 2009: raise the load once the target is passed. Lum and Barbosa 2019: a harder hold beats a longer hold. His own log: walkout from the knees 5 reps and Copenhagen 15 s, both rated Easy."
+  },
+  "resetOnUpgrade": [
+    "front",
+    "circuit"
+  ]
 }

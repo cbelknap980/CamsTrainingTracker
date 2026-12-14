@@ -35,7 +35,7 @@ import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allS
 import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
 
 // v1.31.0
-import { versionForWeek, coreActive, isLightWeek, plannedDate, resolve, doseText, buildSession, applyResult, commitSession, rerate, setByHand, setGear, testDue, doneInWeek, testLines } from '../js/core.js';
+import { migrate, versionForWeek, coreActive, isLightWeek, plannedDate, resolve, doseText, buildSession, applyResult, commitSession, rerate, setByHand, setGear, testDue, doneInWeek, testLines } from '../js/core.js';
 import { animIds, hasAnim, moveCycle, VIEW } from '../js/core-anim.js';
 // v1.33.0
 import { fastSplit, fastParts, paceAnchors, paceRange, vdotForFastEnd, parsePaceRange, isPacedRun, nextIntervals, paceEventFor, runCheckinSay, FEELS } from '../js/runs.js';
@@ -2487,20 +2487,20 @@ console.log('\nv1.31.0: home core session');
   }
   check('every figure keeps its joints inside the frame and on or above the floor', out.length === 0, out.slice(0, 8));
 
-  // the three versions fit the 15-20 minutes he was promised, with and without gear
+  // the three versions run 12 to 17 minutes since v1.34.0 took the long rests out, with and without gear
   const gears = [{}, { wheel: true, weight: true }];
   const mins = (g, o) => buildSession(core, { gear: g }, o).seconds / 60;
-  check('A, B and C run 15 to 20 minutes', gears.every(g => ['A', 'B', 'C'].every(v => mins(g, { version: v }) >= 15 && mins(g, { version: v }) <= 20)), gears.map(g => ['A', 'B', 'C'].map(v => mins(g, { version: v }).toFixed(1))));
+  check('A, B and C run 12 to 17 minutes', gears.every(g => ['A', 'B', 'C'].every(v => mins(g, { version: v }) >= 12 && mins(g, { version: v }) <= 17)), gears.map(g => ['A', 'B', 'C'].map(v => mins(g, { version: v }).toFixed(1))));
   check('the short versions run under 13 minutes; the light week has fewer rounds', gears.every(g => ['A', 'B', 'C'].every(v => mins(g, { version: v, short: true }) < 13 && mins(g, { version: v, light: true }) < mins(g, { version: v }))));
   check('crunch-type reps start at 60 or fewer a session', gears.every(g => ['A', 'B', 'C'].every(v => buildSession(core, { gear: g }, { version: v }).flexionReps <= core.flexionCapReps)));
   const A = buildSession(core, {}, { version: 'A' });
-  check('A without gear: plank walkout, Copenhagen, crunch, bird dog and a plank finisher', A.items.map(i => i.move).join() === 'walkout_knees,copenhagen_short,crunch,bird_dog,front_plank', A.items.map(i => i.move));
+  check('A without gear: plank saw, Copenhagen, long-arm crunch, bird dog and a plank finisher', A.items.map(i => i.move).join() === 'plank_saw,copenhagen_short,long_arm_crunch,bird_dog,front_plank', A.items.map(i => i.move));
   check('A with an ab wheel starts on the wheel from the knees', buildSession(core, { gear: { wheel: true } }, { version: 'A' }).items[0].move === 'wheel_knees');
   check('B with a weight carries it; without, the side plank with the top leg up', buildSession(core, { gear: { weight: true } }, { version: 'B' }).items[3].move === 'suitcase_carry' && buildSession(core, {}, { version: 'B' }).items[3].move === 'side_plank_leg_raise');
   check('a hold a side is two timed steps, left then right, with a 5 s switch', (() => { const s = A.steps.filter(x => x.move === 'copenhagen_short'); return s.length === 6 && s[0].side === 'left' && s[1].side === 'right' && s[1].ready === 5 && s[0].mode === 'timed'; })());
   check('bird dog comes down a rung each round: 4, 3, 2 a side', A.steps.filter(x => x.move === 'bird_dog').map(x => x.reps).join() === '4,3,2');
   const C = buildSession(core, {}, { version: 'C' });
-  check('C is 3 rounds of 5 stations at 40 s, the side plank one level under the ladder', C.steps.filter(x => x.kind === 'work' && x.circuit).length === 15 && C.steps.find(x => x.circuit).seconds === 40 && C.steps.filter(x => x.circuit)[1].move === 'side_plank' && C.steps.filter(x => x.circuit)[1].side === 'left');
+  check('C is 3 rounds of 5 stations at 45 s with 10 s to change, the side plank one level under the ladder', C.steps.filter(x => x.kind === 'work' && x.circuit).length === 15 && C.steps.find(x => x.circuit).seconds === 45 && C.steps.filter(x => x.circuit)[1].ready === 10 && C.steps.filter(x => x.circuit)[1].move === 'side_plank' && C.steps.filter(x => x.circuit)[1].side === 'left');
   const T = buildSession(core, {}, { version: 'A', test: true });
   check('a test day has the three plank tests after the warm-up and no finisher', T.steps.filter(x => x.mode === 'test').map(x => x.testId).join() === 'plank,sideLeft,sideRight' && !T.items.some(i => i.finisher) && T.steps.findIndex(x => x.mode === 'test') === 3);
   check('plank tests are due at the first session, then again in week 12 only', testDue(core, {}, 4) && !testDue(core, { tests: [{ week: 4, plank: 100 }] }, 5) && testDue(core, { tests: [{ week: 4, plank: 100 }] }, 12) && !testDue(core, { tests: [{ week: 12 }, { week: 4 }] }, 12));
@@ -2509,45 +2509,75 @@ console.log('\nv1.31.0: home core session');
   const rec = (version, over = {}, opts = {}) => { const s = buildSession(core, opts.state || {}, { version, ...(opts.o || {}) }); s.items.forEach((it, i) => { it.done = Array(it.rounds).fill(it.circuit ? 40 : it.target == null ? it.rounds : it.target); it.rpe = 8; Object.assign(it, (over[it.ladderId] || {})); }); return { id: 'r1', version, week: 4, date: '2026-12-10', light: !!(opts.o && opts.o.light), items: s.items, tests: {}, status: 'complete', endedAt: 1 }; };
   const next = (version, over, opts) => { const r = rec(version, over, opts); const out2 = applyResult(core, (opts && opts.state) || {}, r); return { ...out2, slot: id => resolve(core, out2.state, id) }; };
   let n = next('A', { crunch: { rpe: 6 }, front: { rpe: 9 }, side: { rpe: 10 } });
-  check('Easy adds 3 reps, Hard 1, Maxed none', n.slot('crunch').target === 13 && n.slot('front').target === 6 && n.slot('side').target === 15, [n.slot('crunch').target, n.slot('front').target, n.slot('side').target]);
+  check('Easy moves up a level, Hard adds 1 rep, Maxed none', n.slot('crunch').level === 3 && n.slot('crunch').target === 15 && n.slot('front').target === 11 && n.slot('side').target === 15, [n.slot('crunch').level, n.slot('crunch').target, n.slot('front').target, n.slot('side').target]);
   n = next('A', { crunch: { rpe: null }, side: { rpe: 6 }, plank_finish: { rpe: 8 } });
-  check('unrated counts as Solid (+2 reps); an Easy hold adds 10 s; the finisher adds 10 s on Solid', n.slot('crunch').target === 12 && n.slot('side').target === 25 && n.slot('plank_finish').target === 70, [n.slot('crunch').target, n.slot('side').target, n.slot('plank_finish').target]);
-  n = next('A', { crunch: { done: [14, 13, 12], rpe: 8 } });
-  check('beating the target counts: 12 was the least he did, so 14 next', n.slot('crunch').target === 14, n.slot('crunch').target);
+  check('unrated counts as Solid (+2 reps); an Easy hold moves to the harder hold; the finisher adds 10 s on Solid', n.slot('crunch').target === 14 && n.slot('side').entry.move === 'copenhagen_long' && n.slot('side').target === 10 && n.slot('plank_finish').target === 70, [n.slot('crunch').target, n.slot('side').entry.move, n.slot('side').target, n.slot('plank_finish').target]);
+  n = next('A', { crunch: { done: [15, 14, 13], rpe: 8 } });
+  check('beating the target counts: 13 was the least he did, so 15 next', n.slot('crunch').target === 15 && n.slot('crunch').level === 2, n.slot('crunch').target);
   n = next('A', { crunch: { done: [10, 10, 8], rpe: 8 } });
-  check('a set short of the target repeats it', n.slot('crunch').target === 10 && n.changes.find(c => c.ladderId === 'crunch').kind === 'same');
-  n = next('A', { crunch: { rpe: 6 } }, { state: { slots: { crunch: { level: 1, target: 14 } } } });
+  check('a set short of the target repeats it', n.slot('crunch').target === 12 && n.changes.find(c => c.ladderId === 'crunch').kind === 'same');
+  n = next('A', {}, { state: { slots: { crunch: { level: 1, target: 14 } } } });
   check('past the top of the range: up a level, at the bottom of its range', n.slot('crunch').level === 2 && n.slot('crunch').target === 10 && n.slot('crunch').entry.move === 'long_arm_crunch' && n.changes.find(c => c.ladderId === 'crunch').kind === 'level', n.changes);
-  n = next('A', { side: { rpe: 6 } }, { state: { slots: { side: { level: 3, target: 20 } } } });
+  n = next('A', {}, { state: { slots: { side: { level: 3, target: 25 } } } });
   check('a hold past its range moves to the harder hold, not a longer one', n.slot('side').level === 4 && n.slot('side').entry.move === 'copenhagen_long' && n.slot('side').target === 10);
   const s1 = next('A', { side: { done: [12, 10, 9] } });
   const s2 = next('A', { side: { done: [12, 10, 9] } }, { state: s1.state });
   check('two sessions short of the bottom of the range: down a level', s1.slot('side').level === 3 && s1.slot('side').short === 1 && s2.slot('side').level === 2 && s2.slot('side').entry.move === 'side_plank' && s2.changes.find(c => c.ladderId === 'side').kind === 'down', s2.changes);
   n = next('A', {}, { o: { light: true } });
-  check('a light week moves nothing', n.slot('crunch').target === 10 && n.changes.length === 1 && /Light week/.test(n.changes[0].text));
+  check('a light week moves nothing', n.slot('crunch').target === 12 && n.changes.length === 1 && /Light week/.test(n.changes[0].text));
   n = next('A', { bird_dog: { rpe: 6 } });
   check('bird dog moves to 5, 4, 3 holds after a good day', n.slot('bird_dog').entry.holds.join() === '5,4,3');
   n = next('B', {}, { state: { gear: { weight: true } } });
   check('the carry adds 5 lb after a Solid day (25 to 30)', n.state.carryLb === 30 && resolve(core, n.state, 'carry').weightLb === 30);
   n = next('C', {});
-  check('the circuit goes to 45 s on, 15 s to change over', n.slot('circuit').entry.workSeconds === 45 && buildSession(core, n.state, { version: 'C' }).steps.find(x => x.circuit).seconds === 45);
-  n = next('B', { v_up: { rpe: 6 }, reverse_crunch: { rpe: 6 } }, { state: { slots: { v_up: { level: 3, target: 10 }, reverse_crunch: { level: 1, target: 10 } } } });
+  check('the circuit goes from 45 to 50 s on, still 10 s to change over', n.slot('circuit').entry.workSeconds === 50 && n.slot('circuit').entry.switchSeconds === 10 && buildSession(core, n.state, { version: 'C' }).steps.find(x => x.circuit).seconds === 50);
+  n = next('B', {}, { state: { slots: { v_up: { level: 3, target: 10 }, reverse_crunch: { level: 1, target: 10 } } } });
   check('crunch-type reps stay at 60 or fewer: the tuck-up moves up a level instead of adding reps', n.slot('v_up').entry.move === 'v_up' && buildSession(core, n.state, { version: 'B' }).flexionReps <= 60, [n.slot('v_up').entry.move, n.slot('v_up').target, n.slot('reverse_crunch').target, buildSession(core, n.state, { version: 'B' }).flexionReps]);
   // over the block: three rounds of A at Solid end higher than they started on every ladder
   let st = {};
   for (const w of [4, 10]) st = commitSession(core, st, { ...rec('A', {}, { state: st }), id: 'w' + w, week: w, endedAt: w }).state;
-  check('two Solid A sessions: crunch 10 to 14, walkout 5 to 9, Copenhagen 15 to 25 s, plank 60 to 80 s', resolve(core, st, 'crunch').target === 14 && resolve(core, st, 'front').target === 9 && resolve(core, st, 'side').target === 25 && resolve(core, st, 'plank_finish').target === 80, ['crunch', 'front', 'side', 'plank_finish'].map(k => resolve(core, st, k).target));
+  check('two Solid A sessions: long-arm crunch 12 to 15 a level up, plank saw 10 to 14, Copenhagen 15 to 25 s, plank 60 to 80 s', resolve(core, st, 'crunch').level === 3 && resolve(core, st, 'crunch').target === 15 && resolve(core, st, 'front').target === 14 && resolve(core, st, 'side').target === 25 && resolve(core, st, 'plank_finish').target === 80, ['crunch', 'front', 'side', 'plank_finish'].map(k => resolve(core, st, k).target));
   check('the log holds both, newest first, and the week finds its session', st.log.length === 2 && st.log[0].id === 'w10' && doneInWeek(st, 10).id === 'w10' && doneInWeek(st, 5) === null);
   const rr = rerate(core, st, 'w10', st.log[0].items.map(() => 6));
-  check('changing the ratings later works the session out again from where it started (crunch 12 + 3)', resolve(core, rr.state, 'crunch').target === 15 && rr.record.changes.find(c => c.ladderId === 'crunch').text.includes('15'), resolve(core, rr.state, 'crunch').target);
-  check('an older session cannot be rated again', resolve(core, rerate(core, st, 'w4', st.log[1].items.map(() => 10)).state, 'crunch').target === 14);
+  check('changing the ratings later works the session out again from where it started (plank saw at 12, rated Easy, goes up a level)', resolve(core, rr.state, 'front').entry.move === 'plank_saw_long' && resolve(core, rr.state, 'front').target === 8 && /rated Easy/.test(rr.record.changes.find(c => c.ladderId === 'front').text), [resolve(core, rr.state, 'front').entry.move, resolve(core, rr.state, 'front').target]);
+  check('an older session cannot be rated again', resolve(core, rerate(core, st, 'w4', st.log[1].items.map(() => 10)).state, 'front').target === 14);
   const hand = setByHand(core, {}, 'side', { level: 2 });
   check('set by hand: side plank level 2 at 25 s, then 35 s; a target past the range is held to it', resolve(core, hand, 'side').entry.move === 'side_plank' && resolve(core, hand, 'side').target === 25 && resolve(core, setByHand(core, hand, 'side', { target: 35 }), 'side').target === 35 && resolve(core, setByHand(core, hand, 'side', { target: 90 }), 'side').target === 45);
-  check('the words for a dose', doseText(resolve(core, {}, 'crunch'), 3) === '3 × 10' && doseText(resolve(core, {}, 'side'), 3) === '3 × 15 s a side' && doseText(resolve(core, {}, 'bird_dog'), 3) === '4, 3, 2 a side, 10 s holds' && doseText(resolve(core, {}, 'plank_finish')) === 'up to 60 s', [doseText(resolve(core, {}, 'crunch'), 3), doseText(resolve(core, {}, 'side'), 3), doseText(resolve(core, {}, 'bird_dog'), 3), doseText(resolve(core, {}, 'plank_finish'))]);
+  check('the words for a dose', doseText(resolve(core, {}, 'crunch'), 3) === '3 × 12' && doseText(resolve(core, {}, 'side'), 3) === '3 × 15 s a side' && doseText(resolve(core, {}, 'bird_dog'), 3) === '4, 3, 2 a side, 10 s holds' && doseText(resolve(core, {}, 'plank_finish')) === 'up to 60 s', [doseText(resolve(core, {}, 'crunch'), 3), doseText(resolve(core, {}, 'side'), 3), doseText(resolve(core, {}, 'bird_dog'), 3), doseText(resolve(core, {}, 'plank_finish'))]);
   const geared = setGear(core, { slots: { front: { level: 2, target: 9 }, crunch: { level: 1, target: 12 } } }, 'wheel', true);
-  check('switching the ab wheel on re-seats the front ladder at the wheel from the knees and leaves the others', resolve(core, geared, 'front').entry.move === 'wheel_knees' && resolve(core, geared, 'front').target === 6 && resolve(core, geared, 'crunch').target === 12 && resolve(core, setGear(core, geared, 'wheel', false), 'front').entry.move === 'walkout_knees');
+  check('switching the ab wheel on re-seats the front ladder at the wheel from the knees and leaves the others', resolve(core, geared, 'front').entry.move === 'wheel_knees' && resolve(core, geared, 'front').target === 6 && resolve(core, geared, 'crunch').target === 12 && resolve(core, setGear(core, geared, 'wheel', false), 'front').entry.move === 'plank_saw');
   const tlines = testLines(core, { plank: 165, sideLeft: 80, sideRight: 70 });
   check('plank test lines: 2:45 is in the top 20%; sides 13% apart is flagged', /top 20%/.test(tlines[0]) && /13% apart/.test(tlines[1]) && /even side to side/.test(testLines(core, { sideLeft: 80, sideRight: 78 })[0]), tlines);
+
+  // ---- v1.34.0 (Cameron, Dec 13: "Overall there was too much breaks and downtime. This ab workout should be high-tempo
+  // back to back workouts, limited rest. Overall too easy too. Increase intensity. I did not like plant walks either.
+  // Switch. Should function similar to workout app where I start it and it goes") ----
+  console.log('\nv1.34.0: home core runs by itself, back to back, harder, no plank walkouts');
+  {
+    const all = gears.flatMap(g => ['A', 'B', 'C'].flatMap(v => [{}, { short: true }, { light: true }].map(o => buildSession(core, { gear: g }, { version: v, ...o }))));
+    check('there are no rest steps: every step is work with a clock, so the timer never waits for a tap', all.every(x => x.steps.every(st2 => st2.kind === 'work' && st2.mode !== 'test' && st2.seconds > 0 && st2.ready > 0)));
+    check('the longest count before a move is 20 s (a new block); inside a block it is 10 s, and 5 s to switch sides', all.every(x => x.steps.every(st2 => st2.ready <= 20)) && A.steps.filter(x => x.section === 'Block 1 of 2').map(x => x.ready).join() === '20,10,5,10,10,5,10,10,5' && A.steps.find(x => x.section === 'Finisher').ready === 20, A.steps.map(x => x.ready));
+    check('at least 70% of every session is work (v1.31.0 was about 60%)', all.every(x => x.workSeconds / x.seconds >= 0.7), all.map(x => (x.workSeconds / x.seconds).toFixed(2)));
+    check('a set of reps gets its time on the clock: 10 plank saws at 3 s is 30 s; 12 long-arm crunches at 4 s is 48 s', A.steps.find(x => x.move === 'plank_saw').seconds === 30 && A.steps.find(x => x.move === 'plank_saw').mode === 'reps' && A.steps.find(x => x.move === 'long_arm_crunch').seconds === 48);
+    const Bs = buildSession(core, {}, { version: 'B' });
+    check('reps that are short holds get a beep to switch on: bird dog every 12 s, the plank arm and leg lift every 5 s', A.steps.find(x => x.move === 'bird_dog').pace === 12 && A.steps.find(x => x.move === 'bird_dog').seconds === 96 && Bs.steps.find(x => x.move === 'plank_bird_dog').pace === 5 && Bs.steps.find(x => x.move === 'plank_bird_dog').seconds === 50);
+    check('a test day rests 1 minute between plank tests, not 2.5', Math.max(...T.steps.map(x => x.ready)) === 60 && T.steps.filter(x => x.mode === 'test').map(x => x.ready).join() === '10,60,60', T.steps.map(x => x.ready));
+    const laddersText = JSON.stringify(core.ladders) + JSON.stringify(core.versions) + JSON.stringify(core.warmup);
+    check('no plank walkout is left on any ladder, with or without gear; the old moves stay only so his Dec 13 record can name them', !/walkout/.test(laddersText) && ['walkout_knees', 'walkout_toes', 'walkout_long'].every(id => core.moves[id].retired && hasAnim(id)));
+    check('without an ab wheel the front ladder is RKC plank, long-lever plank, plank saw, long-lever plank saw', [1, 2, 3, 4].map(l => resolve(core, setByHand(core, {}, 'front', { level: l }), 'front').entry.move).join() === 'rkc_plank,long_lever_plank,plank_saw,plank_saw_long');
+    check('each change rests on three sources', ['Klika', 'Iversen', 'ACSM'].every(x => core.format.note.includes(x)) && ['Schoenfeld', 'McGill', 'Cugliari'].every(x => core.frontSwap.note.includes(x)) && ['Refalo', 'ACSM', 'Lum'].every(x => core.harder.note.includes(x)));
+    check('harder starts: B opens on the plank arm and leg lift, straight-leg reverse crunch and the side plank with the top leg up at 20 s', Bs.items.map(i => `${i.move} ${i.target}`).join() === 'tuck_up 8,plank_bird_dog 5,reverse_crunch_straight 8,side_plank_leg_raise 20,hollow_hold 60', Bs.items.map(i => `${i.move} ${i.target}`));
+    check('the start above the bottom of the range is only for a ladder nobody has touched: by hand, level 1 starts at 10', resolve(core, {}, 'crunch').target === 12 && resolve(core, setByHand(core, {}, 'crunch', { level: 1 }), 'crunch').target === 10);
+    n = next('A', { front: { rpe: 6 } }, { state: { slots: { front: { level: 4, target: 10 } } } });
+    check('rated Easy at the top level: 3 more reps', n.slot('front').level === 4 && n.slot('front').target === 13, [n.slot('front').level, n.slot('front').target]);
+    // his own state on Dec 13: walkout from the knees at level 2, Copenhagen earned up to 25 s
+    const his = { gear: {}, slots: { front: { level: 2, target: 5, short: 0 }, side: { level: 3, target: 25, short: 0 } }, log: [{ id: 'old', week: 4 }], tests: [{ week: 4, plank: 62 }] };
+    const up = migrate(core, his);
+    check('his state moves over: the front ladder restarts at the plank saw, 10 reps; his 25 s Copenhagen and his log stay', resolve(core, up, 'front').entry.move === 'plank_saw' && resolve(core, up, 'front').target === 10 && resolve(core, up, 'side').target === 25 && up.log.length === 1 && up.v === core.coreVersion && his.slots.front.level === 2);
+    const later = migrate(core, setByHand(core, up, 'front', { level: 4 }));
+    check('moving over happens once: a level set afterwards is kept', resolve(core, later, 'front').entry.move === 'plank_saw_long');
+    check('the session carries the version of its data, so one left part-way under the old shape is not picked up', A.coreVersion === '2.0');
+  }
 }
 
 // ---- v1.32.0: the VO2 max ring (was Hard efforts) and the Abs ring (Cameron, Dec 13: "Lets name it VO2 max or

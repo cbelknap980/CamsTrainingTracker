@@ -1407,6 +1407,15 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .core-dose { line-height: 1; margin: 6px 0 2px; }
 .core-dose b { font-size: 4.4rem; font-weight: 800; }
 .core-dose span { font-size: 1.5rem; font-weight: 700; color: var(--muted); }
+/* v1.34.0: the timer runs by itself. The count before a move is smaller than the move's own clock, and a set of reps shows its reps and its clock together. */
+.core-clock.count { font-size: 3.6rem; color: var(--phase, var(--accent)); margin: 2px 0 4px; }
+.core-play[data-phase="ready"] .core-dose b { font-size: 2.4rem; }
+.core-play[data-phase="ready"] .core-dose span { font-size: 1.15rem; }
+.core-play[data-phase="go"][data-mode="reps"] .core-dose b { font-size: 3.4rem; }
+.core-play[data-phase="go"][data-mode="reps"] .core-clock { font-size: 3rem; }
+.core-dose.small span { font-size: 1.05rem; }
+.core-then { color: var(--muted); font-weight: 600; font-size: var(--t-small); margin: 10px 0 0; }
+.core-auto { margin: 0; text-align: center; color: var(--muted); font-size: var(--t-label); }
 .core-side { font-size: 1.35rem; font-weight: 800; color: var(--phase, var(--accent)); margin: 0; }
 .core-sub { font-weight: 600; margin: 4px 0 0; }
 .core-how { color: var(--muted); font-size: var(--t-small); max-width: 46ch; margin: 12px auto 0; }
