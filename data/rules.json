@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.20",
+  "rulesVersion": "1.21",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
     "default": 5,
@@ -279,8 +279,16 @@
       "setEnd": [[1175, 0, 0.2], [784, 0.24, 0.42]],
       "end": [[1175, 0, 0.2], [1568, 0.24, 0.36]],
       "side": [[1047, 0, 0.16], [1047, 0.26, 0.16]],
-      "pr": [[784, 0, 0.14], [1047, 0.16, 0.14], [1568, 0.32, 0.42]]
-    }
+      "pr": [[784, 0, 0.14], [1047, 0.16, 0.14], [1568, 0.32, 0.42]],
+      "done": [[784, 0, 0.14], [1047, 0.12, 0.14], [1319, 0.24, 0.14], [1568, 0.36, 0.24], [1319, 0.58, 0.12], [1047, 0.7, 1, 0.4], [1319, 0.7, 1, 0.4], [1568, 0.7, 1, 0.4]]
+    },
+    "chime": {
+      "wave": "triangle",
+      "gain": 0.8,
+      "lowpassHz": 0,
+      "sustain": false
+    },
+    "doneDescription": "v1.35.0 (Cameron, Dec 14: \"play a fun little ding or song at workout completion\"): when a workout under way is finished (its last step ends, or Finish workout with only the stretch left), tones.done plays: G, C, E, G up the scale, a step back to E, then a C major chord that rings down, about 1.7 s. A note's fourth number is its level (0-1), so the three chord notes sound together without clipping. It plays in the chime voice (a triangle wave that fades like a bell) whatever Loud beeps says, and the phone buzzes. Beeps off in Settings turns the tune off too, Vibrate off the buzz. An early end plays nothing. A web app can't read the phone's silent switch: on Android the tune plays at media volume, as the beeps do."
   },
   "pacing": {
     "note": "v1.18, Cameron Nov 20: adjust the time a set gets when he keeps ending it early or keeps needing more. A set counts as early when Done is tapped with at least max(earlySeconds, earlyFraction x the set's time) left for the reps he did; late when it was extended (+15 s), or paused for pausedLateSeconds or more and not ended early (a pause and an early Done is a break, not slow reps; at most pauseCapSeconds of a pause count). After inARow sets of an exercise in a row the same way, the seconds per rep become the slowest of those sets (plus cushion when shortening), kept between minFactor and maxFactor of the plan's tempo; within deadband of the tempo it goes back to the tempo. A lift with keepTempo in plan.json is never shortened. Ramp-up, baseline, retest, hold and all-out sets, sets typed in by hand and taps under minRepSeconds a rep are left out. Set-up time before an exercise's first set follows the time he takes until the Set-up done tap: after setup.inARow sessions in a row off by max(moreSeconds or lessSeconds, fraction x the allowed time) it becomes their average, between minSeconds and maxSeconds; of a pause during the set-up, at most setup.pauseCapSeconds count. Rest times are never changed here: they are part of the plan.",
@@ -301,7 +309,9 @@
       "fraction": 0.25,
       "minSeconds": 10,
       "maxSeconds": 300,
-      "pauseCapSeconds": 60
+      "pauseCapSeconds": 60,
+      "dropOldTaps": true,
+      "dropOldTapsDescription": "v1.35.0 (Cameron, Dec 14: \"break between standing dumbell curl and tricep extension is weirdly long first set. Make mor uniform\"): a Set-up done tap from before v1.21.0 no longer counts for a lift whose set-up now starts by itself (rules.timing.noConfirmEquipment, or Settings with the taps off). Those taps timed how long until he tapped, not the set-up: the overhead triceps extension learned 1:55 from 100 s and 131 s taps on Nov 24-25, and with no tap since, the timer always ran out at 1:55 and the time could never come down. On his log this puts the triceps extension, incline curl and ab wheel back to their equipment's time (30, 30 and 15 s); the leg curl keeps 1:05, learned from his two +30 s taps on Dec 7 and 14. false counts the old taps again."
     }
   },
   "e1rm": {

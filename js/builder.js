@@ -1,7 +1,7 @@
 // builder.js - Session Builder: expands a plan session into a flat timeline of timed steps.
 // Pure functions, no DOM, no storage. Tested in tests/builder.test.mjs.
 
-import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad } from './data.js';
+import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad, fmtWeight } from './data.js';
 import { effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { emomMinutesFor, stationFor, stationLabel, targetFor as stationTargetFor, assumedFor, engineGear } from './engine.js';
 
@@ -92,7 +92,8 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
 
   const withLeads = leadIns(ctx, steps);
   steps.length = 0; steps.push(...withLeads);
-  steps.forEach((s, i) => { s.idx = i; });
+  // v1.35.0: uid = which step this is for good; trims and swaps copy steps, so Undo trim finds them again by it
+  steps.forEach((s, i) => { s.idx = i; s.uid = i; });
   // v1.27.0 (Cameron, Dec 2: "dont add extra workout to time"): the optional If time / Extra part is not in the plan's
   // time; extraSeconds is what it takes if he does it
   const plannedSeconds = steps.reduce((a, s) => a + (s.iftime ? 0 : (s.seconds || 0)), 0);
@@ -186,6 +187,17 @@ export function setupSecondsFor(rules, ex, learned) {
   // v1.27.0: an exercise can ask for its own set-up time (the machine preacher curl: the walk to the machine and the seat)
   if (ex && ex.setupSeconds > 0) return ex.setupSeconds;
   return (t.firstSetSetupSeconds && t.firstSetSetupSeconds[ex && ex.equipment]) || t.switchSeconds;
+}
+
+/**
+ * v1.35.0: does the countdown before this exercise's first set start the set by itself, with no Set-up done tap?
+ * Since v1.21.0 that is every lift on rules.timing.noConfirmEquipment (plan.json confirmSetup on the exercise wins),
+ * and every lift when Settings has the taps off. The player asks the same question (needsConfirm).
+ */
+export function setupStartsItself(rules, ex, settings) {
+  const t = (rules && rules.timing) || {};
+  if ((settings && settings.confirmSetup === false) || !t.confirmSetup || t.confirmSetup === 'off') return true;
+  return !!ex && (ex.confirmSetup != null ? ex.confirmSetup === false : (t.noConfirmEquipment || []).includes(ex.equipment));
 }
 
 /**
@@ -395,6 +407,8 @@ function addFinisher(ctx, block) {
       push(ctx, {
         kind: 'set', blockId: block.id, blockName: block.name, blockType: 'finisher', name: ex.name,
         exerciseId: item.exercise, setIndex: r, setCount: rounds, round: r, roundCount: rounds,
+        // v1.35.0: what he did last time shows on the finisher's sets too (it was only on the blocks before it)
+        last: ctx.history[item.exercise] || null,
         target, repRange: secs ? [secs, secs] : repRange,
         effort: item.effort, effortText: effortText(item.effort), rpeDefault: effortToRpe(item.effort),
         holdSeconds: secs || null, perSide,
@@ -788,7 +802,7 @@ export function shortOptions({ steps, fromIdx = -1, rules, plan, nowSeconds = 0 
 }
 
 /**
- * lastResults(sessions) -> { exerciseId: { date, sessionName, sets: [{ weight, reps, rpe }] } }
+ * lastResults(sessions) -> { exerciseId: { date, week, sessionName, sets: [{ weight, reps, rpe }], topSet, target } }
  * The most recent session's work sets per exercise (ramp-ups and skipped sets excluded). sessions newest first.
  */
 export function lastResults(sessions) {
@@ -796,13 +810,65 @@ export function lastResults(sessions) {
   for (const s of sessions || []) {
     for (const set of s.sets || []) {
       if (set.ramp || !set.done || set.skipped || !set.exerciseId) continue;
-      if (!out[set.exerciseId]) out[set.exerciseId] = { date: s.date, sessionName: s.sessionName, sets: [], topSet: null };
+      if (!out[set.exerciseId]) out[set.exerciseId] = { date: s.date, week: s.week != null ? s.week : null, sessionName: s.sessionName, sets: [], topSet: null, target: null };
       const o = out[set.exerciseId];
       if (o.date !== s.date) continue;
+      // v1.35.0: the first work set's ask, for the last-week line's arrow (as the Plan tab's vsLast reads it)
+      if (!o.target && set.target && !set.baseline && !set.retest) o.target = { weight: set.target.weight != null ? set.target.weight : null, reps: set.target.reps != null ? set.target.reps : null };
       if (set.baseline || set.retest) o.topSet = { weight: set.weight, reps: set.reps, rpe: set.rpe };
       else o.sets.push({ weight: set.weight, reps: set.reps, rpe: set.rpe });
     }
   }
+  return out;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * v1.35.0 (Cameron, Dec 14: "I want to see last week lift on the screen (make it small somewhere) to show when I am
+ * increasing"): the line under a set that says what he did last time and how today's ask compares. last = one entry
+ * of lastResults; step = the set; week = this session's plan week. The arrow reads as the Plan tab's last-week line
+ * (lift-goal.js vsLast): today's weight against the weight he lifted on most sets last time, then today's reps
+ * against last time's ask, holds by their seconds.
+ * Returns { label: 'Last week' | 'Monday' | 'Week 3', text: '95 lb × 5, 6, 6, 5', rating, dir: up|down|same|null,
+ * change: '5 lb' | '1 rep' | '5 s' | '' } or null (a ramp-up, a baseline, nothing logged before).
+ */
+export function lastWeekLine(last, step, week) {
+  if (!last || !step || step.ramp || step.baseline || step.retest) return null;
+  const sets = last.sets && last.sets.length ? last.sets : (last.topSet ? [last.topSet] : []);
+  if (!sets.length) return null;
+  const hold = !!step.holdSeconds;
+  const label = last.week != null && week != null && week - last.week === 1 ? 'Last week'
+    : (last.week != null && week != null && last.week === week && last.date ? WEEKDAYS[new Date(`${last.date}T12:00:00`).getDay()]
+      : (last.week != null ? `Week ${last.week}` : 'Last time'));
+  const reps = sets.map(x => (x.reps == null ? '?' : x.reps));
+  const ws = sets.map(x => x.weight);
+  const fw = fmtWeight;
+  let text;
+  if (hold) text = `${reps.join(', ')} s`;
+  else if (ws.every(w => w == null)) text = `${reps.join(', ')} reps`;
+  else if (ws.every(w => w === ws[0])) text = `${fw(ws[0])} lb × ${reps.join(', ')}`;
+  else {
+    // weights that changed part-way, in runs: "165 × 2, 2 / 175 × 2, 3"
+    const runs = [];
+    sets.forEach(x => { const w = x.weight != null ? fw(x.weight) : 'bw'; const r = x.reps == null ? '?' : x.reps; const lastRun = runs[runs.length - 1]; if (lastRun && lastRun.w === w) lastRun.r.push(r); else runs.push({ w, r: [r] }); });
+    text = runs.map(x => `${x.w} × ${x.r.join(', ')}`).join(' / ');
+  }
+  const out = { label, text, dir: null, change: '' };
+  const say = (a, z, unit) => { if (a == null || z == null) return false; out.dir = a === z ? 'same' : (a > z ? 'up' : 'down'); out.change = a === z ? '' : `${fw(Math.abs(a - z))} ${unit(Math.abs(a - z))}`; return true; };
+  const t = step.target || {};
+  if (hold) { say(step.holdSeconds || t.reps, last.target && last.target.reps != null ? last.target.reps : Math.max(...sets.map(x => x.reps || 0)), () => 's'); return out; }
+  // the weight he lifted on most sets (a tie keeps the weight asked, else the lighter), as vsLast
+  const count = new Map(); ws.filter(w => w != null).forEach(w => count.set(w, (count.get(w) || 0) + 1));
+  const top = Math.max(0, ...count.values());
+  const modes = [...count].filter(([, c]) => c === top).map(([w]) => w);
+  const asked = last.target && last.target.weight != null ? last.target.weight : null;
+  const used = modes.length === 1 ? modes[0] : (asked != null && modes.includes(asked) ? asked : (modes.length ? Math.min(...modes) : null));
+  if (t.weight != null && used != null && t.weight !== used) { say(t.weight, used, () => 'lb'); return out; }
+  const wasReps = last.target && last.target.reps != null ? last.target.reps : sets[0].reps;
+  if (t.reps != null && wasReps != null && t.reps !== wasReps) { say(t.reps, wasReps, n => (n === 1 ? 'rep' : 'reps')); return out; }
+  if (t.weight == null && used == null && t.reps == null) return out;
+  out.dir = 'same';
   return out;
 }
 

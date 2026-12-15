@@ -34,6 +34,8 @@ import { sessionNumbers } from '../js/share-card.js';
 import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allStations, startTarget, stationLabel, sledPlates, engineGear, engineNumberCheck, judgeStation, nextFromEntry, counts, decides, assumable } from '../js/engine.js';
 import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
 
+// v1.35.0
+import { lastWeekLine, setupStartsItself } from '../js/builder.js';
 // v1.31.0
 import { migrate, versionForWeek, coreActive, isLightWeek, plannedDate, resolve, doseText, buildSession, applyResult, commitSession, rerate, setByHand, setGear, testDue, doneInWeek, testLines } from '../js/core.js';
 import { animIds, hasAnim, moveCycle, VIEW } from '../js/core-anim.js';
@@ -2737,6 +2739,153 @@ console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last 
   // Progress tab: runs
   const rp = runProgress([nov26, easy, { id: 'lr', date: '2026-12-12', type: 'Long run', planId: 'run2', typeLocked: true, distance: 4.01, minutes: 43.9, hr: 152 }, { id: 'old', date: '2026-10-26', type: 'Intervals', fastPace: 7, fastReps: 5 }], plan, st, rules);
   check('runProgress: fast parts by date from the plan start (7:23, 7:25), the long run, no 5K yet', rp.intervals.map(x => x.pace).join() === '443,445' && rp.longs.length === 1 && rp.longs[0].miles === 4.01 && rp.tests.length === 0 && rp.cap === 7, rp);
+}
+
+
+// ---- v1.35.0: Cameron's notes after Lift 1 on Dec 14 ("I accidentally pressed trim and couldnt undo", "I want to see
+// last week lift on the screen", "break between standing dumbell curl and tricep extension is weirdly long first set",
+// "play a fun little ding or song at workout completion"). Made-up records shaped like his (his log never goes in the
+// app repo). ----
+{
+  console.log('\nv1.35.0: undo a trim, last week on the set, even finisher set-ups, a finish tune');
+  const tg = { ...targets, back_squat: { weight: 205, reps: 5 }, rdl: { weight: 195, reps: 8 }, calf_raise: { weight: 105, reps: 13 }, bss: { weight: 70, reps: 9 }, leg_curl: { weight: 100, reps: 12 }, curl: { weight: 60, reps: 11 }, oh_tri_ext: { weight: 90, reps: 11 }, ab_wheel: { weight: null, reps: 11 } };
+
+  // 1. set-up times that could only grow
+  const rec = (ex, at, lead) => ({ exerciseId: ex, done: true, at, lead, weight: 90, reps: 9, target: { weight: 90, reps: 9 } });
+  const sess = (date, sets) => ({ date, startedAt: `${date}T23:00:00Z`, sets });
+  const hist = [
+    sess('2026-11-24', [rec('oh_tri_ext', 'a', { plan: 30, setup: 30, took: 96, paused: 0, by: 'tap', tap: 95 }), rec('ab_wheel', 'b', { plan: 15, setup: 15, took: 90, paused: 0, by: 'tap', tap: 89, ext: 30 })]),
+    sess('2026-11-25', [rec('oh_tri_ext', 'c', { plan: 30, setup: 30, took: 131, paused: 0, by: 'tap', tap: 126 })]),
+    sess('2026-12-07', [rec('oh_tri_ext', 'd', { plan: 115, setup: 115, took: 115, paused: 0, by: 'timer' }), rec('ab_wheel', 'd2', { plan: 15, setup: 15, took: 45, paused: 0, by: 'timer', ext: 30 })]),
+    sess('2026-12-14', [rec('oh_tri_ext', 'e', { plan: 115, setup: 115, took: 115, paused: 0, by: 'timer' })])
+  ];
+  const oldRules = { ...rules, pacing: { ...rules.pacing, setup: { ...rules.pacing.setup, dropOldTaps: false } } };
+  const now = learnPacing({ sessions: hist, plan, rules, settings: {} });
+  const was = learnPacing({ sessions: hist, plan, rules: oldRules, settings: {} });
+  check('setupStartsItself: dumbbells, machines and the ab wheel start by themselves; barbells wait; Settings off means all do', setupStartsItself(rules, plan.exercises.oh_tri_ext) && setupStartsItself(rules, plan.exercises.ab_wheel) && !setupStartsItself(rules, plan.exercises.rdl) && setupStartsItself(rules, plan.exercises.rdl, { confirmSetup: false }));
+  check('the triceps extension\'s Set-up done taps from Nov 24-25 no longer count: back to the dumbbell\'s 30 s', !(now.oh_tri_ext && now.oh_tri_ext.setupSeconds) && was.oh_tri_ext.setupSeconds === 115, [now.oh_tri_ext, was.oh_tri_ext]);
+  const bb = [sess('2026-11-24', [{ ...rec('rdl', 'f', { plan: 60, setup: 60, took: 175, paused: 0, by: 'tap', tap: 170 }) }]), sess('2026-11-26', [{ ...rec('rdl', 'g', { plan: 60, setup: 60, took: 180, paused: 0, by: 'tap', tap: 176 }) }])];
+  check('a barbell lift still asks for the tap, so its taps still teach it', learnPacing({ sessions: bb, plan, rules, settings: {} }).rdl.setupSeconds > 60);
+  const ext = [sess('2026-12-07', [rec('leg_curl', 'h', { plan: 65, setup: 35, took: 95, paused: 0, by: 'timer', ext: 30 })]), sess('2026-12-14', [rec('leg_curl', 'i', { plan: 50, setup: 35, took: 80, paused: 0, by: 'timer', ext: 30 })])];
+  check('two +30 s on a set-up that starts by itself still teach more time (the leg curl\'s 1:05 stays)', learnPacing({ sessions: ext, plan, rules, settings: {} }).leg_curl.setupSeconds === 65);
+  const skip = [sess('2026-12-16', [rec('leg_curl', 'j', { plan: 65, setup: 65, took: 25, paused: 0, by: 'skip' })]), sess('2026-12-21', [rec('leg_curl', 'k', { plan: 65, setup: 65, took: 22, paused: 0, by: 'skip' })])];
+  check('... and Start now on it twice teaches less', learnPacing({ sessions: [...ext, ...skip], plan, rules, settings: {} }).leg_curl == null || !(learnPacing({ sessions: [...ext, ...skip], plan, rules, settings: {} }).leg_curl.setupSeconds >= 65));
+  const gaps = pacing => {
+    const tl = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 5, targets: tg, pacing });
+    const at = r => tl.steps.findIndex(x => x.kind === 'set' && x.exerciseId === 'oh_tri_ext' && x.round === r);
+    const ab = r => tl.steps.findIndex(x => x.kind === 'set' && x.exerciseId === 'ab_wheel' && x.round === r);
+    return [tl.steps[at(1) - 1].seconds, tl.steps[at(2) - 1].seconds, tl.steps[ab(1) - 1].seconds, tl.steps[ab(2) - 1].seconds];
+  };
+  check('Lift 1 finisher: curl to triceps 30 s in round 1 (was 1:55) and 12 s after; triceps to ab wheel 15 s (was 1:10), then 12 s', gaps(now).join() === '30,12,15,12' && gaps(was).join() === '115,12,70,12', [gaps(now), gaps(was)]);
+
+  // 2. last week on the set
+  const last = { date: '2026-12-09', week: 4, sets: [{ weight: 95, reps: 5, rpe: 8 }, { weight: 95, reps: 6 }, { weight: 95, reps: 6, rpe: 9 }, { weight: 95, reps: 5 }], target: { weight: 95, reps: 5 } };
+  const up = lastWeekLine(last, { target: { weight: 100, reps: 5 } }, 5);
+  check('last week 95 lb × 5, 6, 6, 5 and today 100 × 5: "Last week", ↑ 5 lb', up.label === 'Last week' && up.text === '95 lb × 5, 6, 6, 5' && up.dir === 'up' && up.change === '5 lb', up);
+  check('the same weight with a rep more: ↑ 1 rep; the same: Same; lighter: ↓ 5 lb', lastWeekLine(last, { target: { weight: 95, reps: 6 } }, 5).change === '1 rep' && lastWeekLine(last, { target: { weight: 95, reps: 5 } }, 5).dir === 'same' && lastWeekLine(last, { target: { weight: 90, reps: 5 } }, 5).dir === 'down');
+  check('done earlier this week it names the day; two weeks back, the week', lastWeekLine({ ...last, week: 5, date: '2026-12-14' }, { target: { weight: 95, reps: 5 } }, 5).label === 'Monday' && lastWeekLine({ ...last, week: 3 }, { target: { weight: 95, reps: 5 } }, 5).label === 'Week 3');
+  check('a hold reads in seconds (side plank 30 s, today 35 s: ↑ 5 s); the ab wheel in reps', (() => { const h = lastWeekLine({ week: 4, sets: [{ weight: null, reps: 30 }, { weight: null, reps: 30 }], target: { weight: null, reps: 30 } }, { holdSeconds: 35, target: { weight: null, reps: 35 } }, 5); return h.text === '30, 30 s' && h.change === '5 s'; })()
+    && lastWeekLine({ week: 4, sets: [{ weight: null, reps: 11 }, { weight: null, reps: 11 }], target: { weight: null, reps: 11 } }, { target: { weight: null, reps: 12 } }, 5).text === '11, 11 reps');
+  check('weights that changed part-way read in runs: 165 × 2, 2 / 175 × 2, 3', lastWeekLine({ week: 4, sets: [{ weight: 165, reps: 2 }, { weight: 165, reps: 2 }, { weight: 175, reps: 2 }, { weight: 175, reps: 3 }], target: { weight: 165, reps: 2 } }, { target: { weight: 165, reps: 2 } }, 5).text === '165 × 2, 2 / 175 × 2, 3');
+  check('it reads the weight he lifted on most sets (115 done on a 110 ask, today 115: Same)', lastWeekLine({ week: 4, sets: [{ weight: 115, reps: 5 }, { weight: 115, reps: 5 }, { weight: 110, reps: 5 }], target: { weight: 110, reps: 5 } }, { target: { weight: 115, reps: 5 } }, 5).dir === 'same');
+  check('no line on a ramp-up, or with nothing logged', lastWeekLine(last, { ramp: true, target: { weight: 45, reps: 5 } }, 5) === null && lastWeekLine(null, { target: { weight: 100, reps: 5 } }, 5) === null);
+  const lr = lastResults([{ date: '2026-12-14', week: 5, sessionName: 'Lift 1', sets: [{ exerciseId: 'curl', done: true, weight: 60, reps: 11, target: { weight: 60, reps: 11 }, round: 1 }, { exerciseId: 'curl', done: true, weight: 60, reps: 10, target: { weight: 60, reps: 11 }, round: 2 }] }]);
+  check('lastResults keeps the week and the first set\'s ask', lr.curl.week === 5 && lr.curl.target.weight === 60 && lr.curl.target.reps === 11 && lr.curl.sets.length === 2);
+  const withHist = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 6, targets: tg, history: lr });
+  const fc = withHist.steps.find(x => x.kind === 'set' && x.exerciseId === 'curl' && x.round === 1);
+  check('a finisher\'s sets carry last time now (the curl: 60 lb × 11, 10)', fc.last && lastWeekLine(fc.last, fc, 6).text === '60 lb × 11, 10' && lastWeekLine(fc.last, fc, 6).label === 'Last week', fc.last);
+
+  // 3. Undo trim
+  const mk = (tl0, st) => {
+    const tl = tl0 || buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 5, targets: tg });
+    const p = new Player({ timeline: tl, plan, rules, settings: st || settings, targets: tg, container: null, onFinish: () => {} });
+    p.renderStep = () => {}; p.persist = () => {}; p.cue = () => {}; p.scheduleNotification = () => {};
+    p.s.sessionStart = Date.now();
+    return p;
+  };
+  const sig = st => `${st.uid}|${st.kind}|${st.seconds}|${st.name}|${st.setCount}|${st.roundCount}`;
+  const p = mk();
+  check('every built step has a uid (its place in the plan)', p.steps.every((x, i) => x.uid === i));
+  const full = p.steps.map(sig);
+  const at = p.steps.findIndex(x => x.blockId === 'C' && x.kind === 'set' && !x.ramp);
+  for (let i = 0; i < at; i++) p.steps[i].done = true;
+  p.s.idx = at; p.beginStep();
+  const res = trimToFit({ steps: p.steps, fromIdx: at, overBySeconds: 420, rules });
+  p.applyTrim(res);
+  const r3 = q => q.steps.filter(x => x.blockType === 'finisher' && x.kind === 'set' && x.round === 3).length;
+  check('his Dec 14 trim: shorter rests and finisher round 3 dropped', p.s.trims.some(n => /rests/.test(n)) && p.s.trims.some(n => /round 3/.test(n)) && r3(p) === 0 && p.s.untrim && p.canUntrim(), p.s.trims);
+  // two steps on (a set done, now in the rest after it)
+  p.steps[at].done = true; p.steps[at].record = { done: true }; p.s.idx = at + 1; p.beginStep(); p._untrimKey = null;
+  const restNow = p.step;
+  check('two steps later Undo trim is still on offer', p.canUntrim() && restNow.kind === 'rest' && restNow.trimmed);
+  check('Undo trim puts it all back', p.untrim() === true);
+  check('... every step from here is as it was before the trim (round 3 back, rests full length, names and counts)', p.steps.slice(at + 1).map(sig).join('\n') === full.slice(at + 1).join('\n') && r3(p) === 3);
+  check('... the rest under way has its full time again, the steps done stay done', p.step.seconds === Number(full[at + 1].split('|')[2]) && p.step.seconds > restNow.seconds - 1 && p.steps.slice(0, at + 1).every(x => x.done), [p.step.seconds, full[at + 1]]);
+  check('... and the record no longer says it was trimmed, with nothing left to undo', p.s.trims.length === 0 && p.s.untrim === null && !p.canUntrim() && p.s.timeline.plannedSeconds === buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 5, targets: tg }).plannedSeconds);
+
+  // a trim undone once part of it is behind him
+  const q = mk();
+  const qa = q.steps.findIndex(x => x.blockId === 'C' && x.kind === 'set' && !x.ramp);
+  for (let i = 0; i < qa; i++) q.steps[i].done = true;
+  q.s.idx = qa; q.beginStep();
+  const qo = shortOptions({ steps: q.steps, fromIdx: q.s.idx, rules, plan, nowSeconds: 0 });
+  const fast = qo[qo.length - 1];
+  q.applyTrim({ ...fast, short: true, res: fast.res });
+  check('Short on time, fastest, from block C: the stretch and two finisher rounds go', !q.steps.some(x => x.blockType === 'stretch') && q.s.short && q.s.short.when === 'during', q.s.trims);
+  const last1 = q.steps.map((x, i) => [x, i]).filter(([x]) => x.blockType === 'finisher' && x.kind === 'set').pop()[1];
+  for (let i = qa; i < last1; i++) q.steps[i].done = true;
+  q.s.idx = last1; q.beginStep(); q._untrimKey = null;
+  check('on the last set of the one round left: the cut sets of block C are behind him, rounds 2 and 3 and the stretch still ahead', q.canUntrim());
+  q.untrim();
+  check('... Undo brings back finisher rounds 2 and 3 and the stretch, not the split squat and leg curl sets he has gone past', r3(q) === 3 && q.steps.some(x => x.blockType === 'stretch' && x.kind === 'stretch') && q.steps.filter(x => x.kind === 'set' && x.exerciseId === 'bss').length === 2, q.steps.filter(x => x.kind === 'set' && x.exerciseId === 'bss').length);
+  check('... in order after the set under way: round 1\'s rest, rounds 2 and 3, then the stretch', q.steps[q.s.idx + 1].name === 'Rest, round 1 of 3 done' && q.steps[q.steps.length - 1].kind === 'stretch' && q.steps.findIndex(x => x.round === 3 && x.kind === 'set') < q.steps.findIndex(x => x.kind === 'stretch'), q.steps.slice(q.s.idx + 1).map(x => x.kind + ':' + x.name));
+  check('... the record keeps what stayed cut, with a line that the trim was undone', /^Trim undone at /.test(q.s.trims[q.s.trims.length - 1]) && q.s.trims.some(n => /2 sets instead of 3/.test(n)) && q.s.short.undone === true && q.s.untrim === null, q.s.trims);
+
+  // a short version picked on the start page
+  const fullTl = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 5, targets: { ...tg, strict_press: { weight: 100, reps: 5 }, weighted_pullup: { weight: 35, reps: 5 }, incline_db_press: { weight: 120, reps: 8 }, cs_row: { weight: 65, reps: 6 }, lateral_raise: { weight: 30, reps: 14 }, incline_curl: { weight: 50, reps: 11 } } });
+  const so = shortOptions({ steps: fullTl.steps, rules, plan });
+  const pickS = so[so.length - 1];
+  const shortTl = { ...fullTl, steps: pickS.res.steps, plannedSeconds: pickS.res.remainingSeconds, fullSteps: fullTl.steps, short: { minutes: pickS.minutes, fullSeconds: fullTl.plannedSeconds, notes: pickS.res.notes } };
+  const s1 = mk(shortTl);
+  check('the fastest Upper picked on the start page can be undone from the first step', s1.canUntrim() && !('fullSteps' in s1.s.timeline) && s1.s.untrim.steps.length === fullTl.steps.length);
+  s1.untrim();
+  check('... back to the full Upper: every step, the full plan time, no short version, no trims', s1.steps.map(sig).join('\n') === fullTl.steps.map(sig).join('\n') && s1.s.timeline.plannedSeconds === fullTl.plannedSeconds && s1.s.short === null && s1.s.trims.length === 0);
+
+  // the trim sheet's choices
+  const t = mk();
+  const ta = t.steps.findIndex(x => x.blockId === 'C' && x.kind === 'set' && !x.ramp);
+  for (let i = 0; i < ta; i++) t.steps[i].done = true;
+  t.s.idx = ta; t.beginStep();
+  t.applyTrim(trimToFit({ steps: t.steps, fromIdx: ta, overBySeconds: 420, rules }));
+  check('applyTrim with the sheet\'s Full workout choice undoes it', (t.applyTrim({ untrim: true }), t.s.untrim === null && r3(t) === 3));
+
+  // 4. the finish tune
+  const tones = rules.cues.tones.done;
+  const end = Math.max(...tones.map(([, dt, dur]) => dt + dur));
+  const chord = tones.filter(([, dt]) => dt === Math.max(...tones.map(x => x[1])));
+  check('the tune: four notes up, one back, a three-note chord, under 2 s, the chord quiet enough not to clip', tones.length === 8 && end <= 2 && chord.length === 3 && chord.reduce((a, x) => a + (x[3] || 1), 0) * rules.cues.chime.gain <= 1, { end, chord });
+  const starts = [], waves = [];
+  const node = () => ({ connect() {}, frequency: { value: 0 }, Q: { value: 0 }, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } });
+  const audio = { currentTime: 5, state: 'running', destination: {}, createBiquadFilter: node, createGain: node, createOscillator: () => { const o = { ...node(), start: x => starts.push(x), stop() {} }; Object.defineProperty(o, 'type', { set: v => waves.push(v) }); return o; } };
+  const mkDone = cues => {
+    const f = new Player({ timeline: buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 5, targets: tg }), plan, rules, settings: { ...settings, cues: { ...(settings.cues || {}), ...cues } }, targets: tg, container: null, onFinish: () => {} });
+    f.audio = audio; f.teardown = () => {}; f.s.sessionStart = Date.now() - 3000; f.s.startedISO = new Date().toISOString();
+    return f;
+  };
+  const g = mkDone({ beep: true, loud: true });
+  g.timer = 1; g.s.idx = g.steps.length;
+  try { g.finish('complete'); } catch (e) { /* setPendingReview needs IndexedDB */ }
+  check('a workout finished on its last step plays the tune, in the chime voice (triangle) even with Loud beeps on', starts.length === 8 && waves.every(w => w === 'triangle'), { starts: starts.length, waves });
+  starts.length = 0;
+  const h = mkDone({ beep: true }); h.timer = 1;
+  try { h.finish('ended_early'); } catch (e) { /* ignore */ }
+  check('an early end plays nothing', starts.length === 0);
+  const k = mkDone({ beep: false }); k.timer = 1; k.s.idx = k.steps.length;
+  try { k.finish('complete'); } catch (e) { /* ignore */ }
+  check('Beeps off: no tune', starts.length === 0);
+  const r = mkDone({ beep: true }); r.timer = null; r.s.idx = r.steps.length;
+  try { r.finish('complete'); } catch (e) { /* ignore */ }
+  check('a session saved later from the resume card plays nothing', starts.length === 0);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

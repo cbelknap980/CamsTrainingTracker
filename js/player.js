@@ -13,7 +13,7 @@
 // lift page, read-only, through onLiftPlan from app.js), so he can see where the weight and reps go between sets.
 // State lives in `this.s` and is saved to IndexedDB on every change so a session can be resumed.
 
-import { trimToFit, shortenToFit, shortOptions, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed } from './builder.js';
+import { trimToFit, shortenToFit, shortOptions, remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed, setupStartsItself, lastWeekLine } from './builder.js';
 import { setInProgress, clearInProgress, setPendingReview, newId } from './store.js';
 import { fmtClock, fmtTime, fmtWeight, fmtMinutes, repsText, roundTo, effortPlain, effortLevel, spokenDuration, isPair, pairText, snapLoad } from './data.js';
 import { incrementFor, checkPR, trainingFractionFor, epley } from './progression.js';
@@ -36,12 +36,16 @@ const TIGHTEST = 4;   // how many steps fit() has to make the middle of the scre
 const HIDE_KEEPS_WAITING = 5;   // seconds: Hide with this little of the set's time left leaves the set waiting for Done
 
 // Used only if rules.json has no cues block (an old copy of the rules with this code).
-const FALLBACK_TONES = { warn: [[1175, 0, 0.12]], tick: [[1175, 0, 0.14]], go: [[1568, 0, 0.6]], setEnd: [[1175, 0, 0.2], [784, 0.24, 0.42]], end: [[1175, 0, 0.2], [1568, 0.24, 0.36]], side: [[1047, 0, 0.16], [1047, 0.26, 0.16]], pr: [[784, 0, 0.14], [1047, 0.16, 0.14], [1568, 0.32, 0.42]] };
+const FALLBACK_TONES = { warn: [[1175, 0, 0.12]], tick: [[1175, 0, 0.14]], go: [[1568, 0, 0.6]], setEnd: [[1175, 0, 0.2], [784, 0.24, 0.42]], end: [[1175, 0, 0.2], [1568, 0.24, 0.36]], side: [[1047, 0, 0.16], [1047, 0.26, 0.16]], pr: [[784, 0, 0.14], [1047, 0.16, 0.14], [1568, 0.32, 0.42]],
+  done: [[784, 0, 0.14], [1047, 0.12, 0.14], [1319, 0.24, 0.14], [1568, 0.36, 0.24], [1319, 0.58, 0.12], [1047, 0.7, 1, 0.4], [1319, 0.7, 1, 0.4], [1568, 0.7, 1, 0.4]] };
+// v1.35.0: the finish tune's voice when rules.json has none: a bell-like triangle that rings down
+const FALLBACK_CHIME = { wave: 'triangle', gain: 0.8, lowpassHz: 0, sustain: false };
 const FALLBACK_VOICE = { loud: { wave: 'square', gain: 0.8, lowpassHz: 5200, sustain: true }, normal: { wave: 'sine', gain: 0.4, lowpassHz: 0, sustain: false } };
-const BUZZ = { warn: 60, pr: [40, 60, 40, 60, 120], tap: 15, tick: 40, go: 250, setEnd: [200, 100, 200], end: [200, 100, 200], side: [120, 80, 120] };
+const BUZZ = { warn: 60, pr: [40, 60, 40, 60, 120], tap: 15, tick: 40, go: 250, setEnd: [200, 100, 200], end: [200, 100, 200], side: [120, 80, 120], done: [80, 60, 80, 60, 260] };
 
 /**
- * v1.18: play a beep. seq = [[frequency Hz, start s, length s]], voice = { wave, gain, lowpassHz, sustain }.
+ * v1.18: play a beep. seq = [[frequency Hz, start s, length s, level?]], voice = { wave, gain, lowpassHz, sustain }.
+ * v1.35.0: level (0-1, default 1) scales one note, so the notes of a chord can sound together without clipping.
  * A sustained tone holds its level until just before it ends; the old beeps faded from the first instant, which is
  * why they were hard to hear. Works on an AudioContext or an OfflineAudioContext (the loudness test renders it).
  */
@@ -55,14 +59,15 @@ export function playTones(ctx, dest, seq, voice, at) {
     f.connect(dest); out = f;
   }
   const peak = v.gain || 0.4;
-  (seq || []).forEach(([freq, dt, dur]) => {
+  (seq || []).forEach(([freq, dt, dur, level]) => {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = v.wave || 'sine'; o.frequency.value = freq;
     const a = t0 + dt;
+    const top = Math.max(0.0002, peak * (level != null ? level : 1));
     g.gain.setValueAtTime(0.0001, a);
-    g.gain.exponentialRampToValueAtTime(peak, a + 0.012);
-    if (v.sustain) g.gain.setValueAtTime(peak, a + Math.max(0.02, dur - 0.04));
+    g.gain.exponentialRampToValueAtTime(top, a + 0.012);
+    if (v.sustain) g.gain.setValueAtTime(top, a + Math.max(0.02, dur - 0.04));
     g.gain.exponentialRampToValueAtTime(0.0001, a + dur);
     o.connect(g); g.connect(out); o.start(a); o.stop(a + dur + 0.05);
   });
@@ -122,9 +127,15 @@ export class Player {
       // v1.28.0: a short version picked on the start page arrives with its cuts already listed
       trims: timeline && timeline.short ? [`Short version: ${timeline.short.minutes} min, picked before the start`, ...(timeline.short.notes || [])] : [],
       short: timeline && timeline.short ? { minutes: timeline.short.minutes, fullSeconds: timeline.short.fullSeconds, when: 'start' } : null,
+      // v1.35.0: the steps before the first trim (or the full version of a short one picked on the start page), so
+      // Undo trim can put back what was cut
+      untrim: timeline && timeline.short && Array.isArray(timeline.fullSteps)
+        ? { steps: timeline.fullSteps.map(st => ({ ...st })), plannedSeconds: timeline.short.fullSeconds, trims: 0, short: null } : null,
       warned: false, fired: false, status: 'running', startedISO: null, prs: [],
       sideAt: null, sidePhase: null, stepT0: null, stepPausedMs: 0, stepExt: 0, stepPlan: 0
     };
+    // kept once, in untrim, not twice in the saved state
+    if (timeline && timeline.fullSteps) delete timeline.fullSteps;
     this.audio = null; this.wakeLock = null; this.timer = null; this.editOpen = false; this.swReg = null;
     this.pendingRpe = null; this.said = []; this.savedAt = 0; this.confirmedMs = 0; this.mainTapMs = 0; this.toneUntil = 0; this.typed = null;
     this._onVis = () => this.onVisibility();
@@ -241,7 +252,9 @@ export class Player {
       // is a PR started both at once, and the loud voice clipped)
       const now = this.audio.currentTime || 0;
       const at = this.toneUntil > now ? this.toneUntil : now;
-      playTones(this.audio, this.audio.destination, seq, cfg[which] || FALLBACK_VOICE[which], at);
+      // v1.35.0: the finish tune has a voice of its own (rules.json cues.chime), whatever Loud beeps says
+      const voice = kind === 'done' ? (cfg.chime || FALLBACK_CHIME) : (cfg[which] || FALLBACK_VOICE[which]);
+      playTones(this.audio, this.audio.destination, seq, voice, at);
       this.toneUntil = at + Math.max(0, ...seq.map(([, dt, dur]) => dt + dur)) + 0.08;
     } catch (e) { /* ignore */ }
   }
@@ -469,7 +482,7 @@ export class Player {
     // v1.21.0 (Cameron, Nov 25: "dont need to confirm set-up for weight pullups", "dumbells and machines that dont take
     // much setup... just move into workout"): a lift on rules.timing.noConfirmEquipment starts when its set-up time
     // runs out; plan.json confirmSetup true or false on the exercise overrides that
-    const quick = !!ex && (ex.confirmSetup != null ? ex.confirmSetup === false : (t.noConfirmEquipment || []).includes(ex.equipment));
+    const quick = !!ex && setupStartsItself(this.rules, ex, null);
     if (mode === 'exercise' ? !sameDone : (!prevSet || prevSet.blockId !== next.blockId)) return !quick;
     // v1.21.0: one ramp-up to the next goes on its own clock (rules.rampUp.confirmBetween false); the first ramp-up and
     // the first work set after them still wait for the tap
@@ -1005,6 +1018,12 @@ export class Player {
     const over = Math.max(p.deltaSeconds, p.overCapSeconds);
     const nowSeconds = Math.max(0, p.remaining - remainingSeconds(this.steps, this.s.idx + 1, !!this.s.extraOn));
     const opts = [];
+    // v1.35.0: after a trim, the full workout is the first choice (Undo trim)
+    const back = this.s.untrim ? this.untrimPlan() : null;
+    if (back) {
+      const cut = this.s.trims.slice(this.s.untrim.trims || 0).filter(n => !/^(Short on time with|Short version:)/.test(n)).map(n => `Undoes: ${n.replace(/\s*\(saves \d+ min\)$/, '')}`);
+      opts.push({ key: 'full', label: 'Full workout', sub: 'undo trim', untrim: true, res: { notes: back.all ? cut : [...cut, 'Anything cut that you have already passed stays out.'] }, left: p.remaining + back.addSeconds });
+    }
     if (over >= 60) {
       const res = trimToFit({ steps: this.steps, fromIdx: this.s.idx, overBySeconds: Math.max(over, 60), rules: this.rules });
       opts.push({ key: 'plan', label: 'Back on plan', sub: `${Math.round(over / 60)} min over`, res, left: p.remaining - res.savedSeconds });
@@ -1013,7 +1032,7 @@ export class Player {
       opts.push({ key: String(o.minutes), label: o.fastest ? `Fastest · ${o.minutes} min` : `${o.minutes} min`, minutes: o.minutes, res: o.res, left: nowSeconds + o.res.remainingSeconds, short: true });
     }
     const head = [el('h2', {}, over >= 60 ? 'Trim to fit' : 'Short on time'),
-      el('p', { class: 'muted' }, `${fmtMinutes(p.remaining)} left as planned, ends ${fmtTime(p.finishAt)}.${opts.length ? ' How long do you have?' : ''}`)];
+      el('p', { class: 'muted' }, `${fmtMinutes(p.remaining)} left as planned, ends ${fmtTime(p.finishAt)}.${opts.length ? (back ? ' Trimmed. Undo it, or how long do you have?' : ' How long do you have?') : ''}`)];
     if (!opts.length) {
       showModal(el('div', { id: 'trim-sheet' }, [...head,
         el('p', {}, 'Nothing left to cut. The main lifts, the warm-up and a round of each finisher lift always stay.'),
@@ -1025,21 +1044,27 @@ export class Player {
     const draw = () => {
       body.innerHTML = '';
       body.appendChild(el('div', { class: 'trim-opts', role: 'radiogroup', 'aria-label': 'Time you have' }, opts.map(o =>
-        el('button', { type: 'button', class: 'tag-btn trim-opt' + (o === pick ? ' on' : ''), role: 'radio', 'aria-checked': String(o === pick), 'data-key': o.key,
+        el('button', { type: 'button', class: 'tag-btn trim-opt' + (o.untrim ? ' full' : '') + (o === pick ? ' on' : ''), role: 'radio', 'aria-checked': String(o === pick), 'data-key': o.key,
           onclick: () => { pick = o; draw(); } }, o.sub ? [o.label, el('span', { class: 'trim-sub' }, ` · ${o.sub}`)] : o.label))));
       body.appendChild(el('ul', { class: 'lines' }, pick.res.notes.map(n => el('li', {}, n))));
-      body.appendChild(el('p', { class: 'muted trim-ends' }, `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. Main lifts and the warm-up stay as they are, and a shortened workout that you finish counts as complete.`));
+      body.appendChild(el('p', { class: 'muted trim-ends' }, pick.untrim
+        ? `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. The rests, sets and rounds the trim cut come back from here on.`
+        : `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. Main lifts and the warm-up stay as they are, and a shortened workout that you finish counts as complete.`));
+      const ap = document.getElementById('trim-apply');
+      if (ap) ap.textContent = pick.untrim ? 'Undo trim' : 'Apply';
     };
     draw();
     showModal(el('div', { id: 'trim-sheet' }, [...head, body,
       el('div', { class: 'btn-row' }, [
         el('button', { class: 'btn ghost', onclick: () => closeModal() }, 'Cancel'),
-        el('button', { class: 'btn primary', id: 'trim-apply', onclick: () => { this.applyTrim(pick); closeModal(); } }, 'Apply')
+        el('button', { class: 'btn primary', id: 'trim-apply', onclick: () => { this.applyTrim(pick); closeModal(); } }, pick.untrim ? 'Undo trim' : 'Apply')
       ])
     ]));
   }
   applyTrim(o) {
+    if (o && o.untrim) { this.untrim(); return; }
     const res = o && o.res ? o.res : o;   // Trim to fit's own result still works
+    this.keepUntrim();
     this.s.timeline.steps = res.steps;
     if (o && o.short) {
       this.s.trims.push(`Short on time with ${o.minutes} min left`, ...res.notes);
@@ -1050,9 +1075,121 @@ export class Player {
       // minutes: the whole session as it now stands; leftMinutes: what he said he had when he picked it
       this.s.short = { minutes: Math.round(this.s.timeline.plannedSeconds / 60), leftMinutes: o.minutes, fullSeconds, when: 'during' };
     } else this.s.trims.push(...res.notes);
-    this._shortKey = null;
+    this._shortKey = null; this._untrimKey = null;
     this.renderStep(); this.persist();
-    if (typeof document !== 'undefined') toast(`Trimmed about ${Math.max(1, Math.round(res.savedSeconds / 60))} min`);
+    // v1.35.0 (Cameron, Dec 14: "I accidentally pressed trim and couldnt undo"): Undo on the toast, and the scissors,
+    // the trim sheet and the menu offer it for as long as anything cut is still ahead
+    if (typeof document !== 'undefined') toast(`Trimmed about ${Math.max(1, Math.round(res.savedSeconds / 60))} min`, 6000, { action: 'Undo', onAction: () => this.untrim() });
+  }
+
+  // ---- v1.35.0: Undo trim ----
+  /**
+   * Before the first trim, keep the steps as they are (once: Undo goes back to the workout before any trim). Every
+   * step carries a uid from buildTimeline; trims copy steps, so the uid is how Undo finds them again.
+   */
+  keepUntrim() {
+    if (this.s.untrim) return;
+    let next = Math.max(-1, ...this.steps.map(st => (st.uid != null ? st.uid : -1))) + 1;
+    this.steps.forEach(st => { if (st.uid == null) st.uid = next++; });
+    this.s.untrim = { steps: this.steps.map(st => { const c = { ...st }; delete c.record; return c; }),
+      plannedSeconds: this.s.timeline.plannedSeconds, trims: this.s.trims.length, short: this.s.short ? { ...this.s.short } : null };
+  }
+  /**
+   * What Undo trim would make of the workout from here, without changing it: the steps still ahead get back the time,
+   * names and counts they had, and each step the trim cut goes back in front of the step that followed it, while that
+   * one is still ahead (a cut finisher round he has already gone past stays out). Returns null when nothing would
+   * change, else { steps, addSeconds, current (the rest under way's full time, or null), all (everything cut is back),
+   * put (sets and other steps put back) }.
+   */
+  untrimPlan() {
+    const u = this.s.untrim;
+    if (!u || !Array.isArray(u.steps)) return null;
+    const i = this.s.idx;
+    const cur = this.steps;
+    const head = cur.slice(0, i + 1);
+    const tail = cur.slice(i + 1).map(st => ({ ...st }));
+    const was = new Map(u.steps.filter(w => w.uid != null).map(w => [w.uid, w]));
+    const pos = new Map();
+    cur.forEach((st, k) => { if (st.uid != null) pos.set(st.uid, k); });
+    let addSeconds = 0, changed = false, current = null;
+    // the rest under way gets its time back too (not in its get-ready count: Skip rest has already ended it)
+    const now = cur[i];
+    const nowWas = now && now.uid != null ? was.get(now.uid) : null;
+    if (now && nowWas && now.trimmed && now.kind === 'rest' && !now.done && !this.s.toReady && (nowWas.seconds || 0) > (now.seconds || 0)) {
+      current = nowWas.seconds; addSeconds += nowWas.seconds - now.seconds; changed = true;
+    }
+    for (const st of tail) {
+      const w = st.uid != null ? was.get(st.uid) : null;
+      if (!w) continue;
+      if (st.trimmed && (w.seconds || 0) > (st.seconds || 0)) { addSeconds += st.iftime ? 0 : w.seconds - st.seconds; st.seconds = w.seconds; changed = true; }
+      if (st.trimmed) delete st.trimmed;
+      if (st.kind !== 'transition' && w.name && st.name !== w.name) { st.name = w.name; changed = true; }
+      if (w.setCount !== st.setCount || w.roundCount !== st.roundCount) { st.setCount = w.setCount; st.roundCount = w.roundCount; changed = true; }
+    }
+    // the cut steps, grouped by the step that followed them when they were cut
+    const before = new Map();
+    let group = [], end = [], dropped = 0;
+    for (const w of u.steps) {
+      if (w.uid != null && pos.has(w.uid)) {
+        if (group.length) { if (pos.get(w.uid) > i) before.set(w.uid, group); else dropped += group.filter(x => !x.lead).length; }
+        group = [];
+      } else if (!w.done && !w.skipped) group.push({ ...w });
+    }
+    end = group;
+    const out = [];
+    for (const st of tail) {
+      const g = st.uid != null ? before.get(st.uid) : null;
+      if (g) {
+        // in front of that step's own set-up count, which leads into it
+        let k = out.length;
+        while (k > 0 && out[k - 1].lead && !out[k - 1].done) k--;
+        out.splice(k, 0, ...g);
+      }
+      out.push(st);
+    }
+    out.push(...end);
+    const added = [...before.values(), end].flat();
+    added.forEach(st => { addSeconds += st.iftime ? 0 : (st.seconds || 0); });
+    if (!added.length && !changed) return null;
+    const steps = [...head, ...out];
+    return { steps, addSeconds, current, all: dropped === 0, put: added.filter(x => !x.lead).length };
+  }
+  /** Is there a trim to undo from here? Worked out once a step, as canShorten. */
+  canUntrim() {
+    if (!this.s.untrim) return false;
+    const key = `${this.s.idx}|${this.steps.length}`;
+    if (this._untrimKey !== key) {
+      this._untrimKey = key;
+      try { this._untrimOk = !!this.untrimPlan(); } catch (e) { this._untrimOk = false; }
+    }
+    return this._untrimOk;
+  }
+  /** Undo trim: back to the workout as it was before the trim, for everything still ahead. */
+  untrim() {
+    const plan = this.untrimPlan();
+    const u = this.s.untrim;
+    if (!plan || !u) {
+      if (typeof document !== 'undefined') toast('Nothing left to undo: what the trim cut is behind you.', 3500);
+      return false;
+    }
+    plan.steps.forEach((st, k) => { st.idx = k; });
+    if (plan.current != null) { const st = plan.steps[this.s.idx]; st.seconds = plan.current; delete st.trimmed; this.s.stepPlan = plan.current; }
+    this.s.timeline.steps = plan.steps;
+    this.s.timeline.plannedSeconds = u.plannedSeconds;
+    if (plan.all) {
+      // all of it is back: the workout is the full one again, and the record says nothing was cut
+      this.s.trims = this.s.trims.slice(0, u.trims || 0);
+      this.s.short = u.short ? { ...u.short } : null;
+    } else {
+      // part of it was already behind him: that part stays cut, and the record says so
+      this.s.trims.push(`Trim undone at ${fmtTime(Date.now())}: the rest of the workout is back to full`);
+      if (this.s.short) this.s.short = { ...this.s.short, undone: true };
+    }
+    this.s.untrim = null;
+    this._shortKey = null; this._untrimKey = null;
+    this.renderStep(); this.persist();
+    if (typeof document !== 'undefined') toast(`Back to the full workout (${fmtMinutes(this.projection().remaining)} left)`, 4000);
+    return true;
   }
 
   // ---- equipment taken: do something else now (v1.5 a later block; v1.18 also inside a finisher; v1.28.1 everywhere) ----
@@ -1354,6 +1491,8 @@ export class Player {
         ...lifts.map(st => item('progress', `Next 12 weeks: ${this.plan.exercises[st.exerciseId].name}`, () => this.openLiftPlan(st), 'lift-plan-item')),
         this.s.idx > 0 ? item('back', 'Back one step', () => this.back()) : null,
         canSwap ? item('skip', 'Equipment taken: do something else now', () => this.openSwap(), 'swap-item') : null,
+        // v1.35.0: a trim can be undone for as long as anything it cut is still ahead
+        this.canUntrim() ? item('back', 'Undo trim: back to the full workout', () => this.untrim(), 'untrim-item') : null,
         // v1.28.0: always on offer while there is something to cut, not only when behind
         behind ? item('scissors', `Trim to fit (${Math.round(Math.max(p.deltaSeconds, p.overCapSeconds) / 60)} min over)`, () => this.openTrim(), 'trim-item')
           : (this.canShorten() ? item('scissors', 'Short on time: trim the rest', () => this.openTrim(), 'trim-item') : null),
@@ -1381,6 +1520,10 @@ export class Player {
     // v1.18.13 (Cameron: "if I skip stretching it still count as a workout"): an end with no training left is complete
     if (status === 'ended_early' && !workLeft(this.steps, this.s.idx)) status = 'complete';
     this.s.status = status;
+    // v1.35.0 (Cameron, Dec 14: "play a fun little ding or song at workout completion"): a short tune and a buzz when
+    // a workout under way is finished (not for an early end, nor for one saved later from the resume card). It goes
+    // through the Beeps and Vibrate switches like every other cue.
+    if (status === 'complete' && this.timer) this.cue('done');
     this.steps.forEach((s, i) => { if (i >= this.s.idx && !s.done && !s.skipped) { s.skipped = true; if (s.kind === 'set') s.record = { ...this.baseRecord(s), done: false, skipped: true }; } });
     const endedAt = endAtMs && endAtMs > this.s.sessionStart ? Math.min(endAtMs, Date.now()) : Date.now();
     // v1.18: a pause still under way when the session ends is paused time, not working time
@@ -2036,6 +2179,20 @@ export class Player {
     ]);
   }
 
+  /** v1.35.0: "Last week 95 lb × 5, 6, 6, 5 · Hard ↑ 5 lb", small, under the set (builder.js lastWeekLine). */
+  lastLine(s) {
+    const l = lastWeekLine(s && s.last, s, this.s.timeline && this.s.timeline.week);
+    if (!l) return null;
+    const sets = s.last.sets && s.last.sets.length ? s.last.sets : [s.last.topSet];
+    const rpes = sets.map(x => x && x.rpe).filter(x => x != null);
+    const lvl = rpes.length ? effortLevel(this.rules, Math.max(...rpes)) : null;
+    const arrow = l.dir === 'up' ? `↑ ${l.change}` : (l.dir === 'down' ? `↓ ${l.change}` : (l.dir === 'same' ? 'Same' : ''));
+    return el('div', { class: 'last-time fit-2', id: 'last-time', 'data-dir': l.dir || '' }, [
+      el('span', { class: 'label-inline' }, l.label), ' ', `${l.text}${lvl ? ` · ${lvl.label}` : ''}`,
+      arrow ? el('span', { class: 'lt-dir ' + (l.dir || ''), 'aria-label': l.dir === 'same' ? 'same as then' : `${l.dir === 'up' ? 'up' : 'down'} ${l.change} today` }, arrow) : null
+    ]);
+  }
+
   renderSet(main, s, paused) {
     const ex = this.plan.exercises[s.exerciseId];
     const kind = s.ramp ? 'Ramp-up' : (s.baseline ? 'Baseline' : (s.retest ? 'Retest' : (s.holdSeconds ? 'Hold' : 'Work')));
@@ -2058,17 +2215,10 @@ export class Player {
         slow
       ]));
     } else if (!sided) main.appendChild(this.timerBlock(this.isCountdown(s)));
-    // L2: last time
-    if (s.last && ((s.last.sets && s.last.sets.length) || s.last.topSet) && !s.ramp) {
-      const l = s.last.sets && s.last.sets.length ? s.last : { ...s.last, sets: [s.last.topSet] };
-      const sameW = l.sets.every(x => x.weight === l.sets[0].weight);
-      const reps = l.sets.map(x => x.reps == null ? '?' : x.reps).join(', ');
-      const rpes = l.sets.map(x => x.rpe).filter(x => x != null);
-      const lvl = rpes.length ? effortLevel(this.rules, Math.max(...rpes)) : null;
-      const rpe = lvl ? ` · ${lvl.label}` : '';
-      const txt = sameW && l.sets[0].weight != null ? `${fmtWeight(l.sets[0].weight)} lb × ${reps}${rpe}` : l.sets.map(x => `${x.weight != null ? fmtWeight(x.weight) : 'bw'} × ${x.reps == null ? '?' : x.reps}`).join(', ') + rpe;
-      main.appendChild(el('div', { class: 'last-time fit-2' }, [el('span', { class: 'label-inline' }, 'Last time'), ' ', txt]));
-    }
+    // L2: last time. v1.35.0 (Cameron, Dec 14: "I want to see last week lift on the screen (make it small somewhere)
+    // to show when I am increasing"): on every work set and hold, finisher too, with how today's ask compares
+    const lw = this.lastLine(s);
+    if (lw) main.appendChild(lw);
     // v1.14: cues fold behind a tap. They start open on an exercise's first work set (and on baseline and
     // retest sets, whose instructions matter); after that they stay how Cameron last left them for that lift.
     // v1.18: when the screen is short they start closed instead of pushing anything off it (fit()).
@@ -2362,7 +2512,8 @@ export class Player {
       // still offers it); the chip is for falling behind
       const trim = d >= 60 || (p.overCapSeconds > 0 && this.s.timeline.plannedSeconds <= (this.plan.sessionCapMinutes || 60) * 60);
       // v1.28.0: with nothing behind, a small scissors stays by the clock while there is something to cut
-      const offer = !trim && this.canShorten();
+      // v1.35.0: and after a trim, while it can be undone (the sheet opens on Full workout)
+      const offer = !trim && (this.canShorten() || this.canUntrim());
       const key = `${fmtMinutes(p.remaining)}|${fmtTime(p.finishAt)}|${label}|${trim}|${offer}`;
       if (clock.dataset.key !== key) {
         clock.dataset.key = key;

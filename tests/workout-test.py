@@ -576,7 +576,7 @@ with sync_playwright() as p:
       const measure = buf => { const d = buf.getChannelData(0); let peak = 0, best = 0, acc = 0; const w = Math.round(SR * 0.05);
         for (let i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); acc += d[i] * d[i]; if (i >= w) acc -= d[i - w] * d[i - w]; if (i >= w - 1) best = Math.max(best, acc / w); }
         return { peak, level: Math.sqrt(best) }; };
-      const render = async (seq, voice) => { const ctx = new OfflineAudioContext(1, SR * 1.2, SR); playTones(ctx, ctx.destination, seq, voice, 0); return measure(await ctx.startRendering()); };
+      const render = async (seq, voice, secs) => { const ctx = new OfflineAudioContext(1, SR * (secs || 1.2), SR); playTones(ctx, ctx.destination, seq, voice, 0); return measure(await ctx.startRendering()); };
       // the beeps before v1.18: a sine wave that faded from its first instant
       const OLD = { warn: [[880, 0, 0.08]], tick: [[880, 0, 0.09]], go: [[1320, 0, 0.35]], setEnd: [[880, 0, 0.14], [587, 0.17, 0.3]], end: [[880, 0, 0.15], [1320, 0.18, 0.25]], pr: [[660, 0, 0.12], [880, 0.14, 0.12], [1320, 0.28, 0.3]] };
       const renderOld = async seq => { const ctx = new OfflineAudioContext(1, SR * 1.2, SR);
@@ -585,10 +585,14 @@ with sync_playwright() as p:
           o.connect(g); g.connect(ctx.destination); o.start(dt); o.stop(dt + dur + 0.05); });
         return measure(await ctx.startRendering()); };
       const out = {};
-      for (const k of Object.keys(rules.cues.tones)) out[k] = { loud: await render(rules.cues.tones[k], rules.cues.loud), normal: await render(rules.cues.tones[k], rules.cues.normal), old: OLD[k] ? await renderOld(OLD[k]) : null };
+      // v1.35.0: the finish tune plays in its own voice (cues.chime), so it is measured in that one
+      for (const k of Object.keys(rules.cues.tones)) if (k !== 'done') out[k] = { loud: await render(rules.cues.tones[k], rules.cues.loud), normal: await render(rules.cues.tones[k], rules.cues.normal), old: OLD[k] ? await renderOld(OLD[k]) : null };
+      out.__done = { chime: await render(rules.cues.tones.done, rules.cues.chime, 2.2), pr: out.pr.loud };
       return out;
     }""")
     db = lambda a, b: 20 * math.log10(a / b)
+    done = beeps.pop('__done')
+    check('the finish tune (v1.35.0) does not clip in its chime voice, and is loud enough to hear (within 12 dB of the PR beep)', done['chime']['peak'] < 1.0 and db(done['chime']['level'], done['pr']['level']) > -12, {'peak': round(done['chime']['peak'], 2), 'vs pr dB': round(db(done['chime']['level'], done['pr']['level']), 1)})
     gains = {k: round(db(v['loud']['level'], v['old']['level']), 1) for k, v in beeps.items() if v['old']}
     check('beeps: every one is at least 10 dB louder than before v1.18', len(gains) == 6 and all(g >= 10 for g in gains.values()), gains)
     check('beeps: none clips (peak under 1.0), and the soft voice is still there for Loud beeps off', all(v['loud']['peak'] < 1.0 for v in beeps.values()) and all(db(v['loud']['level'], v['normal']['level']) >= 6 for v in beeps.values()), {k: round(v['loud']['peak'], 2) for k, v in beeps.items()})
