@@ -20,7 +20,7 @@ Tests for the Session Builder and Progression Engine:
 node tests/run-tests.mjs
 ```
 
-Phone-sized browser checks (Playwright; each serves the repo on its own port): `tests/browser-test.py`, `sync-test.py`, `catchup-test.py`, `runs-test.py`, `runs-tab-test.py` (the Runs tab's goal tiles, week strip, next-run card, run rows, type colors, plan checks and blocks), `feel-test.py`, `bugfix-test.py`, `workout-test.py` (a whole Friday session at 360 x 698). `runs-test.py` and `feel-test.py` share a port, so run those two one after the other.
+Phone-sized browser checks (Playwright; each serves the repo on its own port): `tests/browser-test.py`, `sync-test.py`, `catchup-test.py`, `runs-test.py`, `runs-tab-test.py` (the Runs tab's goal tiles, week strip, next-run card, run rows, type colors, plan checks and blocks), `feel-test.py`, `bugfix-test.py`, `workout-test.py` (a whole Friday session at 360 x 698), `workout-tweaks-test.py` (v1.35.0: last week on the set, the finisher's first round, Undo trim, the finish tune). `runs-test.py` and `feel-test.py` share a port, so run those two one after the other.
 
 ## Install on the phone
 
@@ -35,8 +35,8 @@ Phone-sized browser checks (Playwright; each serves the repo on its own port): `
 | `index.html` | App shell, four tabs: Home, History, Runs, Architecture |
 | `css/app.css` | Styles, phone-first |
 | `js/app.js` | Boot, tabs, Home, History, Runs, Settings, start/resume/summary flow |
-| `js/builder.js` | Session Builder: plan session to a timeline of timed steps; trim to fit |
-| `js/player.js` | Player: timestamp timers, cues, wake lock, session clock, pause/skip/back |
+| `js/builder.js` | Session Builder: plan session to a timeline of timed steps; trim to fit; v1.35.0: the last-week line (lastWeekLine) |
+| `js/player.js` | Player: timestamp timers, cues, wake lock, session clock, pause/skip/back; v1.35.0: Undo trim, the finish tune |
 | `js/logger.js` | Saves the session record, runs progression, renders the summary; run log form |
 | `js/progression.js` | Progression Engine: rules applied after each session, e1RM, what-changed |
 | `js/sanity.js` | v1.16: flags numbers that look wrong (under the bar, far off the target, odd reps) and fixes a saved session's weights, recomputing target, records and what-changed |

@@ -94,7 +94,11 @@ try:
     sheet = pg.locator('#trim-sheet').inner_text()
     topts = pg.locator('#trim-sheet .trim-opt').all_inner_texts()
     check('the sheet: Short on time, no Back on plan when on time, the times he could finish in down to Fastest', 'Short on time' in sheet and not any('Back on plan' in t for t in topts) and len(topts) >= 1 and topts[-1].startswith('Fastest') and 'Done about' in sheet, (topts, sheet[:200]))
-    check('it names what it keeps: main lifts and the warm-up, and that a finished short workout is complete', 'Main lifts and the warm-up stay' in sheet and 'counts as complete' in sheet)
+    # v1.35.0: a short version picked on the start page can be undone, so the full workout is the first choice
+    check('v1.35.0: after the start page\'s short version, the sheet offers the full workout first (Undo trim)', topts[0].startswith('Full workout') and 'undo trim' in topts[0] and pg.locator('#trim-apply').inner_text().strip() == 'Undo trim' and 'come back' in sheet, (topts, sheet[:300]))
+    pg.locator('#trim-sheet .trim-opt').nth(1).click(); pg.wait_for_timeout(100)
+    sheet = pg.locator('#trim-sheet').inner_text()
+    check('it names what it keeps: main lifts and the warm-up, and that a finished short workout is complete', 'Main lifts and the warm-up stay' in sheet and 'counts as complete' in sheet and pg.locator('#trim-apply').inner_text().strip() == 'Apply')
     pg.locator('#trim-sheet .trim-opt').last.click(); pg.wait_for_timeout(100)
     fast_lines = pg.locator('#trim-sheet .lines li').all_inner_texts()
     check('Fastest from here lists its cuts', len(fast_lines) >= 1 and any('Engine left out' in l or 'Finisher: 1 round' in l for l in fast_lines), fast_lines)

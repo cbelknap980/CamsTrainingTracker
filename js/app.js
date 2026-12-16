@@ -1049,7 +1049,8 @@ function pacingHelp() {
 
 /** v1.28.0: a timeline cut to one of shortOptions' versions; its plan is the shorter time. */
 function shortTimeline(tl, o) {
-  return { ...tl, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, short: { minutes: o.minutes, fullSeconds: tl.plannedSeconds, notes: o.res.notes } };
+  // v1.35.0: fullSteps, the whole session, so Undo trim in the workout can bring it back
+  return { ...tl, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, fullSteps: tl.steps, short: { minutes: o.minutes, fullSeconds: tl.plannedSeconds, notes: o.res.notes } };
 }
 /** v1.28.0: what Short on time cuts, in order, in words. */
 function shortHelp() {

@@ -8,12 +8,12 @@
 //   - set-up seconds before the first set, from how long he took until the Set-up done tap.
 // Rest times are never touched here: they are part of the training plan.
 
-import { repSecondsFor, setupSecondsFor } from './builder.js';
+import { repSecondsFor, setupSecondsFor, setupStartsItself } from './builder.js';
 
 const DEFAULTS = {
   inARow: 3, earlySeconds: 5, earlyFraction: 0.15, pausedLateSeconds: 5, pauseCapSeconds: 30, minRepSeconds: 0.8,
   cushion: 0.08, minFactor: 0.5, maxFactor: 1.75, deadband: 0.07,
-  setup: { inARow: 2, moreSeconds: 15, lessSeconds: 10, fraction: 0.25, minSeconds: 10, maxSeconds: 300, pauseCapSeconds: 60 }
+  setup: { inARow: 2, moreSeconds: 15, lessSeconds: 10, fraction: 0.25, minSeconds: 10, maxSeconds: 300, pauseCapSeconds: 60, dropOldTaps: false }
 };
 
 export function pacingConfig(rules) {
@@ -151,12 +151,19 @@ export function learnPacing({ sessions, plan, rules, settings, extra }) {
   const list = [...(sessions || [])].filter(s => s && Array.isArray(s.sets) && (!since || when(s) >= since)).sort((a, b) => when(a).localeCompare(when(b)));
   const sets = {};
   const leads = {};
+  // v1.35.0 (Cameron, Dec 14: "break between standing dumbell curl and tricep extension is weirdly long first set"):
+  // the triceps extension's 1:55 set-up was learned from two Set-up done taps on Nov 24 and 25 (100 s and 131 s:
+  // the time until he tapped, not the time the dumbbell took). Since v1.21.0 that set-up starts by itself, so the
+  // timer always ran out at 1:55, which reads as "fit", and nothing could bring it back down. A tap the app no longer
+  // asks for says nothing about the set-up now: with setup.dropOldTaps those are left out for a lift whose set-up
+  // starts by itself. His +15 s and Skip on such a set-up still count both ways.
+  const oldTap = rec => cfg.setup.dropOldTaps && rec.lead && rec.lead.by === 'tap' && setupStartsItself(rules, plan.exercises[rec.exerciseId], settings);
   const take = rec => {
     if (!rec || !rec.exerciseId) return;
     const a = setObservation(rec, plan, rules);
     if (a) (sets[rec.exerciseId] = sets[rec.exerciseId] || []).push(a);
     const b = setupObservation(rec, rules);
-    if (b) (leads[rec.exerciseId] = leads[rec.exerciseId] || []).push(b);
+    if (b && !oldTap(rec)) (leads[rec.exerciseId] = leads[rec.exerciseId] || []).push(b);
   };
   for (const s of list) for (const rec of s.sets) take(rec);
   for (const rec of extra || []) take(rec);
