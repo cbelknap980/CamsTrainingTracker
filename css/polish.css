@@ -1512,3 +1512,36 @@ body.computer .modal .sheet.core-sheet { max-width: 620px; height: 92vh; }
 .player .last-time .lt-dir.down { color: #f0b35a; }
 /* v1.35.0: Undo trim in the trim sheet */
 #trim-sheet .trim-opt.full { border-style: dashed; }
+
+/* ---- v1.36.0: the run page's Each rep card: every lap, each rep against the range asked ---- */
+.rp-reps .rr-plan { margin: 2px 0 10px; line-height: 1.4; font-size: var(--t-small); }
+.rp-reps #run-reps-say { font-size: var(--t-small); }
+.rr-row .rr-wide { grid-column: 1 / 3; padding-left: 30px; white-space: nowrap; }
+.rr-head, .rr-row { display: grid; grid-template-columns: 22px minmax(0, 1.25fr) 52px minmax(56px, 1.2fr) 64px; align-items: center; column-gap: 8px; }
+.rr-head { font-size: var(--t-label); color: var(--muted); font-weight: 650; padding: 0 0 4px; border-bottom: 1px solid var(--line); }
+.rr-head .rr-scale { display: flex; justify-content: space-between; font-weight: 500; opacity: 0.8; }
+.rr-head span:last-child, .rr-row .rr-hr { text-align: right; }
+.rr-row { min-height: 30px; font-variant-numeric: tabular-nums; font-size: var(--t-small); }
+.rr-row.rep { min-height: 40px; border-top: 1px solid var(--line); }
+.rr-row.rep:first-of-type { border-top: 0; }
+.rr-row.easy, .rr-row.warm, .rr-row.cool, .rr-row.other { color: var(--muted); min-height: 26px; font-size: var(--t-label); }
+.rr-row.out { opacity: 0.45; }
+.rr-n { font-weight: 800; color: var(--muted); text-align: center; }
+.rr-row.rep .rr-n { width: 22px; height: 22px; line-height: 22px; border-radius: 50%; background: var(--surface-3); color: var(--text); font-size: var(--t-label); }
+.rr-pace { font-size: 1rem; font-weight: 800; }
+.rr-pace.good { color: var(--good); }
+.rr-pace.near { color: #f2cc3a; }
+.rr-pace.off { color: var(--bad); }
+.rr-pace.muted { font-size: var(--t-label); font-weight: 600; }
+.rr-q { font-weight: 800; }
+.rr-strip { position: relative; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.06); }
+.rr-strip.empty { background: none; }
+.rr-band { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: rgba(61, 204, 122, 0.28); }
+.rr-dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #e8eaee; box-shadow: 0 0 0 2px var(--surface-1); }
+.rr-dot.good { background: var(--good); }
+.rr-dot.near { background: #f2cc3a; }
+.rr-dot.off { background: var(--bad); }
+.rr-hr b { font-weight: 650; }
+.rr-hr b.over { color: var(--bad); }
+.rp-reps #run-reps-say { margin: 10px 0 0; line-height: 1.45; }
+.rp-reps .count-it { margin-top: 10px; }

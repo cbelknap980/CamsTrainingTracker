@@ -31,9 +31,25 @@ ACTIVITIES = [
     act(901, 'running', '2026-11-14 09:00:00', 8000.0, 2700.0, 150),                          # before the block started
 ]
 
+# v1.36.0: an interval workout on the watch (Garmin's interval split) gets its laps from the lap list, or the FIT file
+IV = {**act(908, 'running', '2026-12-17 14:52:33', 4544.6, 1745.8, 163, 'Lakewood - Interval (6X) run'),
+      'splitSummaries': [{'splitType': 'INTERVAL_ACTIVE', 'noOfSplits': 5, 'duration': 600.0, 'distance': 2199.5, 'averageSpeed': 3.666}]}
+LAP_DTOS = {'activityId': 908, 'lapDTOs': [
+    {'lapIndex': 1, 'intensityType': 'WARMUP', 'duration': 253.0, 'distance': 804.67, 'averageSpeed': 3.18, 'averageHR': 140.0, 'maxHR': 155.0, 'wktStepIndex': 0, 'startLatitude': 39.7, 'startLongitude': -105.0},
+    {'lapIndex': 2, 'intensityType': 'ACTIVE', 'duration': 120.0, 'distance': 434.0, 'averageSpeed': 3.617, 'averageHR': 160.0, 'maxHR': 172.0, 'wktStepIndex': 2, 'startLatitude': 39.7, 'startLongitude': -105.0},
+    {'lapIndex': 3, 'intensityType': 'RECOVERY', 'duration': 120.0, 'distance': 165.0, 'averageSpeed': 1.375, 'averageHR': 150.0, 'maxHR': 168.0, 'wktStepIndex': 3},
+    {'lapIndex': 4, 'intensityType': 'COOLDOWN', 'duration': 412.7, 'distance': 883.05, 'averageSpeed': 2.14, 'averageHR': 150.0, 'maxHR': 176.0, 'wktStepIndex': 4}]}
+FIT_ZIP = None
+try:
+    import io, zipfile
+    fit = subprocess.run(['node', os.path.join(ROOT, 'tests', 'make-fit.mjs')], capture_output=True)
+    if fit.returncode == 0 and fit.stdout[:1]:
+        buf = io.BytesIO(); zipfile.ZipFile(buf, 'w').writestr('908_ACTIVITY.fit', fit.stdout); FIT_ZIP = buf.getvalue()
+except Exception as e: print('  (no FIT file for the test:', e, ')')
+
 # ---------------- part 1: the job ----------------
 print('The job that runs in the private repo')
-garmin = {'key_ok': True, 'calls': []}
+garmin = {'key_ok': True, 'calls': [], 'laps': 'list'}
 class Garmin(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def answer(self, status, text):
@@ -46,13 +62,18 @@ class Garmin(BaseHTTPRequestHandler):
     def do_GET(self):
         garmin['calls'].append(('GET', self.path, self.headers.get('Authorization')))
         if self.headers.get('Authorization') != 'Bearer bearer.jwt.value': return self.answer(401, 'no')
+        if self.path == '/activity-service/activity/908/splits':
+            return self.answer(200, json.dumps(LAP_DTOS)) if garmin['laps'] == 'list' else self.answer(404, '')
+        if self.path == '/download-service/files/activity/908':
+            if garmin['laps'] != 'fit' or not FIT_ZIP: return self.answer(404, '')
+            self.send_response(200); self.end_headers(); self.wfile.write(FIT_ZIP); return
         if not self.path.startswith('/activitylist-service/activities/search/activities?'): return self.answer(404, '')
-        self.answer(200, json.dumps(ACTIVITIES))
+        self.answer(200, json.dumps(ACTIVITIES + ([IV] if garmin.get('iv') else [])))
 gsrv = HTTPServer(('127.0.0.1', 8086), Garmin); threading.Thread(target=gsrv.serve_forever, daemon=True).start()
 
 import yaml
 job = yaml.safe_load(open(os.path.join(ROOT, 'data', 'garmin-job.yml')))
-script = job['jobs']['pull']['steps'][1]['run']
+script = next(st for st in job['jobs']['pull']['steps'] if st.get('name') == 'Ask Garmin for recent activities')['run']
 py = script.split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
 work = tempfile.mkdtemp()
 def run_job(asked='true', key='test-key'):
@@ -75,6 +96,33 @@ garmin['key_ok'] = False; r, bad = run_job()
 check('a refused key is written down as such, and the old activities are kept', r.returncode == 0 and bad['ok'] is False and bad['status'] == 401 and len(bad['activities']) == 6, bad and {k: bad[k] for k in ('ok', 'status', 'error')})
 r, none = run_job(key='')
 check('a missing secret is named', none['ok'] is False and 'GARMIN_PERSONAL_API_KEY' in none['error'], none['error'])
+
+# v1.36.0: each rep's lap
+print('Each rep of an interval workout (v1.36.0)')
+os.remove(os.path.join(work, 'garmin-activities.json'))
+garmin.update(key_ok=True, iv=True, laps='list', calls=[])
+r, lo = run_job()
+iv = next((a for a in lo['activities'] if a['activityId'] == 908), {}) if lo else {}
+check('a run with no interval split gets no laps and no extra call', r.returncode == 0 and all('laps' not in a for a in lo['activities'] if a['activityId'] != 908) and sum(1 for c in garmin['calls'] if 'splits' in c[1] or 'download' in c[1]) == 1, [c[1] for c in garmin['calls']])
+check('an interval workout gets its laps from the lap list, step type, time, distance, speed and heart rate only', iv.get('lapsFrom') == 'lap list' and iv.get('laps', [{}])[1] == {'intensity': 'ACTIVE', 'seconds': 120.0, 'meters': 434.0, 'speed': 3.617, 'hr': 160.0, 'maxHr': 172.0, 'step': 2} and len(iv['laps']) == 4, iv.get('laps'))
+check('no location from the laps is saved', 'atitude' not in json.dumps(lo) and 'ongitude' not in json.dumps(lo))
+garmin['calls'] = []; r, lo2 = run_job()
+check('laps already in the file are not asked for again', not any('splits' in c[1] or 'download' in c[1] for c in garmin['calls']) and next(a for a in lo2['activities'] if a['activityId'] == 908).get('laps') == iv.get('laps'), [c[1] for c in garmin['calls']])
+os.remove(os.path.join(work, 'garmin-activities.json'))
+garmin.update(laps='fit', calls=[])
+r, lf = run_job()
+ivf = next((a for a in lf['activities'] if a['activityId'] == 908), {}) if lf else {}
+if FIT_ZIP:
+    fl = ivf.get('laps') or []
+    check('no lap list: the laps come from the FIT file (12 laps, warm-up, 5 reps, 4 easy, cool-down, one after)', ivf.get('lapsFrom') == 'FIT file' and [l['intensity'] for l in fl] == ['WARMUP'] + ['ACTIVE', 'RECOVERY'] * 4 + ['ACTIVE', 'COOLDOWN', 'ACTIVE'] and fl[1] == {'intensity': 'ACTIVE', 'seconds': 120.0, 'meters': 434.0, 'speed': 3.617, 'hr': 160.0, 'maxHr': 172.0, 'step': 2} and fl[-1]['step'] is None, [ivf.get('lapsFrom'), ivf.get('lapsError'), fl[:2]])
+    check('nothing else from the FIT file is saved (no positions, no records)', 'atitude' not in json.dumps(lf) and 'position' not in json.dumps(lf) and 'record' not in json.dumps(lf).lower().replace('records', ''))
+else:
+    check('a FIT file to test with (node tests/make-fit.mjs)', False)
+garmin.update(laps='none', calls=[]); os.remove(os.path.join(work, 'garmin-activities.json'))
+r, ln = run_job()
+ivn = next((a for a in ln['activities'] if a['activityId'] == 908), {}) if ln else {}
+check('no laps either way: the pull still works and says why, the run keeps its totals', r.returncode == 0 and ln['ok'] and 'laps' not in ivn and 'lap list: Garmin answered 404' in ivn.get('lapsError', '') and 'FIT file' in ivn.get('lapsError', '') and ivn.get('splitSummaries'), ivn.get('lapsError'))
+garmin.update(iv=False)
 gsrv.shutdown()
 
 # ---------------- part 2: the app ----------------
@@ -161,7 +209,9 @@ with sync_playwright() as p:
     check('step 1 opens Garmin\'s key page', page.locator('#garmin-open-key').get_attribute('href') == 'https://connect.garmin.com/app/settings/personalApiToken')
     check('step 2 opens the repo\'s new-secret page and names the secret', page.locator('#garmin-open-secret').get_attribute('href') == 'https://github.com/cam/training-data/settings/secrets/actions/new' and 'GARMIN_PERSONAL_API_KEY' in sheet)
     href = page.locator('#garmin-open-job').get_attribute('href')
-    check('step 3 opens a new file in the repo with the job filled in', href.startswith('https://github.com/cam/training-data/new/trunk?filename=.github%2Fworkflows%2Fgarmin.yml&value=') and 'personal.connectapi.garmin.com' in href and len(href) < 7500, [href[:120], len(href)])
+    # v1.36.0: the job with each rep's laps is too long to fill in through the page address, so the file opens by name
+    # and the job is pasted from Copy job text
+    check('step 3 opens a new file named garmin.yml in the repo, and says to paste the copied job', href == 'https://github.com/cam/training-data/new/trunk?filename=.github%2Fworkflows%2Fgarmin.yml' and 'Copy job text' in page.locator('#garmin-job-how').inner_text(), [href[:140], len(href)])
     page.click('#garmin-copy-job'); page.wait_for_timeout(150)
     check('the job text can be copied instead', page.evaluate('navigator.clipboard.readText()') == open(os.path.join(ROOT, 'data', 'garmin-job.yml')).read())
     page.screenshot(path=f'{SHOTS}/runs-garmin-setup.png', full_page=False)

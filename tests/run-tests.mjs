@@ -45,6 +45,9 @@ import { upgrade1330, DEC13_NOTE } from '../js/upgrade.js';
 import { vsLast, pastColumns } from '../js/lift-goal.js';
 import { runProgress } from '../js/progress.js';
 import { roundEst } from '../js/data.js';
+// v1.36.0
+import { garminLaps, lapReps, repStats, repCheck, rangeBefore, repLine, intervalReview, weekStage } from '../js/runs.js';
+import { JOB_LINK_MAX } from '../js/sync.js';
 // v1.32.0
 import { weekRings, coreRing } from '../js/rings.js';
 
@@ -2886,6 +2889,124 @@ console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last 
   const r = mkDone({ beep: true }); r.timer = null; r.s.idx = r.steps.length;
   try { r.finish('complete'); } catch (e) { /* ignore */ }
   check('a session saved later from the resume card plays nothing', starts.length === 0);
+}
+
+// ---- v1.36.0: each rep (Cameron, Dec 17: "Yes, lets add that in. Then when coach reviews the data you set goals for the
+// next session", about Garmin's rep-by-rep paces: warm-up 4:13 at 8:26, then 2:00 reps at 7:25, 7:15, 7:22) ----
+console.log('\nv1.36.0: each rep from the watch\'s laps, the check on rep pace, the next session from the reps');
+{
+  const st = { ...settings, startDate: '2026-11-16' };
+  const run1 = plan.runs.find(r => r.intervals);
+  const cfg = run1.paceFromReps;
+  check('plan 1.14: run1.paceFromReps from Dec 17, GPS margin 3%, fade 5%, flag 10%, with its sources', plan.planVersion === '1.14' && cfg && cfg.on && cfg.from === '2026-12-17' && cfg.gpsTol === 0.03 && cfg.fadeMax === 0.05 && cfg.flagOff === 0.1
+    && ['Gilgen-Ammann', 'Nielsen', 'Rawstorn', 'TrainingPeaks', 'COROS', 'Daniels', 'ACSM', 'Kunz', 'McConkey', 'Girard'].every(w => cfg.why.includes(w)), cfg && cfg.why.slice(0, 80));
+  const MI = 1609.344;
+  const L = (intensity, seconds, meters, hr, maxHr, step) => ({ intensity, seconds, meters, speed: meters / seconds, hr, maxHr, step });
+  // his Dec 17 watch workout: warm-up 0.5 mi in 4:13 (8:26), 5 x 2:00 (7:25, 7:15, 7:22, then two that average 7:17),
+  // 2:00 easy between, cool-down, and a lap after the workout ended
+  const lapsOf = (meters, hrs = [[160, 172], [166, 177], [168, 179], [171, 183], [173, 185]]) => {
+    const out = [L('WARMUP', 253.0, 804.67, 140, 155, 0)];
+    meters.forEach((m, i) => { out.push(L('ACTIVE', 120, m, hrs[i][0], hrs[i][1], 2)); if (i < meters.length - 1) out.push(L('RECOVERY', 120, 165, 150, 168, 3)); });
+    return out.concat([L('COOLDOWN', 412.7, 883.05, 150, 176, 4), L('ACTIVE', 30.6, 60, 140, 150, null)]);
+  };
+  const REAL = [434.0, 444.0, 437.0, 448.0, 436.5];
+  const gl = garminLaps({ laps: lapsOf(REAL) });
+  check('garminLaps: warm-up, 5 reps with 4 easy parts between, cool-down; the lap after the cool-down is not a rep', gl.map(l => l.kind).join() === 'warm,fast,easy,fast,easy,fast,easy,fast,easy,fast,cool,other', gl.map(l => l.kind));
+  check('garminLaps: the warm-up reads 4:13 at 8:26 a mile, as Garmin shows it', gl[0].sec === 253 && Math.round(gl[0].pace * 60) === 506 && fmtSeconds(Math.round(gl[0].pace * 60)) === '8:26', gl[0]);
+  check('garminLaps: rep 1, 2:00 at 7:25, HR 160 avg, 172 max', gl[1].sec === 120 && fmtSeconds(Math.round(gl[1].pace * 60)) === '7:25' && gl[1].hr === 160 && gl[1].maxHr === 172, gl[1]);
+  const split = garminLaps({ laps: [L('WARMUP', 300, 900, 140, 150, 0), L('ACTIVE', 70, 260, 165, 175, 2), L('ACTIVE', 50, 180, 170, 180, 2), L('RECOVERY', 120, 160, 150, 160, 3), L('ACTIVE', 120, 440, 168, 182, 2), L('COOLDOWN', 300, 700, 150, 160, 4)] });
+  check('garminLaps: a lap button pressed mid-rep (same workout step twice in a row) is one rep, time added, max HR kept', split.filter(l => l.kind === 'fast').length === 2 && split[1].sec === 120 && split[1].maxHr === 180 && Math.abs(split[1].mi - 440 / MI) < 0.0001, split.slice(0, 3));
+  check('garminLaps: no laps, null', garminLaps({}) === null && garminLaps({ laps: [] }) === null);
+
+  const base = { date: '2026-12-17', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 2.82, minutes: 29.1, hr: 163, maxHr: 185, week: 5, source: 'garmin', fastReps: 5, fastSeconds: 600, fastPace: 7.317, startTime: '14:52' };
+  const dec13 = { id: 'garmin-25387870393', date: '2026-12-13', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 2.76, minutes: 27.28, hr: 163, maxHr: 186, week: 4, source: 'garmin', fastReps: 5, fastSeconds: 600, fastPace: 7.414, feel: 'easy', startTime: '16:00' };
+  const mk = (meters, extra = {}) => ({ id: 'garmin-25428801724', ...base, laps: garminLaps({ laps: lapsOf(meters) }), fastReps: meters.length, fastSeconds: 120 * meters.length, ...extra });
+  const dec17 = mk(REAL);
+  check('lapReps: the 5 reps in order, s/mi', lapReps(dec17).map(x => x.paceSec).join() === '445,435,442,431,442', lapReps(dec17).map(x => x.paceSec));
+  check('lapReps: laps that don\'t line up with the watch\'s count of fast parts are not used', lapReps({ ...dec17, fastReps: 6 }) === null && lapReps({ laps: null }) === null);
+
+  const rc = repCheck(run1, [dec13, dec17], dec17);
+  check('repCheck: 2-min reps against the 2-min range asked after Dec 13 (7:25-7:45), all 5 at pace, average 7:19, no fade', rc.hardMin === 2 && rc.range.fast === 445 && rc.range.slow === 465 && rc.atPace === 5 && rc.avg === 439 && !rc.faded && rc.flagged.length === 0, { hardMin: rc.hardMin, range: rc.range, atPace: rc.atPace, avg: rc.avg, fade: rc.fade });
+  check('repCheck: heart rate first passed 180 on rep 4 of 5', rc.hrFirst === 4 && rc.hrTop === 180, rc.hrFirst);
+  check('rangeBefore: what the app asked just before the run, for any rep length (3 min: 7:30-7:45)', JSON.stringify(rangeBefore(run1, [dec13, dec17], dec17, 3)) === JSON.stringify({ fast: 450, slow: 465 }));
+  check('weekStage: week 5 asks 5 × 3 min', weekStage(run1, 5).reps === 5 && weekStage(run1, 5).hardMin === 3);
+  const vs = repStats(run1, mk(REAL), { fast: 450, slow: 465 }).reps.map(x => x.vs);
+  check('repStats: against 7:30-7:45, 7:25 and 7:22 are in, 7:15 and 7:11 faster (past the GPS margin)', vs.join() === 'in,fast,in,fast,in', vs);
+  const slow = repStats(run1, mk([434, 444, 437, 448, 420]), { fast: 445, slow: 465 }).reps.map(x => x.vs);
+  check('repStats: 7:40 against 7:25-7:45 is in; 7:39.9 slower than 7:45 by under 3% is near, more is slow', repStats(run1, mk([434, 444, 437, 448, 412]), { fast: 445, slow: 465 }).reps[4].vs === 'near' && repStats(run1, mk([434, 444, 437, 448, 395]), { fast: 445, slow: 465 }).reps[4].vs === 'slow' && slow[4] === 'in', slow);
+
+  // the plan check is on the reps, not the whole run's minutes
+  const chk = planCheck(plan, rules, st, [dec13, dec17], dec17);
+  check('planCheck: 5 × 2:00 when 5 × 3 min was asked is 10 of 15 fast minutes, a bit short, all 5 reps at pace', chk.unit === 'fast min' && chk.level === 'near' && chk.label === 'A bit short' && chk.detail === '5 × 2:00 at 7:19 avg · 10 of 15 fast min · 5 of 5 reps at pace', [chk.level, chk.label, chk.detail]);
+  const full = { ...mk([650, 666, 655, 672, 655].map(m => m)), laps: garminLaps({ laps: lapsOf([650, 666, 655, 672, 655]).map(l => (l.intensity === 'ACTIVE' && l.step === 2 ? { ...l, seconds: 180 } : l)) }), fastSeconds: 900 };
+  const fchk = planCheck(plan, rules, st, [dec13, full], full);
+  check('planCheck: 5 × 3:00 at 7:23-7:42 against 7:30-7:45 is on plan', fchk.level === 'good' && fchk.label === 'On plan' && /15 of 15 fast min · 5 of 5 reps at pace/.test(fchk.detail), [fchk.label, fchk.detail]);
+  const slowRun = mk([390, 392, 388, 391, 389]);
+  const schk = planCheck(plan, rules, st, [dec13, slowRun], slowRun);
+  check('planCheck: every rep slower than 7:45 by more than 3% reads Pace slow, well off', schk.level === 'off' && /Pace slow/.test(schk.label) && /0 of 5 reps at pace/.test(schk.detail), [schk.level, schk.label, schk.detail]);
+  const noLaps = { ...dec17, laps: null };
+  const nchk = planCheck(plan, rules, st, [dec13, noLaps], noLaps);
+  check('planCheck: without laps it uses the watch\'s fast-part average (5 × 2:00 at 7:19, 10 of 15 min)', nchk.unit === 'fast min' && nchk.label === 'A bit short' && /5 × 2:00 at 7:19 avg · 10 of 15 fast min · 5 of 5 reps at pace/.test(nchk.detail), nchk.detail);
+  const hand = { id: 'h1', date: '2026-12-17', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 3, minutes: 33, week: 5, source: 'manual' };
+  check('planCheck: a run typed by hand (no fast parts) is still checked on its minutes', planCheck(plan, rules, st, [dec13, hand], hand).unit === 'min');
+
+  // the next session from the reps
+  const ev = rs => paceAnchors(run1, [dec13, rs]).events.find(e => e.id === rs.id);
+  const e17 = ev(dec17);
+  check('reps even and at pace: the range starts at the reps\' average, as before (7:20-7:40 at 2 min)', e17.moved === 'faster' && e17.fast === 439 && e17.to.fast === 440 && e17.to.slow === 460 && !e17.short && !e17.faded, e17);
+  const p6 = prescription(run1, 6, [dec13, dec17], '2026-12-21');
+  check('Tue Dec 22 asks 5 × 3 min at 7:25-7:40, and names the rep where heart rate passed 180', p6.reps === 5 && p6.hardMin === 3 && p6.pace === '7:25-7:40' && p6.lines.some(l => l === 'Last time heart rate passed 180 on rep 4 of 5. If it passes 180 before the last 30 s of a fast part, ease toward 7:40.'), p6.lines);
+  const fade = mk([455, 450, 440, 420, 415]);
+  const ef = ev(fade);
+  check('a fade (last two reps 8% slower than the first two) counts as Hard: the range holds', ef.faded && ef.moved === null && /8% slower than the first, so the range holds/.test(ef.why) && ef.to.fast === 445, ef);
+  check('…so Dec 22 stays at 7:30-7:45', prescription(run1, 6, [dec13, fade], '2026-12-21').pace === '7:30-7:45');
+  const fadeSlow = mk([440, 430, 410, 395, 390]);
+  const efs = ev(fadeSlow);
+  check('a fade short of the pace eases the range 5 s', efs.faded && efs.moved === 'slower' && /eases 5 s/.test(efs.why), [efs.fast, efs.why]);
+  const short = { ...mk([434, 444, 437]), fastSeconds: 360 };
+  const es = ev(short);
+  check('3 of the 5 reps asked: the range holds until a full session', es.short && es.moved === null && es.why === '3 of 5 reps, so the range holds until a full session', es);
+  const glitch = mk([434.0, 444.0, 520.0, 448.0, 436.5]);
+  const eg = ev(glitch);
+  check('a rep 15% faster than the others (GPS) waits for his OK: the range does not move', eg.flagged && eg.repsFlag && eg.moved === null && eg.why === 'rep 3 at 6:11 is 15% faster than your other reps (7:19)', eg);
+  check('…and the plan check says Check reps', planCheck(plan, rules, st, [dec13, glitch], glitch).label === 'Check reps');
+  check('…Dec 22 stays where Dec 13 left it (7:30-7:45)', prescription(run1, 6, [dec13, glitch], '2026-12-21').pace === '7:30-7:45');
+  const ok = { ...glitch, repsOk: true };
+  check('"The numbers are right": the rep counts and the range moves on all 5 (7:03, under 5% past the ask)', ev(ok).moved === 'faster' && !ev(ok).flagged && ev(ok).fast === 423, [ev(ok).fast, ev(ok).why]);
+  const out = { ...glitch, repsOut: [3] };
+  check('"Leave rep 3 out": the range moves on the other 4 (7:18)', ev(out).moved === 'faster' && ev(out).fast === 438 && ev(out).reps === 5, ev(out));
+  const hrBad = { ...mk(REAL), laps: garminLaps({ laps: lapsOf(REAL, [[160, 172], [166, 177], [230, 240], [171, 178], [173, 179]]) }) };
+  const hb = repCheck(run1, [dec13, hrBad], hrBad);
+  check('a heart rate that can\'t be right (230 avg) is marked but doesn\'t hold the pace; it doesn\'t count as over 180', hb.reps[2].flag === 'hr' && hb.flagged.length === 0 && hb.hrFirst === null && ev(hrBad).moved === 'faster', [hb.reps[2].flag, hb.hrFirst]);
+  const before = { ...dec13, laps: garminLaps({ laps: lapsOf([455, 450, 440, 420, 415]) }) };
+  check('runs before Dec 17 keep the v1.33.0 rule (a fade on Dec 13 changes nothing it asked)', paceAnchors(run1, [before]).events[0].moved === 'faster' && !paceAnchors(run1, [before]).events[0].faded);
+
+  // words
+  check('repLine: the reps, the average, even, and where heart rate passed 180', repLine(plan, [dec13, dec17], dec17) === 'Reps 7:25, 7:15, 7:22, 7:11 and 7:22 a mile (average 7:19), even. Heart rate passed 180 on rep 4 of 5 (max 185).', repLine(plan, [dec13, dec17], dec17));
+  const rv = intervalReview(plan, rules, st, [dec13, dec17], dec17, new Date(2026, 11, 17, 21));
+  check('intervalReview: what was asked, 2-min reps against the 2-min range and the watch workout to fix, each rep, the check, the next session', rv.next.date === '2026-12-22' && rv.next.pace === '7:25-7:40' && rv.next.reps === 5 && rv.next.hardMin === 3
+    && /^Intervals Thu, Dec 17: 5 × 2:00 fast, asked 5 × 3 min at 7:30-7:45\./.test(rv.text) && /Set the watch workout to 5 × 3 min\./.test(rv.text) && /Reps 7:25, 7:15, 7:22, 7:11 and 7:22/.test(rv.text) && /Plan check: A bit short/.test(rv.text)
+    && /Next intervals Tue, Dec 22: 5 × 3 min at 7:25-7:40 a mile, heart rate 170-180 by the end of each rep\./.test(rv.text), rv.text);
+  const rg = intervalReview(plan, rules, st, [dec13, glitch], glitch, new Date(2026, 11, 17, 21));
+  check('intervalReview: a rep that looks wrong is named and the pace waits for his OK', rg.flagged.length === 1 && /Check it on the run's page: rep 3 at 6:11 is 15% faster/.test(rg.text) && /7:30-7:45/.test(rg.text), rg.text);
+  const say = runCheckinSay(plan, st, [dec13, dec17], dec17, new Date(2026, 11, 17, 21));
+  check('the check-in answer lists the reps too', /Reps 7:25, 7:15, 7:22, 7:11 and 7:22 a mile/.test(say) && /Next intervals Tue, Dec 22: 5 × 3 min at 7:25-7:40/.test(say), say);
+
+  // Garmin: the laps come in and update a run already in the log
+  const g = { activityId: 25428801724, activityName: 'Lakewood - Interval (6X) run', startTimeLocal: '2026-12-17 14:52:33', activityType: { typeKey: 'running' }, distance: 4544.6, duration: 1745.8, averageHR: 163, maxHR: 185,
+    splitSummaries: [{ splitType: 'INTERVAL_ACTIVE', noOfSplits: 5, duration: 600, distance: 2199.5, averageSpeed: 3.666 }] };
+  const known = { ...garminToRun(g, { rules }), type: 'Intervals', planId: 'run1', typeLocked: true, week: 5, autoType: false };
+  check('garminToRun: no laps from the job yet, laps null', known.laps === null);
+  const m = mergeGarmin([known], [{ ...g, laps: lapsOf(REAL) }], { plan, rules, settings: st, appVersion: '1.36.0' });
+  check('mergeGarmin: the run already in the log takes its laps; its type and count stay', m.updated === 1 && m.put[0].laps.length === 12 && m.put[0].type === 'Intervals' && m.put[0].planId === 'run1', [m.updated, m.put[0] && m.put[0].type]);
+  const m2 = mergeGarmin(m.put, [{ ...g, laps: lapsOf(REAL) }], { plan, rules, settings: st, appVersion: '1.36.0' });
+  check('mergeGarmin: the same laps again change nothing', m2.updated === 0 && m2.put.length === 0, m2.updated);
+
+  // set-up link: the job with laps is too long to fill in through GitHub's page address
+  const job = readFileSync(new URL('../data/garmin-job.yml', import.meta.url), 'utf8');
+  const links = garminLinks('cam/training-data', 'main', job);
+  check('the job asks for laps (lap list, then the FIT file) only for interval workouts and keeps no positions', /activity-service\/activity\/%s\/splits/.test(job) && /download-service\/files\/activity\/%s/.test(job) && /INTERVAL_ACTIVE/.test(job) && /garmin-fit-sdk==21\.223\.0/.test(job));
+  check('the set-up link opens garmin.yml by name when the job is too long to fill in', !links.jobFilled && links.job === 'https://github.com/cam/training-data/new/main?filename=.github%2Fworkflows%2Fgarmin.yml' && JOB_LINK_MAX === 7500);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

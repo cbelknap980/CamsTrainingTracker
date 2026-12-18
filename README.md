@@ -39,6 +39,9 @@ Phone-sized browser checks (Playwright; each serves the repo on its own port): `
 | `js/player.js` | Player: timestamp timers, cues, wake lock, session clock, pause/skip/back; v1.35.0: Undo trim, the finish tune |
 | `js/logger.js` | Saves the session record, runs progression, renders the summary; run log form |
 | `js/progression.js` | Progression Engine: rules applied after each session, e1RM, what-changed |
+| `js/runs.js` | Runs: what each planned run asks, Garmin activities to runs, the 5K check-ins and interval paces; v1.36.0: each rep from the watch's laps (garminLaps, repCheck), the plan check on rep pace, the next session from the reps, intervalReview for the coach |
+| `js/runs-view.js` | The Runs tab and a run's page (v1.36.0: Each rep) |
+| `data/garmin-job.yml` | The Garmin job Cameron keeps in his private repo; v1.36.0 also saves each lap of an interval workout |
 | `js/sanity.js` | v1.16: flags numbers that look wrong (under the bar, far off the target, odd reps) and fixes a saved session's weights, recomputing target, records and what-changed |
 | `js/pacing.js` | v1.18: set times and set-up times that follow his pace (learned from the saved sessions; rests never change) |
 | `js/store.js` | IndexedDB wrapper, settings, backup and restore |
@@ -84,3 +87,5 @@ The coach review writes `coach.json` to the same private repo as `tracker-data.j
 ```
 
 `weight` and `reps` set the next target. v1.18.15: an adjustment may carry `basedOn`, the end time of the latest session of that lift the review read; once a later session of that lift is saved, its weight and reps are left out, so an old coach file can't undo a newer result. `restDelta` sets that lift's (or the whole session's) rest offset from the plan in seconds, held to ±45. Adjustments only nudge; changes to exercises, sets or sessions go through a plan revision in `data/plan.json`.
+
+v1.36.0: for an interval run, the review quotes `runs.js` `intervalReview(plan, rules, settings, runs, run, today)`: what was asked, each rep's pace from the watch's laps, the plan check, any rep that looks wrong (it waits for Cameron's OK on the run's page; quote no new pace until then), and the next interval session (reps, minutes, pace range, aim, heart rate). The laps come from the Garmin job in the private repo (`.github/workflows/garmin.yml`, the same text as `data/garmin-job.yml`): Garmin's lap list, or the activity's FIT file read with Garmin's FIT SDK.

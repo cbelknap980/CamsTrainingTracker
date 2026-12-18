@@ -68,12 +68,21 @@ export function explainStatus(status) {
   return `GitHub answered ${status}. Try again in a minute.`;
 }
 
-/** The three pages Garmin set-up needs: Garmin's key page, the repo's new-secret page, and GitHub's new-file page with the job filled in. */
+/**
+ * The three pages Garmin set-up needs: Garmin's key page, the repo's new-secret page, and GitHub's new-file page with
+ * the job filled in. v1.36.0: a page address past JOB_LINK_MAX is cut off by GitHub, so a job that long (the job with
+ * each rep's laps) opens the new file by name only and is pasted from Copy job text (jobFilled false).
+ */
+export const JOB_LINK_MAX = 7500;
 export function garminLinks(repo, branch, jobText) {
+  const page = `https://github.com/${repo}/new/${encodeURIComponent(branch || 'main')}?filename=${encodeURIComponent(GARMIN_JOB)}`;
+  const filled = `${page}&value=${encodeURIComponent(jobText)}`;
+  const jobFilled = filled.length <= JOB_LINK_MAX;
   return {
     key: GARMIN_KEY_PAGE,
     secret: `https://github.com/${repo}/settings/secrets/actions/new`,
-    job: `https://github.com/${repo}/new/${encodeURIComponent(branch || 'main')}?filename=${encodeURIComponent(GARMIN_JOB)}&value=${encodeURIComponent(jobText)}`,
+    job: jobFilled ? filled : page,
+    jobFilled,
     runs: `https://github.com/${repo}/actions`
   };
 }

@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.13",
+  "planVersion": "1.14",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -1319,6 +1319,14 @@
         "step": 5,
         "maxChange": 0.05,
         "why": "Cameron, Dec 13: after an interval run that felt easy he asked for 7:30 next time and for run feedback to move the targets from then on. Between 5K check-ins the range follows the fast parts the watch measured (Garmin's interval split): faster than the slow end of the ask and not rated Hard, the range moves so its fast end is the pace he ran, never past it, because Daniels (VDOT O2) trains at current fitness, not goal fitness, and moves paces only on proof (a race, or workouts that have become controlled and easy). How it felt picks where to aim inside the range, as McMillan's ranges do: the fast end on a day you feel great, the slow end when tired. Easy with heart rate never over the top of its range starts the range 5 s faster; Hard holds it, and Hard short of the pace eases it 5 s. Heart rate stays the check at the end of each fast part (Helgerud 2007; Buchheit & Laursen 2013: several minutes a session above 90% of VO2max). A move over 5% faster than the ask waits for his OK, like a 5K (his Nov 19 rule on numbers that look wrong). The newest of a good 5K and an interval run sets the range; the 5K is the stronger test. Counts interval runs from Dec 13, so the paces shown for earlier weeks stay what the app asked then."
+      },
+      "paceFromReps": {
+        "on": true,
+        "from": "2026-12-17",
+        "gpsTol": 0.03,
+        "fadeMax": 0.05,
+        "flagOff": 0.1,
+        "why": "Cameron, Dec 17: \"Yes, lets add that in. Then when coach reviews the data you set goals for the next session\", about Garmin's rep-by-rep paces. From Dec 17 an interval run is read rep by rep (the watch's laps). 1. Each rep is checked against the range for its length: at or faster than the slow end is at pace, up to 3% slower is within what a GPS watch can tell apart on a 2-4 min rep (Gilgen-Ammann 2020, Garmin distance error 1.3-3% on a track and 6-9% among buildings; Nielsen et al., about 1% on an open path and 6.2% in a forest; Rawstorn 2014, about 3% on tight loops), more is slow. The run's check is how much of the asked fast time was run (80-120%, as TrainingPeaks colors a workout) and how many reps were at pace (COROS's effort accuracy scores the time and the pace parts the same way). 2. The pace that moves the range is the average of the reps, as before, so nothing changes when every rep reads right. 3. A rep more than 10% off the others (past GPS error and a normal fade) is flagged and the range waits for his OK (his Nov 19 rule: numbers that look wrong must not move the plan). 4. Fewer reps than asked holds the range: a pace moves on a finished session (Daniels moves paces on proof, ACSM 2009 progresses after the prescribed work is done, COROS and TrainingPeaks score the time done). 5. A fade, the last two reps more than 5% slower than the first two (past GPS error), counts as Hard: the range holds, and eases 5 s when short of the pace. A run that slows rep by rep was paced too hard (Kunz and Mackey in Runner's World: start a little slower, end with a rep or two in the tank; McConkey, MarathonGuide: effort rising too early means the pace won't hold; Girard et al. 2011, Sports Med: output falls across repeated efforts). The rep where heart rate first passed the top of its range is named in the next session's note."
       },
       "paceFrom5k": {
         "upper": 1.0,
