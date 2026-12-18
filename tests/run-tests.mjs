@@ -3009,5 +3009,35 @@ console.log('\nv1.36.0: each rep from the watch\'s laps, the check on rep pace, 
   check('the set-up link opens garmin.yml by name when the job is too long to fill in', !links.jobFilled && links.job === 'https://github.com/cam/training-data/new/main?filename=.github%2Fworkflows%2Fgarmin.yml' && JOB_LINK_MAX === 7500);
 }
 
+// ---- v1.36.1: his first real laps (Dec 18): the watch's auto laps are not reps; no "Check reps" on runs before Dec 17 ----
+console.log('\nv1.36.1: auto laps, runs before the rep rules');
+{
+  const st = { ...settings, startDate: '2026-11-16' };
+  const run1 = plan.runs.find(r => r.intervals);
+  const L = (intensity, seconds, meters, hr, maxHr, step = null) => ({ intensity, seconds, meters, speed: meters / seconds, hr, maxHr, step });
+  // his Nov 18 run, logged as Intervals before the watch workout: the FIT file's laps are the watch's 0.5 mi auto laps, marked INTERVAL
+  const nov18Laps = [L('INTERVAL', 297.4, 804.7, 135, 154), L('INTERVAL', 284.3, 804.7, 148, 175), L('INTERVAL', 271.1, 804.7, 178, 183), L('INTERVAL', 288.4, 804.7, 176, 181), L('INTERVAL', 314.7, 804.7, 172, 179), L('INTERVAL', 185.4, 504.4, 174, 184)];
+  const gl = garminLaps({ laps: nov18Laps });
+  check('garminLaps: auto laps (INTERVAL, no workout step) are not reps', gl.length === 6 && gl.every(l => l.kind === 'other'), gl.map(l => l.kind));
+  const nov18 = { id: 'garmin-25126760362', date: '2026-11-18', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 2.81, minutes: 27.37, hr: 163, maxHr: 184, week: 1, source: 'garmin', fastReps: null, laps: gl, startTime: '20:18' };
+  check('lapReps: no reps without the watch\'s interval count, so Nov 18 is checked on the whole run as before', lapReps(nov18) === null && lapReps({ ...nov18, laps: garminLaps({ laps: nov18Laps.map((l, i) => ({ ...l, intensity: 'ACTIVE', step: i })) }) }) === null);
+  const c18 = planCheck(plan, rules, st, [nov18], nov18);
+  check('…and its plan check has no reps in it', c18 && c18.unit !== 'fast min' && !c18.reps, c18 && [c18.label, c18.detail]);
+  // his Nov 26 watch workout: 5 x 2:00, the last rep at 6:40 with max HR 185 (a hard finish)
+  const nov26Laps = [L('WARMUP', 545.0, 804.7, 104, 149, 0), L('ACTIVE', 120, 403.5, 154, 159, 1), L('RECOVERY', 120, 158.8, 122, 146, 2), L('ACTIVE', 120, 433.7, 143, 161, 3), L('RECOVERY', 120, 145.5, 140, 159, 4),
+    L('ACTIVE', 120, 416.8, 164, 179, 5), L('RECOVERY', 120, 124.7, 158, 176, 6), L('ACTIVE', 120, 443.2, 163, 170, 7), L('RECOVERY', 120, 158.0, 157, 171, 8), L('ACTIVE', 120, 483.2, 169, 185, 9),
+    L('COOLDOWN', 647.7, 800.0, 142, 186, 10), L('COOLDOWN', 421.7, 804.7, 156, 184), L('COOLDOWN', 1097.8, 490.7, 121, 144)];
+  const nov26 = { id: 'garmin-25209630454', date: '2026-11-26', type: 'Intervals', planId: 'run1', typeLocked: true, distance: 3.9, minutes: 63.2, hr: 150, maxHr: 186, week: 2, source: 'garmin', fastReps: 5, fastSeconds: 600, laps: garminLaps({ laps: nov26Laps }), startTime: '11:43' };
+  const rc = repCheck(run1, [nov26], nov26);
+  check('Nov 26 (before Dec 17): rep 5 at 6:40 is shown, not flagged; all 5 count', rc && rc.flagged.length === 0 && rc.reps[4].paceSec === 400 && !rc.reps[4].flag && rc.used.length === 5, rc && rc.reps.map(x => [x.paceSec, x.flag]));
+  check('…so its plan check is not Check reps', planCheck(plan, rules, st, [nov26], nov26).label !== 'Check reps', planCheck(plan, rules, st, [nov26], nov26).label);
+  const after = { ...nov26, id: 'x', date: '2026-12-17', week: 5 };
+  check('the same reps from Dec 17 on still wait for his OK (rep 5, 12% faster)', repCheck(run1, [after], after).flagged.map(x => x.n).join() === '5', repCheck(run1, [after], after).flagged.map(x => x.why));
+  const bad = { ...nov26, laps: garminLaps({ laps: nov26Laps.map((l, i) => (i === 3 ? { ...l, meters: 0, speed: 0 } : l)) }) };
+  const cl = garminLaps({ laps: nov26Laps });
+  check('cool-down laps in a row are one cool-down (Nov 26: 3 laps, 36:07 in all)', cl.filter(l => l.kind === 'cool').length === 1 && cl[cl.length - 1].kind === 'cool' && cl[cl.length - 1].sec === 2167.2, cl.slice(-2));
+  check('a rep that can\'t be right (no distance) is still flagged before Dec 17', repCheck(run1, [bad], bad).flagged.map(x => x.n).join() === '2', repCheck(run1, [bad], bad).flagged.map(x => x.why));
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);
