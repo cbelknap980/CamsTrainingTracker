@@ -1,6 +1,6 @@
 // sw.js - service worker: caches the app files so it opens with no signal, and fires the rest-end
 // notification when the app is in the background. Bump VERSION on every publish.
-const VERSION = 'v1.36.0';
+const VERSION = 'v1.36.1';
 const CACHE = `ctt-${VERSION}`;
 // v1.32.1: the app's files are cached under the versioned URLs index.html and data.js ask for (?v=), so an old
 // cached file can never stand in for a new one
