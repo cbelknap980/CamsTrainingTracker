@@ -219,6 +219,86 @@ export function fastParts(run, r) {
 const isIntervalRun = (run, r) => r && (r.planId ? r.planId === run.id : !needsCredit(r)) && r.type === run.type;
 const runOrder = (a, b) => (`${a.date} ${a.startTime || ''}` < `${b.date} ${b.startTime || ''}` ? -1 : 1);
 
+// ---- v1.36.0: each rep (Cameron, Dec 17: "Yes, lets add that in. Then when coach reviews the data you set goals for
+// the next session"). Rules and sources in plan.json run1.paceFromReps. ----
+
+const median = xs => { const a = xs.filter(x => x !== null && x !== undefined).sort((p, q) => p - q); if (!a.length) return null; const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const mean = xs => (xs.length ? xs.reduce((m, x) => m + x, 0) / xs.length : null);
+const repsCfgOf = run => (run && run.paceFromReps && run.paceFromReps.on !== false ? run.paceFromReps : null);
+/** The plan's interval stage for a week (reps, rep length, easy, pace). */
+export const weekStage = (run, week) => (run.intervals || []).find(i => week >= i.weeks[0] && week <= i.weeks[1]) || null;
+
+/**
+ * Each rep of a run against a pace range (s/mi, { fast, slow }, for the length of rep he ran), with what looks wrong:
+ * { reps: [{ n, sec, mi, paceSec, hr, maxHr, vs: 'fast' | 'in' | 'near' | 'slow' | null, flag, why, hrOver, out }],
+ *   avg (s/mi, time-weighted over the reps that count), fade (share, + slower), faded, flagged (reps waiting for his OK),
+ *   used (reps that count), atPace (reps at or faster than the slow end, GPS margin included), hrFirst (rep n where heart
+ *   rate first passed the top) } or null when the run has no reps from laps.
+ * r.repsOk (he said the numbers are right) clears the flags; r.repsOut (rep numbers) leaves those reps out.
+ */
+export function repStats(run, r, range) {
+  const reps = lapReps(r);
+  if (!reps) return null;
+  const cfg = repsCfgOf(run) || {};
+  const tol = cfg.gpsTol ?? 0.03, flagOff = cfg.flagOff ?? 0.1, fadeMax = cfg.fadeMax ?? 0.05;
+  const hrTop = run.hr && run.hr.fastEnd ? run.hr.fastEnd[1] : null;
+  const out = (r.repsOut || []).map(Number);
+  const rows = reps.map((x, i) => {
+    let flag = null, why = null;
+    const med = median(reps.filter((_, j) => j !== i).map(y => y.paceSec));
+    if (!x.paceSec) { flag = 'pace'; why = `rep ${x.n} has no distance`; }
+    else if (x.paceSec < 240 || x.paceSec > 900) { flag = 'pace'; why = `rep ${x.n} at ${fmtSeconds(x.paceSec)} a mile can't be right`; }
+    else if (med && Math.abs(x.paceSec - med) / med > flagOff) {
+      const pct = Math.round(100 * Math.abs(x.paceSec - med) / med);
+      flag = 'pace'; why = `rep ${x.n} at ${fmtSeconds(x.paceSec)} is ${pct}% ${x.paceSec < med ? 'faster' : 'slower'} than your other reps (${fmtSeconds(Math.round(med))})`;
+    }
+    const hrBad = (x.hr !== null && (x.hr < 90 || x.hr > 210)) || (x.maxHr !== null && x.maxHr > 215);
+    if (!flag && hrBad) { flag = 'hr'; why = `rep ${x.n}'s heart rate (${x.hr ?? '?'} avg, ${x.maxHr ?? '?'} max) can't be right`; }
+    let vs = null;
+    if (range && x.paceSec) vs = x.paceSec < range.fast * (1 - tol) ? 'fast' : (x.paceSec <= range.slow ? 'in' : (x.paceSec <= range.slow * (1 + tol) ? 'near' : 'slow'));
+    return { ...x, vs, flag, why, hrOver: !!(hrTop && !hrBad && x.maxHr && x.maxHr > hrTop), out: out.includes(x.n) };
+  });
+  // a heart-rate reading that can't be right only stops the heart-rate check; a pace that can't be right waits for him
+  const flagged = r.repsOk ? [] : rows.filter(x => x.flag === 'pace' && !x.out);
+  const used = rows.filter(x => !x.out && x.paceSec && (r.repsOk || x.flag !== 'pace'));
+  const miles = used.reduce((m, x) => m + (x.mi || 0), 0);
+  const secs = used.reduce((m, x) => m + x.sec, 0);
+  const avg = miles ? Math.round(secs / miles) : null;
+  // fade: the last two reps against the first two (the last against the first with 3 reps), so one GPS hiccup can't do it
+  const k = used.length >= 4 ? 2 : 1;
+  const fade = used.length >= 3 ? round((mean(used.slice(-k).map(x => x.paceSec)) - mean(used.slice(0, k).map(x => x.paceSec))) / mean(used.slice(0, k).map(x => x.paceSec)), 3) : null;
+  const atPace = range ? rows.filter(x => x.vs && x.vs !== 'slow').length : null;
+  const hrFirst = (rows.find(x => x.hrOver) || {}).n || null;
+  return { reps: rows, avg, fade, faded: fade !== null && fade > fadeMax, flagged, used, atPace, hrTop, hrFirst, hrEarly: !!(hrFirst && hrFirst < rows.length), range: range || null, tol };
+}
+
+/** The range (s/mi) the app asked for a rep length just before a run: from the last 5K or interval run before it. */
+export function rangeBefore(run, runs, r, hardMin) {
+  if (!hardMin) return null;
+  const prior = (runs || []).filter(x => x.id !== r.id && runOrder(x, r) < 0);
+  const a = run.paceFrom5k ? paceAnchors(run, prior).anchor : null;
+  if (a) return paceRange(a.vdot, hardMin, run.paceFrom5k);
+  const st = stageOf(run, hardMin);
+  return st ? parsePaceRange(st.pace) : null;
+}
+
+/**
+ * v1.36.0: a logged interval run rep by rep, for the run page, the plan check and the coach: repStats against the range
+ * for the length of rep he ran, plus { hardMin, each (min a rep), ask (the week's stage) }. Null without reps.
+ */
+export function repCheck(run, runs, r) {
+  if (!run || !run.intervals || !lapReps(r)) return null;
+  const fp = fastParts(run, r) || {};
+  const reps = lapReps(r);
+  const each = reps.reduce((m, x) => m + x.sec, 0) / reps.length / 60;
+  const stages = (run.intervals || []).map(i => i.hardMin);
+  const near = stages.reduce((b, h) => (Math.abs(h - each) < Math.abs(b - each) ? h : b), stages[0]);
+  const hardMin = fp.hardMin || (each >= near * 0.8 && each <= near * 1.2 ? near : null);
+  const rs = repStats(run, r, rangeBefore(run, runs, r, hardMin));
+  const week = r.week || null;
+  return rs && { ...rs, hardMin, each: round(each, 2), ask: week ? weekStage(run, week) : null };
+}
+
 /**
  * Every 5K check-in and interval run that could set the interval paces, oldest first, with what each did, and the range
  * the next run starts from. anchor = { vdot, kind: '5k' | 'run', date, id } or null (the plan's own paces).
@@ -227,6 +307,7 @@ const runOrder = (a, b) => (`${a.date} ${a.startTime || ''}` < `${b.date} ${b.st
  */
 export function paceAnchors(run, runs) {
   const cfg = run.paceFromRuns || null;
+  const repsCfg = repsCfgOf(run);
   const p5 = run.paceFrom5k;
   if (!p5) return { anchor: null, events: [] };
   const tests = fiveKTests(runs, run.fiveKCheck);
@@ -254,10 +335,27 @@ export function paceAnchors(run, runs) {
     const h = fp.hardMin;
     const ask = anchor ? paceRange(anchor.vdot, h, p5) : parsePaceRange(fp.stage.pace);
     if (!ask) continue;
+    // v1.36.0: from paceFromReps.from the run is read rep by rep: the reps' average, reps that look wrong wait for his
+    // OK, fewer reps than asked hold, a fade counts as Hard
+    const byReps = repsCfg && r.date >= (repsCfg.from || '');
+    const rs = byReps ? repStats(run, r, ask) : null;
+    const stage = byReps && r.week ? weekStage(run, r.week) : null;
+    const done = rs ? rs.reps.length : fp.reps;
+    if (rs && rs.flagged.length) {
+      const x = rs.flagged[0];
+      events.push({ kind: 'run', id: r.id, date: r.date, used: true, fast: rs.avg || fp.pace, reps: done, hardMin: h, ask, feel: r.feel || null, hrOver: false, maxHr: r.maxHr || null, moved: null, flagged: true, repsFlag: true, why: x.why, rs, to: anchor ? paceRange(anchor.vdot, h, p5) : ask });
+      continue;
+    }
+    const pace = rs && rs.avg ? rs.avg : fp.pace;
+    const short = !!(stage && done < stage.reps);
+    const faded = !!(rs && rs.faded);
     const feel = r.feel || null;
-    const hrOver = !!(hrTop && r.maxHr && r.maxHr > hrTop);
+    const hrOver = rs && rs.hrTop ? !!rs.hrFirst : !!(hrTop && r.maxHr && r.maxHr > hrTop);
     let fastEnd = null, moved = null, why;
-    if (fp.pace <= ask.slow) {
+    if (short && pace <= ask.slow) why = `${done} of ${stage.reps} reps, so the range holds until a full session`;
+    else if (faded && pace <= ask.slow) why = `the last reps were ${Math.round(rs.fade * 100)}% slower than the first, so the range holds`;
+    else if (faded) { fastEnd = ask.fast + step; moved = 'slower'; why = `short of the pace and fading (last reps ${Math.round(rs.fade * 100)}% slower than the first), so the range eases 5 s`; }
+    else if (pace <= ask.slow) {
       if (feel === 'hard') why = 'rated Hard, so the range holds';
       else {
         const extra = feel === 'easy' && !hrOver ? step : 0;
@@ -269,12 +367,12 @@ export function paceAnchors(run, runs) {
     else why = 'short of the pace, so the range holds (Hard would ease it 5 s)';
     let flagged = false;
     // the check is on the pace he ran, not the Easy step on top of it
-    if (moved === 'faster' && (ask.fast - fp.pace) / ask.fast > ((cfg && cfg.maxChange) || 0.05) && r.paceOk !== fp.pace) {
+    if (moved === 'faster' && (ask.fast - pace) / ask.fast > ((cfg && cfg.maxChange) || 0.05) && r.paceOk !== pace) {
       flagged = true;
-      why = `${fmtSeconds(fp.pace)} is ${Math.round(100 * (ask.fast - fp.pace) / ask.fast)}% faster than the ${fmtSeconds(ask.fast)}-${fmtSeconds(ask.slow)} asked`;
+      why = `${fmtSeconds(pace)} is ${Math.round(100 * (ask.fast - pace) / ask.fast)}% faster than the ${fmtSeconds(ask.fast)}-${fmtSeconds(ask.slow)} asked`;
     }
-    if (moved && !flagged) anchor = { vdot: vdotForFastEnd(fastEnd, h, p5), kind: 'run', date: r.date, id: r.id, fast: fp.pace };
-    events.push({ kind: 'run', id: r.id, date: r.date, used: true, fast: fp.pace, reps: fp.reps, hardMin: h, ask, feel, hrOver, maxHr: r.maxHr || null, moved: flagged ? null : moved, flagged, why, to: anchor ? paceRange(anchor.vdot, h, p5) : ask });
+    if (moved && !flagged) anchor = { vdot: vdotForFastEnd(fastEnd, h, p5), kind: 'run', date: r.date, id: r.id, fast: pace };
+    events.push({ kind: 'run', id: r.id, date: r.date, used: true, fast: pace, reps: done, repsAsked: stage ? stage.reps : null, hardMin: h, ask, feel, hrOver, hrRep: rs ? rs.hrFirst : null, maxHr: r.maxHr || null, moved: flagged ? null : moved, flagged, short, faded, fade: rs ? rs.fade : null, why, rs, to: anchor ? paceRange(anchor.vdot, h, p5) : ask });
   }
   return { anchor, events };
 }
@@ -338,7 +436,7 @@ export function prescription(run, week, runs, asOf) {
       const lines = [
         `Fast: ${pace} per mile${said}. Heart rate ${hr.fastEnd[0]}-${hr.fastEnd[1]} by the end of each one.`,
         aim ? `Aim: ${fmtSeconds(aim)}, the ${aim === range.fast ? 'fast' : 'slow'} end, since your last intervals felt ${lastRun.feel === 'easy' ? 'easy' : 'hard'}.` : null,
-        lastRunOk && lastRun.hrOver ? `Last time heart rate reached ${Math.round(lastRun.maxHr)}. If it passes ${hr.fastEnd[1]} before the last 30 s of a fast part, ease toward ${fmtSeconds(range.slow)}.` : null,
+        lastRunOk && lastRun.hrOver ? `Last time heart rate ${lastRun.hrRep ? `passed ${hr.fastEnd[1]} on rep ${lastRun.hrRep} of ${lastRun.reps}` : `reached ${Math.round(lastRun.maxHr)}`}. If it passes ${hr.fastEnd[1]} before the last 30 s of a fast part, ease toward ${fmtSeconds(range.slow)}.` : null,
         `Easy: jog or walk until heart rate is under ${hr.easyUnder}.`,
         `Warm up ${run.warmupMin} min easy first, cool down ${run.cooldownMin} min after.`
       ].filter(Boolean);
@@ -560,8 +658,61 @@ export function garminToRun(a, { rules }) {
     intervalLike: intervalSignal(a, (cfg.assign || {})),
     // v1.33.0: the fast parts of an interval workout on the watch (Garmin's INTERVAL_ACTIVE split: reps, total seconds,
     // average speed). A run with no workout on the watch has one "active" split, the whole run, so it gets none.
-    ...fastSplit(a)
+    ...fastSplit(a),
+    // v1.36.0: each lap of that workout (warm-up, each rep, each easy part, cool-down), when the job brought them
+    laps: garminLaps(a)
   };
+}
+
+// v1.36.0 (Cameron, Dec 17: "Yes, lets add that in", about Garmin's rep-by-rep paces): the job saves each lap of a run
+// done as a workout on the watch: { intensity, seconds, meters, speed, hr, maxHr, step } (Garmin's lap list or the FIT
+// file). Garmin names a lap by its workout step: WARMUP, ACTIVE (a run step, a rep), RECOVERY or REST, COOLDOWN.
+const LAP_KIND = { WARMUP: 'warm', COOLDOWN: 'cool', RECOVERY: 'easy', REST: 'easy', ACTIVE: 'fast', INTERVAL: 'fast' };
+
+/**
+ * The laps of a Garmin workout as the log keeps them: [{ kind: 'warm' | 'fast' | 'easy' | 'cool' | 'other', sec, mi,
+ * pace (min/mi), hr, maxHr }], or null. Two laps in a row from the same workout step are one (a lap button pressed in
+ * the middle of a rep). A run lap before the warm-up ends or after the cool-down starts (running on after the workout)
+ * is 'other', not a rep. Pace comes from time and distance.
+ */
+export function garminLaps(a) {
+  const raw = Array.isArray(a && a.laps) ? a.laps : [];
+  const rows = [];
+  for (const l of raw) {
+    const sec = num(l && l.seconds);
+    if (!sec) continue;
+    const kind = LAP_KIND[String(l.intensity || '').toUpperCase()] || 'other';
+    const m = num(l.meters), hr = num(l.hr), mx = num(l.maxHr), step = Number.isInteger(l.step) ? l.step : null;
+    const prev = rows[rows.length - 1];
+    if (prev && step !== null && prev.step === step && prev.kind === kind) {
+      prev.hr = prev.hr !== null && hr !== null ? (prev.hr * prev.sec + hr * sec) / (prev.sec + sec) : (prev.hr ?? hr);
+      prev.maxHr = prev.maxHr !== null && mx !== null ? Math.max(prev.maxHr, mx) : (prev.maxHr ?? mx);
+      prev.m = prev.m !== null && m !== null ? prev.m + m : null;
+      prev.sec += sec;
+      continue;
+    }
+    rows.push({ kind, step, sec, m, hr, maxHr: mx });
+  }
+  if (!rows.length) return null;
+  const kinds = rows.map(r => r.kind);
+  const lastWarm = kinds.lastIndexOf('warm');
+  const firstCool = kinds.indexOf('cool');
+  rows.forEach((r, i) => { if (r.kind === 'fast' && ((lastWarm >= 0 && i < lastWarm) || (firstCool >= 0 && i > firstCool))) r.kind = 'other'; });
+  return rows.map(r => {
+    const mi = r.m ? r.m / METERS_PER_MILE : null;
+    return { kind: r.kind, sec: round(r.sec, 1), mi: mi ? round(mi, 4) : null, pace: mi ? round(r.sec / 60 / mi, 3) : null, hr: r.hr === null ? null : Math.round(r.hr), maxHr: r.maxHr === null ? null : Math.round(r.maxHr) };
+  });
+}
+
+/**
+ * v1.36.0: the reps of a logged run from its laps: [{ n, sec, mi, pace (min/mi), paceSec (s/mi), hr, maxHr }], or null
+ * when there are none or they don't line up with the watch's count of fast parts (then the run is read from the total).
+ */
+export function lapReps(r) {
+  const laps = Array.isArray(r && r.laps) ? r.laps : [];
+  const fast = laps.filter(l => l && l.kind === 'fast');
+  if (fast.length < 2 || (r.fastReps && fast.length !== r.fastReps)) return null;
+  return fast.map((l, i) => ({ n: i + 1, sec: l.sec, mi: l.mi, pace: l.pace, paceSec: l.pace ? Math.round(l.pace * 60) : null, hr: l.hr ?? null, maxHr: l.maxHr ?? null }));
 }
 
 /** v1.33.0: { fastReps, fastSeconds, fastPace (min/mi) } from Garmin's interval split, or nulls. */
@@ -590,7 +741,9 @@ function intervalSignal(a, cfg) {
   return null;
 }
 
-const MEASURED = ['date', 'startTime', 'distance', 'minutes', 'pace', 'hr', 'maxHr', 'climbFt', 'cadence', 'garminType', 'name', 'intervalLike', 'best5k', 'fastReps', 'fastSeconds', 'fastPace'];
+const MEASURED = ['date', 'startTime', 'distance', 'minutes', 'pace', 'hr', 'maxHr', 'climbFt', 'cadence', 'garminType', 'name', 'intervalLike', 'best5k', 'fastReps', 'fastSeconds', 'fastPace', 'laps'];
+// v1.36.0: laps are a list, so a measured number is compared by value
+const sameValue = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
 
 /**
  * Work out what the log needs from a Garmin file.
@@ -616,7 +769,7 @@ export function mergeGarmin(runs, activities, { plan, rules, settings, ignored =
     const week = weekNumber(parseISODate(g.date), settings.startDate);
     const known = all.find(r => r.garminId === g.garminId);
     if (known) {
-      if (MEASURED.some(k => (known[k] === undefined ? null : known[k]) !== (g[k] === undefined ? null : g[k]))) {
+      if (MEASURED.some(k => !sameValue(known[k], g[k]))) {
         MEASURED.forEach(k => { known[k] = g[k]; });
         known.week = week;
         put.set(known.id, known); updated += 1;
@@ -759,6 +912,12 @@ export function planCheck(plan, rules, settings, runs, r) {
     return s ? { level: 'good', label: '5K done', detail: `5K in ${fmtSeconds(s)}`, ratio: 1, hr: null, ask, run, week }
       : { level: 'near', label: 'No 5K time', detail: 'No 5K time in this run yet', ratio: null, hr: null, ask, run, week };
   }
+  // v1.36.0: intervals with fast parts from the watch are checked on the fast parts: the fast minutes run against the
+  // minutes asked, and the reps at pace (each rep against the range for its length, or the reps' average without laps)
+  if (ask.kind === 'intervals' && (r.fastReps || lapReps(r))) {
+    const ivc = intervalCheck(plan, run, cfg, runs, r, ask);
+    if (ivc) return { ...ivc, ask, run, week };
+  }
   let planned = null, did = null, unit = '';
   if (ask.kind === 'intervals') { planned = intervalMinutes(run, ask); did = r.minutes; unit = 'min'; }
   else if (ask.kind === 'distance') { planned = ask.miles; did = r.distance; unit = 'mi'; }
@@ -783,6 +942,46 @@ export function planCheck(plan, rules, settings, runs, r) {
   const both = hr && hr.level !== 'good' ? (level === 'good' ? hr.label : `${label} · ${hr.label}`) : label;
   // v1.30.0: what was asked and what was done, for the run page's Plan / You side by side
   return { level: worst, label: both, detail: hr ? `${detail} · ${hr.detail}` : detail, ratio: round(ratio, 2), hr, ask, planned, did: round(did, 2), unit, run, week };
+}
+
+/**
+ * v1.36.0: the plan check of an interval run on its fast parts. Two parts, each colored as the run check colors an amount
+ * (TrainingPeaks' 80-120% green; COROS scores the time done and the pace held the same way): the fast minutes run
+ * against the minutes asked, and the share of reps at or faster than the slow end of the range for the length of rep
+ * he ran (within the GPS margin, plan.json run1.paceFromReps.gpsTol). The run takes the worse of the two.
+ * A rep that looks wrong and waits for his OK makes it "Check reps". Null when the watch gave no fast parts.
+ */
+function intervalCheck(plan, run, cfg, runs, r, ask) {
+  const rc = repCheck(run, runs, r);
+  const fp = fastParts(run, r);
+  if (!rc && !fp) return null;
+  const n = rc ? rc.reps.length : fp.reps;
+  const each = rc ? rc.each : fp.minutes;
+  if (!n || !each) return null;
+  const planned = ask.reps * ask.hardMin;
+  const did = round(n * each, 1);
+  const ratio = did / planned;
+  const [gLo, gHi] = cfg.onPlan || [0.8, 1.2];
+  const [nLo, nHi] = cfg.near || [0.5, 1.5];
+  const volLevel = ratio >= gLo && ratio <= gHi ? 'good' : (ratio >= nLo && ratio <= nHi ? 'near' : 'off');
+  const tol = (run.paceFromReps && run.paceFromReps.gpsTol) || 0.03;
+  let range = rc ? rc.range : null, atPace = rc ? rc.atPace : null, avg = rc ? rc.avg : (fp ? fp.pace : null);
+  if (!rc && fp && fp.hardMin) {
+    range = rangeBefore(run, runs, r, fp.hardMin);
+    atPace = range ? (fp.pace <= range.slow * (1 + tol) ? n : 0) : null;
+  }
+  const share = atPace === null ? null : atPace / n;
+  const paceLevel = share === null ? null : (share >= 0.8 ? 'good' : (share >= 0.5 ? 'near' : 'off'));
+  const rank = { good: 0, near: 1, off: 2 };
+  let level = paceLevel && rank[paceLevel] > rank[volLevel] ? paceLevel : volLevel;
+  const volLabel = volLevel === 'good' ? null : (volLevel === 'near' ? (ratio < 1 ? 'A bit short' : 'A bit long') : (ratio < 1 ? 'Well short' : 'Well over'));
+  const paceLabel = paceLevel && paceLevel !== 'good' ? 'Pace slow' : null;
+  let label = [volLabel, paceLabel].filter(Boolean).join(' · ') || 'On plan';
+  const flagged = rc && rc.flagged.length ? rc.flagged : [];
+  if (flagged.length) { level = rank[level] < 1 ? 'near' : level; label = 'Check reps'; }
+  const repLen = fmtDuration(each);
+  const detail = [`${n} × ${repLen}${avg ? ` at ${fmtSeconds(avg)} avg` : ''}`, `${Math.round(did)} of ${planned} fast min`, atPace === null ? null : `${atPace} of ${n} reps at pace`].filter(Boolean).join(' · ');
+  return { level, label, detail, ratio: round(ratio, 2), hr: null, planned, did, unit: 'fast min', reps: rc, fast: fp, range, atPace, n, each, avg, volLevel, paceLevel, flagged };
 }
 
 const DAY_MS = 86400000;
@@ -998,11 +1197,14 @@ export function runCheckinSay(plan, settings, runs, r, today) {
     const ev = paceEventFor(plan, runs, r);
     const next = nextIntervals(plan, settings, runs, today);
     const out = [`Intervals ${day}${feel ? `, rated ${feel}` : ''}.`];
+    // v1.36.0: each rep, when the watch's laps came in
+    const rl = repLine(plan, runs, r);
+    if (rl) out.push(rl);
     if (!r.fastPace) out.push('The watch has no fast-part pace for it, so the pace stays where it was.');
     else if (ev && ev.flagged) out.push(`Check it on the run's page first: ${ev.why}.`);
     else if (ev && ev.used) out.push(`Fast parts ${fmtSeconds(ev.fast)} a mile against ${fmtSeconds(ev.ask.fast)}-${fmtSeconds(ev.ask.slow)} asked: ${ev.why}.`);
     if (next && next.ask.kind === 'intervals' && !(ev && ev.flagged)) out.push(`Next intervals ${parseISODate(next.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}: ${next.ask.reps} × ${next.ask.hardMin} min at ${next.ask.pace}${next.ask.aim ? `, aim ${fmtSeconds(next.ask.aim)}` : ''}.`);
-    if (ev && ev.hrOver && next && next.ask.kind === 'intervals') out.push(`Heart rate reached ${Math.round(ev.maxHr)}, over the ${next.run.hr.fastEnd[0]}-${next.run.hr.fastEnd[1]} range, so ${feel === 'Easy' ? 'Easy aims you at the fast end without adding a step' : 'watch it'}: past ${next.run.hr.fastEnd[1]} before the last 30 s of a fast part, ease toward the slow end.`);
+    if (ev && ev.hrOver && next && next.ask.kind === 'intervals') out.push(`${ev.hrRep && rl ? 'That is over' : `Heart rate reached ${Math.round(ev.maxHr)}, over`} the ${next.run.hr.fastEnd[0]}-${next.run.hr.fastEnd[1]} range, so ${feel === 'Easy' ? 'Easy aims you at the fast end without adding a step' : 'watch it'}: past ${next.run.hr.fastEnd[1]} before the last 30 s of a fast part, ease toward the slow end.`);
     return out.join(' ');
   }
   const run = planRunOf(plan, r);
@@ -1013,4 +1215,57 @@ export function runCheckinSay(plan, settings, runs, r, today) {
     if (n) out.push(`Next long run ${n.miles} mi, week ${n.week}${run.hr && run.hr.easy ? `, heart rate ${run.hr.easy[0]}-${run.hr.easy[1]}` : ''}.`);
   }
   return out.join(' ');
+}
+
+// ---- v1.36.0: the reps in words, for the check-in answer, the run page and the nightly coach review ----
+
+const runPlanOf = (plan, r) => (plan.runs || []).find(x => x.intervals && countsFor(plan, r, x)) || null;
+
+/** "Reps 7:25, 7:15, 7:22, 7:11 and 7:22 a mile (average 7:19), even." plus where heart rate passed the top. '' without reps. */
+export function repLine(plan, runs, r) {
+  const run = runPlanOf(plan, r);
+  const rc = run ? repCheck(run, runs, r) : null;
+  if (!rc) return '';
+  const paces = rc.reps.map(x => (x.paceSec ? fmtSeconds(x.paceSec) : '?'));
+  const list = paces.length > 1 ? `${paces.slice(0, -1).join(', ')} and ${paces[paces.length - 1]}` : paces[0];
+  const shape = rc.fade === null ? '' : (rc.faded ? `, slowing ${Math.round(rc.fade * 100)}% from the first reps to the last` : (rc.fade < -0.02 ? ', faster at the end' : ', even'));
+  const out = [`Reps ${list} a mile${rc.avg ? ` (average ${fmtSeconds(rc.avg)})` : ''}${shape}.`];
+  if (rc.hrFirst) out.push(`Heart rate passed ${rc.hrTop} on rep ${rc.hrFirst} of ${rc.reps.length}${r.maxHr ? ` (max ${Math.round(r.maxHr)})` : ''}.`);
+  return out.join(' ');
+}
+
+/**
+ * v1.36.0 (Cameron, Dec 17: "when coach reviews the data you set goals for the next session"): an interval run reviewed
+ * rep by rep, the way the nightly coach review quotes it. Everything comes from the app's own rules, so the coach never
+ * works out a pace of its own. { text, lines, flagged (rep problems waiting for his OK), check (planCheck), event
+ * (what it did to the range), next ({ date, reps, hardMin, pace, aim, hr }) } or null for a run that isn't intervals.
+ */
+export function intervalReview(plan, rules, settings, runs, r, today) {
+  const run = runPlanOf(plan, r);
+  if (!run || !r) return null;
+  const day = parseISODate(r.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const chk = planCheck(plan, rules, settings, runs, r);
+  const rc = repCheck(run, runs, r);
+  const ev = paceEventFor(plan, runs, r);
+  const nx = nextIntervals(plan, settings, runs, today);
+  const lines = [];
+  const ask = chk && chk.ask && chk.ask.kind === 'intervals' ? chk.ask : null;
+  const ran = rc ? `${rc.reps.length} × ${fmtDuration(rc.each)}` : (r.fastReps ? `${r.fastReps} × ${fmtDuration((r.fastSeconds || 0) / r.fastReps / 60)}` : null);
+  lines.push(`Intervals ${day}: ${ran ? `${ran} fast` : runLine(r, rules)}${ask ? `, asked ${ask.reps} × ${ask.hardMin} min at ${ask.pace}` : ''}.`);
+  if (ask && rc && rc.hardMin && rc.hardMin !== ask.hardMin && rc.range) lines.push(`The reps were ${rc.hardMin} min, not ${ask.hardMin}, so they are checked against the ${rc.hardMin}-min range, ${fmtSeconds(rc.range.fast)}-${fmtSeconds(rc.range.slow)}. Set the watch workout to ${ask.reps} × ${ask.hardMin} min.`);
+  const rl = repLine(plan, runs, r);
+  if (rl) lines.push(rl);
+  else if (r.fastPace) lines.push(`The watch gave the fast parts' average only: ${fmtDuration(r.fastPace)} a mile.`);
+  if (chk) lines.push(`Plan check: ${chk.label} (${chk.detail}).`);
+  const flagged = rc ? rc.flagged : [];
+  if (ev && ev.flagged) lines.push(`Check it on the run's page: ${ev.why}. The interval pace stays where it was until you do.`);
+  else if (ev && ev.used) lines.push(`For the next one: fast parts ${fmtSeconds(ev.fast)} a mile against ${fmtSeconds(ev.ask.fast)}-${fmtSeconds(ev.ask.slow)} asked, ${ev.why}.`);
+  let next = null;
+  if (nx && nx.ask.kind === 'intervals' && nx.ask.pace) {
+    next = { date: nx.date, week: nx.week, reps: nx.ask.reps, hardMin: nx.ask.hardMin, pace: nx.ask.pace, aim: nx.ask.aim ? fmtSeconds(nx.ask.aim) : null, hr: run.hr && run.hr.fastEnd ? run.hr.fastEnd.slice() : null };
+    lines.push(`Next intervals ${parseISODate(nx.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}: ${next.reps} × ${next.hardMin} min at ${next.pace} a mile${next.aim ? `, aim ${next.aim}` : ''}${next.hr ? `, heart rate ${next.hr[0]}-${next.hr[1]} by the end of each rep` : ''}.`);
+    const hrLine = (nx.ask.lines || []).find(l => /^Last time heart rate/.test(l));
+    if (hrLine) lines.push(hrLine);
+  } else if (nx && nx.ask.kind === 'test') lines.push(`Next is the 5K check-in, ${parseISODate(nx.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}: its time sets the paces after it.`);
+  return { text: lines.join(' '), lines, flagged, check: chk, event: ev, next };
 }

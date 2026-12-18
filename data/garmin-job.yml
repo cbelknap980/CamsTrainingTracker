@@ -14,9 +14,14 @@ concurrency: garmin-runs
 jobs:
   pull:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Get the FIT file reader
+        run: python3 -m pip install --quiet --disable-pip-version-check garmin-fit-sdk==21.223.0 || echo "No FIT reader; laps come from Garmin's lap list only"
       - name: Ask Garmin for recent activities
         env:
           GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
@@ -30,13 +35,57 @@ jobs:
           try: old = json.load(open(OUT))
           except Exception: old = {}
           new = {'app': 'CamsTrainingTracker', 'kind': 'garmin', 'fetchedAt': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'ok': True, 'status': 200, 'error': None, 'activities': old.get('activities', [])}
-          def call(path, auth, method='GET'):
-              req = urllib.request.Request(BASE + path, method=method, headers={'Authorization': auth, 'Accept': '*/*' if method == 'POST' else 'application/json', 'User-Agent': 'garmin-runs-job'})
-              return urllib.request.urlopen(req, timeout=30).read().decode()
+          def call(path, auth, method='GET', raw=False, timeout=30):
+              req = urllib.request.Request(BASE + path, method=method, headers={'Authorization': auth, 'Accept': '*/*' if method == 'POST' or raw else 'application/json', 'User-Agent': 'garmin-runs-job'})
+              body = urllib.request.urlopen(req, timeout=timeout).read()
+              return body if raw else body.decode()
           def scrub(x):
               if isinstance(x, dict): return {k: scrub(v) for k, v in x.items() if not any(w in k.lower() for w in ('latitude', 'longitude', 'location', 'polyline', 'owner', 'user'))}
               if isinstance(x, list): return [scrub(v) for v in x]
               return x
+          # Each rep of a run done as a workout on the watch (one with Garmin's interval split): its laps, from Garmin's
+          # lap list, or else from the activity's FIT file. Only each lap's step type, time, distance, speed and heart
+          # rate are kept; the FIT file is never saved. Laps already in the file are not asked for again.
+          def fnum(v, places):
+              try: return None if v is None else round(float(v), places)
+              except (TypeError, ValueError): return None
+          def lap(intensity, seconds, meters, speed, hr, max_hr, step):
+              return {'intensity': str(intensity or '').upper(), 'seconds': fnum(seconds, 1), 'meters': fnum(meters, 1), 'speed': fnum(speed, 3), 'hr': fnum(hr, 0), 'maxHr': fnum(max_hr, 0), 'step': step if isinstance(step, int) and not isinstance(step, bool) else None}
+          def laps_from_list(aid, token):
+              got = json.loads(call('/activity-service/activity/%s/splits' % aid, 'Bearer ' + token, timeout=20) or '{}')
+              rows = got.get('lapDTOs') if isinstance(got, dict) else None
+              return [lap(l.get('intensityType'), l.get('duration'), l.get('distance'), l.get('averageSpeed'), l.get('averageHR'), l.get('maxHR'), l.get('wktStepIndex')) for l in (rows or []) if isinstance(l, dict)]
+          def laps_from_fit(aid, token):
+              import io, zipfile
+              from garmin_fit_sdk import Decoder, Stream
+              raw = call('/download-service/files/activity/%s' % aid, 'Bearer ' + token, raw=True, timeout=20)
+              if raw[:2] == b'PK':
+                  box = zipfile.ZipFile(io.BytesIO(raw))
+                  raw = box.read(next(n for n in box.namelist() if n.lower().endswith('.fit')))
+              mesgs, errors = Decoder(Stream.from_byte_array(bytearray(raw))).read()
+              return [lap(l.get('intensity'), l.get('total_timer_time'), l.get('total_distance'), l.get('enhanced_avg_speed', l.get('avg_speed')), l.get('avg_heart_rate'), l.get('max_heart_rate'), l.get('wkt_step_index')) for l in mesgs.get('lap_mesgs', [])]
+          def workout_run(a):
+              kind = a.get('activityType') or {}
+              return 'run' in str(kind.get('typeKey', '') if isinstance(kind, dict) else kind).lower() and any(isinstance(s, dict) and s.get('splitType') == 'INTERVAL_ACTIVE' for s in (a.get('splitSummaries') or []))
+          def add_laps(activities, token):
+              had = {str(a.get('activityId')): a for a in old.get('activities', []) if isinstance(a, dict) and a.get('laps')}
+              for a in activities:
+                  if not isinstance(a, dict) or not workout_run(a): continue
+                  aid = str(a.get('activityId'))
+                  if aid in had:
+                      a['laps'], a['lapsFrom'] = had[aid]['laps'], had[aid].get('lapsFrom')
+                      continue
+                  tried = []
+                  for name, how in (('lap list', laps_from_list), ('FIT file', laps_from_fit)):
+                      try:
+                          got = [l for l in how(aid, token) if l['seconds']]
+                          if got:
+                              a['laps'], a['lapsFrom'] = got, name
+                              break
+                          tried.append(name + ': no laps')
+                      except urllib.error.HTTPError as e: tried.append('%s: Garmin answered %s' % (name, e.code))
+                      except Exception as e: tried.append('%s: %s' % (name, str(e)[:80]))
+                  if not a.get('laps'): a['lapsError'] = '; '.join(tried)
           try:
               key = os.environ.get('GARMIN_PERSONAL_API_KEY', '').strip()
               if not key: raise RuntimeError('The secret GARMIN_PERSONAL_API_KEY is missing in this repo.')
@@ -50,6 +99,7 @@ jobs:
                   if len(page) < 50: break
                   start += 50
               new['activities'] = scrub(found)
+              add_laps(new['activities'], token)
           except urllib.error.HTTPError as e:
               new.update(ok=False, status=e.code, error='Garmin answered %s.' % e.code)
           except Exception as e:
