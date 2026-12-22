@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.14",
+  "planVersion": "1.15",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -265,7 +265,10 @@
         "Lower until you feel the upper chest stretch, pause, press.",
         "Shoulder blades pinned back and down; a steeper bench turns this into a shoulder press."
       ],
-      "pair": true
+      "pair": true,
+      "setupSeconds": 120,
+      "confirmSetup": true,
+      "note": "v1.37.0 (Cameron, Dec 21 2026: \"Give me more time in-between deadhangs and incline dumbell press, ask me if im set up first\"): 2 min after the dead hang instead of 30 s, and the first set waits for Set-up done. His log: on Dec 21 he added 60 s, paused, and added 45 s to the set itself; on Dec 16 he added 45 s to the set and paused 50 s; on Nov 25, when it last asked, he tapped at 58 s. A tap starts the 5 s count at once, so a quick day loses nothing, and the time still follows his pace after two sessions the same way (rules.json pacing.setup)."
     },
     "cs_row": {
       "name": "Chest-supported row",

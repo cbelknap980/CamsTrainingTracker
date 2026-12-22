@@ -129,11 +129,11 @@
       "column": "app",
       "name": "Catch-up list",
       "lines": [
-        "skipped sets and missed lifts",
-        "become a Slack-day session"
+        "trimmed, skipped and missed work,",
+        "logged and offered for 7 days"
       ],
       "file": "js/catchup.js",
-      "description": "Works out what is still owed this week from the saved sessions: sets that were skipped or never reached (a session ended early), minus any already made up, plus whole lifts whose day has passed with nothing logged. Sets cut by Trim to fit and the if-time block are not owed, and nothing carries past Sunday. From the leftover sets it builds a Catch-up session (short warm-up, the owed blocks in plan order, stretch) that the Session Builder turns into a timeline like any other. On a Slack day it takes the today card on Home; on other days it shows as Owed this week. Catch-up sets are logged and count for records; they move a target only for an exercise the original session never logged. Settings are in rules.json under catchUp. v1.18.1 (rules R4 rule 11): a skipped set never adds to the flat count, so making it up takes nothing back."
+      "description": "What the lifts left out, and how it gets made up. v1.37.0 (Cameron, Dec 21): every saved lift keeps what was cut from it (record.cut: sets and rounds a trim took out, Engine minutes trimmed or skipped, the stretch), next to the sets he skipped or did not reach. That is the Trimmed and skipped log on Progress, with what became of each: made up, on the list, the lift done again, dropped or not made up. The catch-up list on Home (owedNow) holds each lift's latest leftovers for 7 days, or until he does the lift again, less what was made up since, plus whole lifts whose day passed; Drop these empties it, and the lighter week and the retest start clean. From it comes a Catch-up session: short warm-up, the owed sets in plan order, the Engine with the stations of the week it was cut from, stretch. An owed Engine is also put on the end of the next lift that has none, with one tap to leave it out; not by default on the day of the interval run. The stretch, the optional Extra and shorter rests are never owed. Made-up sets are logged and count for records; they move a target only for an exercise the original session never logged. Settings and sources are in rules.json under catchUp; the card and the log are drawn by js/catchup-view.js. v1.18.1 (rules R4 rule 11): a skipped set never adds to the flat count, so making it up takes nothing back."
     },
     {
       "id": "storage",

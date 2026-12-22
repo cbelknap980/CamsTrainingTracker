@@ -99,7 +99,7 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
   const plannedSeconds = steps.reduce((a, s) => a + (s.iftime ? 0 : (s.seconds || 0)), 0);
   const extraSeconds = steps.reduce((a, s) => a + (s.iftime ? (s.seconds || 0) : 0), 0);
   return { sessionId: session.id, sessionName: session.name, logName: session.logName, week, phase, planVersion: plan.planVersion,
-    plannedMinutes: session.plannedMinutes, plannedSeconds, extraSeconds, steps, ...(session.catchUp ? { catchUp: true, catchUpInfo: session.catchUpInfo || {} } : {}) };
+    plannedMinutes: session.plannedMinutes, plannedSeconds, extraSeconds, steps, ...(session.catchUp ? { catchUp: true, catchUpInfo: session.catchUpInfo || {}, ...(session.catchUpFrom ? { catchUpFrom: session.catchUpFrom } : {}) } : {}) };
 }
 
 export function phaseFor(plan, week) {
@@ -424,32 +424,39 @@ function addFinisher(ctx, block) {
 
 // ---- v1.11 EMOM (the Engine): one 60 s timed step per minute, stations in rotation ----
 // Week minutes (block.schedule) and the rower/sled weeks (station alt) are in engine.js.
+// v1.37.0: an Engine being made up (catchup.js) keeps the stations of the week it was cut from (block.forWeek) and asks
+// only the minutes still owed (block.onlyMinutes); its steps carry makesUp = { lift, week }.
 /** v1.29.0: the gear line for the set-up into the Engine this week ('' in a test week or with nothing to load). */
 function emomGear(ctx, block) {
-  const { minutes } = emomMinutesFor(block, ctx.week);
+  const week = block.forWeek || ctx.week;
+  const { minutes } = emomMinutesFor(block, week);
   if (!minutes) return '';
-  return engineGear((block.stations || []).map(st => { const spec = stationFor(st, ctx.week); return { spec, target: stationTargetFor(spec, ctx.engine) }; }));
+  const used = block.onlyMinutes ? block.stations.slice(0, block.onlyMinutes) : block.stations;
+  return engineGear((used || []).map(st => { const spec = stationFor(st, week); return { spec, target: stationTargetFor(spec, ctx.engine) }; }));
 }
 function addEmom(ctx, block) {
-  const { minutes, test } = emomMinutesFor(block, ctx.week);
+  const week = block.forWeek || ctx.week;
+  const { minutes: planned, test } = emomMinutesFor(block, week);
+  const makesUp = block.makesUp ? { makesUp: block.makesUp } : {};
   if (test) {
     push(ctx, { kind: 'timed', blockId: block.id, blockName: block.name, blockType: 'emom',
-      name: test.name, seconds: test.seconds, countdown: true, cue: test.cue || '' });
+      name: test.name, seconds: test.seconds, countdown: true, cue: test.cue || '', ...makesUp });
     return;
   }
+  const minutes = block.onlyMinutes || planned;
   const stations = block.stations || [];
   if (!minutes || !stations.length) return;
   const n = stations.length;
   const rounds = Math.ceil(minutes / n);
   for (let m = 0; m < minutes; m++) {
-    const st = stationFor(stations[m % n], ctx.week);
+    const st = stationFor(stations[m % n], week);
     // v1.29.0 (Cameron, Dec 9: "For engine, we don't have targets outside of row. Fix."): every station names its
     // target ("Kettlebell swings, 35 lb × 12"), from his last Engine (engine.js) or the plan's start
     const target = st.id ? stationTargetFor(st, ctx.engine) : null;
     push(ctx, { kind: 'timed', blockId: block.id, blockName: block.name, blockType: 'emom',
       name: `Min ${m + 1} of ${minutes}: ${target ? stationLabel(st, target) : st.name}`, seconds: 60, countdown: true,
       cue: st.cue || block.cue || '', setIndex: m + 1, setCount: minutes,
-      round: Math.floor(m / n) + 1, roundCount: rounds,
+      round: Math.floor(m / n) + 1, roundCount: rounds, ...makesUp,
       ...(target ? { stationId: st.id, stationName: st.name, measure: st.measure, stationTarget: target, ...(assumedFor(st, ctx.engine) ? { stationAssumed: assumedFor(st, ctx.engine) } : {}) } : {}) });
   }
 }
@@ -609,7 +616,8 @@ export function trimToFit({ steps, fromIdx, overBySeconds, rules }) {
  * before a main lift keeps 2 min or more); the stretch moves to home; one finisher round; the Engine to half; the
  * last set of every accessory that has 3 or more (never below 2); the finisher down to one round; the Engine left
  * out. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed (as Trim to fit does),
- * so they are not logged, not owed by Catch-up and never judged by progression. budgetSeconds 0 gives the fastest
+ * so they are not logged as sets and never judged by progression; since v1.37.0 the record says what was cut
+ * (catchup.js cutFrom) and the catch-up list offers it. budgetSeconds 0 gives the fastest
  * version. Returns { steps, notes, savedSeconds, remainingSeconds, fullSeconds, fits }.
  */
 export function shortenToFit({ steps, fromIdx = -1, budgetSeconds, rules, plan }) {

@@ -14,7 +14,8 @@ const NS = 'http://www.w3.org/2000/svg';
 /**
  * What the week holds so far. Returns [{ key, label, done, of, detail }] in ring order.
  * A lift counts once per week when a session for it is saved (complete or ended early). The Engine counts when
- * the saved Lift 2 has engine minutes (sessions saved before v1.14 count when Lift 2 was completed).
+ * any session that week has engine minutes: Lift 2, or since v1.37.0 a catch-up or a lift it was added to (sessions
+ * saved before v1.14 count when Lift 2 was completed).
  */
 export function weekRings({ plan, rules, settings, sessions, runs, week, today }) {
   const cfg = (rules && rules.weekRings) || {};
@@ -24,7 +25,7 @@ export function weekRings({ plan, rules, settings, sessions, runs, week, today }
   const rows = weekRuns({ plan, settings, runs: runs || [], week, today });
   const runsDone = rows.filter(r => r.status === 'done');
   const engineSession = cfg.engineSession || 'lift2';
-  const engineHit = inWeek.filter(s => s.sessionId === engineSession && (s.engineMinutes > 0 || (s.engineMinutes == null && s.status === 'complete')))
+  const engineHit = (sessions || []).filter(s => s.week === week && (s.engineMinutes > 0 || (s.sessionId === engineSession && s.engineMinutes == null && s.status === 'complete')))
     .sort((a, b) => (a.date < b.date ? -1 : 1))[0] || null;
   const engineDone = !!engineHit;
   const hardRun = cfg.hardRun || 'run1';

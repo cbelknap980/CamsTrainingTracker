@@ -5,7 +5,8 @@
 import { epley } from './progression.js';
 import { el, infoBtn } from './ui.js';
 import { fmtWeight, fmtDate, weekNumber, phaseForWeek, parseISODate, roundEst } from './data.js';
-import { owedSetsFor, CATCHUP_ID } from './catchup.js';
+import { owedSetsFor, sourceWeek, CATCHUP_ID } from './catchup.js';
+import { leftOutCard } from './catchup-view.js';
 import { weekRuns, weeklyMiles, countsMiles, fmtDuration, paceOf, fiveKTests, countsFor } from './runs.js';
 
 const WEEKS = 12;
@@ -37,7 +38,7 @@ export function strengthSeries(sessions, plan, settings) {
   return out;
 }
 
-const madeUpOnCatchUp = (sessions, liftId, week) => sessions.some(s => s.week === week && s.sessionId === CATCHUP_ID &&
+const madeUpOnCatchUp = (sessions, liftId, week) => sessions.some(s => s.sessionId === CATCHUP_ID && sourceWeek(s, liftId) === week &&
   (s.sets || []).some(st => isWork(st) && String(st.blockId || '').startsWith(liftId + ':')));
 
 /**
@@ -52,7 +53,7 @@ export function adherence(sessions, plan, settings, today) {
       const recs = sessions.filter(s => s.sessionId === l.id && s.week === w);
       let status;
       if (recs.some(r => r.status === 'complete')) status = 'done';
-      // v1.8: made up on a catch-up day. v1.15: only when a catch-up this week actually made up sets for this lift;
+      // v1.8: made up on a catch-up day. v1.15: only when a catch-up for this week actually made up sets for this lift;
       // nothing owed on its own is not enough (sets skipped in a block the plan has since dropped are never owed).
       else if (recs.length) status = madeUpOnCatchUp(sessions, l.id, w) && owedSetsFor(plan, sessions, l.id, w) === 0 ? 'done' : 'partial';
       else status = w < current ? 'missed' : (w === current ? 'open' : 'later');
@@ -527,6 +528,9 @@ export function renderProgress(view, data, opts = {}) {
   const prs = prList(sessions);
   const acc = accessoryRows(sessions, plan);
   const lower = el('div', { class: 'progress-lower' });
+  // v1.37.0 (Cameron, Dec 21: "for trimmed sets and workouts keep a log of that")
+  const left = leftOutCard({ plan, rules: data.rules, sessions, week, today, clearedAt: settings.catchUpClearedAt }, opts.onSession);
+  if (left) lower.appendChild(left);
   if (data.muscles) lower.appendChild(muscleCard(muscleSets(sessions, plan, data.muscles, Math.max(1, Math.min(WEEKS, a.current))), Math.max(1, Math.min(WEEKS, a.current)), data.muscles));
   lower.appendChild(el('div', { class: 'card', id: 'weekly-sets' }, [
     el('h3', {}, ['Work sets per week', infoBtn('Work sets per week', 'Sets you finished, not counting ramp-ups. Week number along the bottom.')]),

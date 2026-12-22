@@ -22,6 +22,7 @@ import { numberFlag, impossibleNumber } from './sanity.js';
 import { icon } from './icons.js';
 import { learnPacing } from './pacing.js';
 import { engineDraft } from './engine.js';
+import { workOf, cutFrom } from './catchup.js';
 
 const RING_R = 92;
 const RING_C = 2 * Math.PI * RING_R;
@@ -131,6 +132,8 @@ export class Player {
       // Undo trim can put back what was cut
       untrim: timeline && timeline.short && Array.isArray(timeline.fullSteps)
         ? { steps: timeline.fullSteps.map(st => ({ ...st })), plannedSeconds: timeline.short.fullSeconds, trims: 0, short: null } : null,
+      // v1.37.0: what the whole workout holds, so the record can say what a trim or a skip left out (catchup.js cutFrom)
+      full: timeline ? workOf(timeline.fullSteps || timeline.steps) : [],
       warned: false, fired: false, status: 'running', startedISO: null, prs: [],
       sideAt: null, sidePhase: null, stepT0: null, stepPausedMs: 0, stepExt: 0, stepPlan: 0
     };
@@ -1049,7 +1052,7 @@ export class Player {
       body.appendChild(el('ul', { class: 'lines' }, pick.res.notes.map(n => el('li', {}, n))));
       body.appendChild(el('p', { class: 'muted trim-ends' }, pick.untrim
         ? `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. The rests, sets and rounds the trim cut come back from here on.`
-        : `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. Main lifts and the warm-up stay as they are, and a shortened workout that you finish counts as complete.`));
+        : `Done about ${fmtTime(Date.now() + Math.max(0, pick.left) * 1000)}. Main lifts and the warm-up stay as they are, and a shortened workout that you finish counts as complete. What is cut goes on your catch-up list.`));
       const ap = document.getElementById('trim-apply');
       if (ap) ap.textContent = pick.untrim ? 'Undo trim' : 'Apply';
     };
@@ -1544,6 +1547,13 @@ export class Player {
     // v1.29.0: each Engine station's target and rounds done; what he did goes in on the Review screen
     const engine = engineDraft(this.steps, this.s.timeline.week);
     if (engine) draft.engine = engine;
+    // v1.37.0 (Cameron, Dec 21: "for trimmed sets and workouts keep a log of that"): what was left out, for the log and
+    // the catch-up list. A session started on an older version has no full list; its steps before the trim say the same.
+    const cut = cutFrom(this.s.full || workOf(this.s.untrim ? this.s.untrim.steps : this.steps), this.steps);
+    if (cut.length) draft.cut = cut;
+    // an Engine from another day, done in this one
+    const caught = this.steps.filter(x => x.makesUp && x.blockType === 'emom' && x.done && !x.skipped);
+    if (caught.length) draft.madeUpEngine = { ...caught[0].makesUp, minutes: Math.round(caught.reduce((m, x) => m + (x.seconds || 0), 0) / 60) };
     // v1.28.0: a short version (picked before the start or during), for History and the coach
     if (this.s.short) draft.short = { ...this.s.short };
     // v1.27.0: the Extra done (its minutes), kept on the session for History and the coach

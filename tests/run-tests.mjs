@@ -4,6 +4,8 @@ import { buildTimeline, trimToFit, remainingSeconds, lastResults, setTiming } fr
 import { applyProgression, epley, checkPR, estimateStart, effectiveTarget, flatWords, incrementFor } from '../js/progression.js';
 import { effortPlain, effortLevel, spokenDuration, easyLoad, snapLoad, dumbbellOk, weekNumber, parseISODate } from '../js/data.js';
 import { weekOwed, owedSetsFor, owedLines, buildCatchUpSession, slackDays, plannedDay } from '../js/catchup.js';
+import { workOf, cutFrom, cutFromNotes, owedNow, owedSize, engineAddOn, withOwedEngine, leftOutLog, engineRecord } from '../js/catchup.js';
+import { upgrade1370 } from '../js/upgrade.js';
 import { parseRepo, toBase64, fromBase64, setupLink, readSetupLink, explainStatus } from '../js/sync.js';
 import { strengthSeries, adherence, weeklySets, accessoryRows, prList, yTicks, muscleSets } from '../js/progress.js';
 import { changesFor, replyFor, pendingAdjustments, withRest, thread } from '../js/coach.js';
@@ -1822,10 +1824,10 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const p = new Player({ timeline: tl, plan, rules, settings, targets, container: null, onFinish: () => {} });
   const first = ex => tl.steps.findIndex(x => x.kind === 'set' && x.exerciseId === ex);
   check('the strict press (barbell) still waits for Set-up done before its first ramp-up', p.needsConfirm(first('strict_press') - 1) === true);
-  check('weighted pull-up, incline dumbbell press, row and the dumbbell finisher start on their own', ['weighted_pullup', 'incline_db_press', 'cs_row', 'lateral_raise', 'incline_curl', 'oh_tri_ext'].every(ex => p.needsConfirm(first(ex) - 1) === false), ['weighted_pullup', 'incline_db_press', 'cs_row', 'lateral_raise'].map(ex => p.needsConfirm(first(ex) - 1)));
-  const plan2 = JSON.parse(JSON.stringify(plan)); plan2.exercises.incline_db_press.confirmSetup = true;
+  check('weighted pull-up, row and the dumbbell finisher start on their own', ['weighted_pullup', 'cs_row', 'lateral_raise', 'incline_curl', 'oh_tri_ext'].every(ex => p.needsConfirm(first(ex) - 1) === false), ['weighted_pullup', 'cs_row', 'lateral_raise'].map(ex => p.needsConfirm(first(ex) - 1)));
+  const plan2 = JSON.parse(JSON.stringify(plan)); plan2.exercises.cs_row.confirmSetup = true;
   const p2 = new Player({ timeline: tl, plan: plan2, rules, settings, targets, container: null, onFinish: () => {} });
-  check('confirmSetup true on an exercise brings its tap back', p2.needsConfirm(first('incline_db_press') - 1) === true);
+  check('confirmSetup true on an exercise brings its tap back', p2.needsConfirm(first('cs_row') - 1) === true);
   const eng = tl.steps.findIndex(x => x.blockType === 'emom');
   check('the Engine still waits for Ready', p.needsConfirm(eng - 1) === true);
 
@@ -2098,7 +2100,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const pShort = applyProgression({ session: recOf(fastL1), targets: tg, rules, plan, settings });
   check('progression: the back squat moves the same after the fastest Legs as after the full one', JSON.stringify(pFull.targets.back_squat) === JSON.stringify(pShort.targets.back_squat), [pFull.targets.back_squat, pShort.targets.back_squat]);
   check('progression: no lift is held back or stalled by a cut set (no miss, no stall count, no lower weight)', Object.keys(pShort.targets).every(ex => !tg[ex] || ((pShort.targets[ex].stall || 0) <= (pFull.targets[ex].stall || 0) && (pShort.targets[ex].weight || 0) >= (tg[ex].weight || 0))), Object.fromEntries(Object.keys(pShort.targets).map(ex => [ex, [pShort.targets[ex].weight, pShort.targets[ex].stall]])));
-  check('a finished short version has no skipped sets, so Catch-up owes nothing for it', (() => {
+  check('a finished short version has no skipped sets, so Progress counts the lift as whole (weekOwed)', (() => {
     const rec = { ...recOf(fastL1), sessionId: 'lift1', week: 4, status: 'complete' };
     return weekOwed({ plan, sessions: [rec], week: 4 }).lifts.length === 0;
   })());
@@ -2186,7 +2188,7 @@ console.log('v1.28.1 Equipment taken everywhere (Cameron, Dec 7: "I dont always 
     walk(p, i);
     p.doSwap(pick(p, 'later'));
     const a = p.steps.filter((s, j) => j >= i && s.blockId === 'A').map(s => (s.kind === 'set' ? s.exerciseId.slice(0, 5) + s.setIndex : s.kind === 'timed' ? s.name : s.kind + s.seconds));
-    check('pull-ups after the presses: presses 160 s apart (80 + 80), pull-ups the same, dead hang last', a.join() === 'rest160,stric2,rest160,stric3,rest160,stric4,rest120,weigh1,rest160,weigh2,rest160,weigh3,rest160,weigh4,Dead hang,transition30', a);
+    check('pull-ups after the presses: presses 160 s apart (80 + 80), pull-ups the same, dead hang last', a.join() === 'rest160,stric2,rest160,stric3,rest160,stric4,rest120,weigh1,rest160,weigh2,rest160,weigh3,rest160,weigh4,Dead hang,transition120', a);
   }
 
   // 4. mid-way through the squats: a later block now, the squats after it
@@ -2898,7 +2900,7 @@ console.log('\nv1.36.0: each rep from the watch\'s laps, the check on rep pace, 
   const st = { ...settings, startDate: '2026-11-16' };
   const run1 = plan.runs.find(r => r.intervals);
   const cfg = run1.paceFromReps;
-  check('plan 1.14: run1.paceFromReps from Dec 17, GPS margin 3%, fade 5%, flag 10%, with its sources', plan.planVersion === '1.14' && cfg && cfg.on && cfg.from === '2026-12-17' && cfg.gpsTol === 0.03 && cfg.fadeMax === 0.05 && cfg.flagOff === 0.1
+  check('since plan 1.14: run1.paceFromReps from Dec 17, GPS margin 3%, fade 5%, flag 10%, with its sources', Number(plan.planVersion) >= 1.14 && cfg && cfg.on && cfg.from === '2026-12-17' && cfg.gpsTol === 0.03 && cfg.fadeMax === 0.05 && cfg.flagOff === 0.1
     && ['Gilgen-Ammann', 'Nielsen', 'Rawstorn', 'TrainingPeaks', 'COROS', 'Daniels', 'ACSM', 'Kunz', 'McConkey', 'Girard'].every(w => cfg.why.includes(w)), cfg && cfg.why.slice(0, 80));
   const MI = 1609.344;
   const L = (intensity, seconds, meters, hr, maxHr, step) => ({ intensity, seconds, meters, speed: meters / seconds, hr, maxHr, step });
@@ -3007,6 +3009,127 @@ console.log('\nv1.36.0: each rep from the watch\'s laps, the check on rep pace, 
   const links = garminLinks('cam/training-data', 'main', job);
   check('the job asks for laps (lap list, then the FIT file) only for interval workouts and keeps no positions', /activity-service\/activity\/%s\/splits/.test(job) && /download-service\/files\/activity\/%s/.test(job) && /INTERVAL_ACTIVE/.test(job) && /garmin-fit-sdk==21\.223\.0/.test(job));
   check('the set-up link opens garmin.yml by name when the job is too long to fill in', !links.jobFilled && links.job === 'https://github.com/cam/training-data/new/main?filename=.github%2Fworkflows%2Fgarmin.yml' && JOB_LINK_MAX === 7500);
+}
+
+// ---- v1.37.0 (Cameron, Dec 21): "Give me more time in-between deadhangs and incline dumbell press, ask me if im set up
+// first" and "for trimmed sets and workouts keep a log of that and allow me to do a 'catch-up' workout that hits all these
+// sets. For example i skipped engine last workout, this should be added next time" ----
+console.log('\nv1.37.0: set-up before the incline press; what was trimmed or skipped is logged, owed and made up');
+{
+  const st = { ...settings, startDate: '2026-11-16' };
+  const tgt = { ...targets, strict_press: { weight: 100, reps: 5 }, weighted_pullup: { weight: 35, reps: 5 }, incline_db_press: { weight: 120, reps: 9 }, cs_row: { weight: 65, reps: 7 }, lateral_raise: { weight: 30, reps: 15 }, incline_curl: { weight: 50, reps: 12 } };
+  const build = (id, week, extra = {}) => buildTimeline({ plan, rules, settings: st, ...(typeof id === 'string' ? { sessionId: id } : { session: id }), week, targets: tgt, ...extra });
+  const player = (tl, extra = {}) => new Player({ timeline: { ...tl, steps: tl.steps.map(s => ({ ...s })) }, plan, rules, settings: st, targets: tgt, container: null, onFinish: () => {}, ...extra });
+
+  // the set-up
+  const l2 = build('lift2', 6);
+  const at = l2.steps.findIndex(s => s.kind === 'set' && s.exerciseId === 'incline_db_press') - 1;
+  check('2:00 after the dead hang to set up the incline press, and it waits for Set-up done', l2.steps[at - 1].name === 'Dead hang' && l2.steps[at].kind === 'transition' && l2.steps[at].seconds === 120 && player(l2).needsConfirm(at) === true, l2.steps[at]);
+  check('only the first set asks; the sets after it do not', (() => { const p = player(l2); p.steps.forEach(x => { if (x.kind === 'set') x.record = { done: true }; }); return p.steps.filter((x, i) => x.kind === 'set' && x.exerciseId === 'incline_db_press' && p.needsConfirm(i - 1)).length === 1; })());
+
+  // finishing a session with a trim: what the record says
+  const finish = (tl, skip = () => false, status = 'complete') => {
+    const p = player(tl); let draft = null; p.onFinish = d => { draft = d; }; p.teardown = () => {};
+    p.s.startedISO = '2026-12-21T23:30:00.000Z';
+    p.steps.forEach(s => { if (skip(s)) { s.skipped = true; s.done = false; } else { s.done = true; } });
+    p.s.idx = p.steps.length;
+    try { p.finish(status); } catch (e) { /* no page here */ }
+    return draft;
+  };
+  const opts = shortOptions({ steps: l2.steps, rules, plan });
+  const cutTl = o => ({ ...l2, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, fullSteps: l2.steps, short: { minutes: o.minutes, fullSeconds: l2.plannedSeconds, notes: o.res.notes } });
+  const fastest = finish(cutTl(opts[opts.length - 1]));
+  const eng = c => (c || []).find(x => x.kind === 'engine');
+  check('the fastest Upper writes down the Engine (12 min), the stretch and every set it cut', eng(fastest.cut) && eng(fastest.cut).minutes === 12 && eng(fastest.cut).why === 'trim' && fastest.cut.some(c => c.kind === 'stretch') && fastest.cut.some(c => c.kind === 'set' && c.sets >= 1), fastest.cut);
+  const count = (steps, pred) => steps.filter(s => s.kind === 'set' && !s.ramp && !s.iftime && pred(s)).length;
+  check('its sets add up: full = done + cut', fastest.cut.filter(c => c.kind === 'set').reduce((a, c) => a + c.sets, 0) === count(l2.steps, () => true) - count(opts[opts.length - 1].res.steps, () => true));
+  const half = opts.find(o => o.res.notes.some(n => /Engine: 6 min instead of 12/.test(n)));
+  check('an Engine cut to half owes the other 6 minutes', eng(finish(cutTl(half)).cut).minutes === 6 && eng(finish(cutTl(half)).cut).of === 12);
+  check('a full session writes no cut', finish(l2).cut === undefined);
+  const skippedEngine = finish(l2, s => s.blockType === 'emom');
+  check('an Engine skipped without a trim is written down as skipped', eng(skippedEngine.cut).minutes === 12 && eng(skippedEngine.cut).why === 'skip');
+  check('a rest that a trim shortened is not work, so it is not in it', workOf(l2.steps).every(w => ['set', 'engine', 'stretch'].includes(w.kind)));
+
+  // sessions from before 1.37.0, from their notes (the lines the app wrote on Dec 14, 16 and 21)
+  const setsOf = (tl, o = {}) => tl.steps.filter(s => s.kind === 'set').map(s => ({ exerciseId: s.exerciseId, name: s.name, blockId: s.blockId, setIndex: s.setIndex, round: s.round, ramp: s.ramp, weight: 50, reps: 8, rpe: 8, done: true, skipped: false, ...(o.skip && o.skip(s) ? { done: false, skipped: true } : {}) }));
+  const rec = (id, sessionId, date, week, o = {}) => ({ id, sessionId, sessionName: sessionId, date, week, status: 'complete', startedAt: `${date}T${o.at || '16'}:00:00.000Z`, endedAt: `${date}T${o.at || '16'}:59:00.000Z`, engineMinutes: 0, trims: [], sets: setsOf(build(sessionId, week), o), ...(o.rec || {}) });
+  const noEngine = [{ kind: 'engine', blockId: 'engine', name: 'Engine', minutes: 12, of: 12, why: 'trim' }];
+  const old21 = rec('d21', 'lift2', '2026-12-21', 6, { rec: { trims: ['Short on time with 20 min left', 'Stretch moved to later: do the 6 min at home (saves 6 min)', 'Engine left out today (saves 13 min)'] } });
+  const old14 = rec('d14', 'lift1', '2026-12-14', 5, { rec: { trims: ['Short on time with 15 min left', 'Dropped finisher round 3 (saves 5 min)'] } });
+  const c21 = cutFromNotes(plan, old21), c14 = cutFromNotes(plan, old14);
+  check('Dec 21 from its notes: Engine 12 min and the stretch, 6 min', c21.length === 2 && eng(c21).minutes === 12 && c21.some(c => c.kind === 'stretch' && c.minutes === 6), c21);
+  check('Dec 14 from its notes: one finisher round, a set of each exercise in it', c14.length === 3 && c14.every(c => c.kind === 'set' && c.sets === 1 && c.blockId === 'finisher'), c14);
+  check('a trim that was undone leaves nothing', cutFromNotes(plan, { ...old14, trims: [...old14.trims, 'Trim undone at 5:10 PM: the rest of the workout is back to full'] }) === null);
+  const up = upgrade1370({ targets: tgt, sessions: [old21, old14, rec('c', 'lift3', '2026-12-18', 5), { ...old14, id: 'k', cut: [] }], plan });
+  check('the upgrade adds cut to those two only and moves no target', up.targets === tgt && up.sessions.map(s => s.id).join() === 'd21,d14' && up.runs.length === 0, up.sessions.map(s => s.id));
+
+  // what is owed, and for how long
+  const day = (y, m, d) => new Date(y, m - 1, d, 12);
+  const s21 = { ...old21, cut: c21 };
+  const owed = (sessions, today, week, x = {}) => owedNow({ plan, rules, sessions, week, today, ...x });
+  const text = o => owedLines(o).map(l => `${l.short}: ${l.text}`).join(' | ');
+  const mon = owed([s21], day(2026, 12, 21), 6);
+  check('Dec 21: 12 Engine minutes are owed until Sunday Dec 27; the stretch is not', text(mon) === 'Upper: Engine 12 min' && mon.lifts[0].until === '2026-12-27' && owedSize(mon) === '12 Engine minutes', owedLines(mon));
+  check('it is there on the 7th day and gone on the 8th', owed([s21], day(2026, 12, 27), 6).engineMinutes === 12 && owed([{ ...s21, week: 5 }], day(2026, 12, 28), 6).engineMinutes === 0);
+  check('week 7 is the lighter week: nothing from week 6 is added to it', owed([{ ...s21, date: '2026-12-25' }], day(2026, 12, 28), 7).engineMinutes === 0);
+  const w4 = { ...rec('w4', 'lift3', '2026-12-11', 4, { skip: s => s.blockId === 'finisher' }) };
+  check('a Friday\'s skipped sets are still there on Monday (they went on Sunday night before)', owed([w4], day(2026, 12, 14), 5).totalSets > 0 && owed([w4], day(2026, 12, 18), 5).totalSets === 0);
+  const s16 = { ...rec('d16', 'lift2', '2026-12-16', 5), cut: noEngine };
+  check('two Engines in a row left out: one is owed, never two', owed([s16, s21], day(2026, 12, 21), 6).engineMinutes === 12);
+  check('Upper done again with its Engine: nothing owed', owed([s16, { ...s21, cut: undefined, engineMinutes: 12 }], day(2026, 12, 21), 6).lifts.filter(l => !l.missed).length === 0);
+  check('Drop these takes off what was saved before it, not what comes after', owed([s21], day(2026, 12, 22), 6, { clearedAt: '2026-12-22T15:00:00.000Z' }).engineMinutes === 0 && owed([s21], day(2026, 12, 22), 6, { clearedAt: '2026-12-20T15:00:00.000Z' }).engineMinutes === 12);
+  check('Progress still counts the trimmed lift as whole', weekOwed({ plan, sessions: [s21], week: 6 }).totalSets === 0);
+
+  // the catch-up workout
+  const s14 = { ...old14, date: '2026-12-21', week: 6, cut: c14 };
+  const both = owed([s14, s21], day(2026, 12, 22), 6);
+  const cu = buildCatchUpSession(plan, rules, both);
+  const engine = engineTargets({ plan, rules, sessions: [], week: 6 });
+  const cuTl = build(cu, 6, { engine });
+  const cuEng = cuTl.steps.filter(s => s.blockType === 'emom' && s.kind === 'timed');
+  check('the catch-up has every trimmed set, then the Engine, then the stretch', count(cuTl.steps, () => true) === 3 && cuEng.length === 12 && cu.blocks.map(b => b.type).join() === 'warmup,finisher,emom,stretch', cu.blocks.map(b => b.type));
+  check('its Engine has the stations and targets of the week it came from', cuEng.map(s => s.name).join() === build('lift2', 6, { engine }).steps.filter(s => s.blockType === 'emom' && s.kind === 'timed').map(s => s.name).join());
+  const cuDraft = finish(cuTl);
+  check('done, it says whose Engine it was', JSON.stringify(cuDraft.madeUpEngine) === JSON.stringify({ lift: 'lift2', week: 6, minutes: 12 }), cuDraft.madeUpEngine);
+  const cuRec = { id: 'cu', sessionId: 'catchup', catchUp: true, catchUpFrom: cu.catchUpFrom, date: '2026-12-24', week: 6, status: 'complete', startedAt: '2026-12-24T16:00:00.000Z', endedAt: '2026-12-24T16:40:00.000Z', engineMinutes: 12, madeUpEngine: cuDraft.madeUpEngine, sets: cuTl.steps.filter(s => s.kind === 'set').map(s => ({ exerciseId: s.exerciseId, blockId: s.blockId, done: true, skipped: false })) };
+  check('after it nothing is owed', owed([s14, s21, cuRec], day(2026, 12, 24), 6).lifts.filter(l => !l.missed).length === 0);
+  const rounds6 = { ...cuRec, engineMinutes: 6, madeUpEngine: { lift: 'lift2', week: 6, minutes: 6 }, sets: [] };
+  check('half the Engine made up leaves the other half', owed([s21, rounds6], day(2026, 12, 24), 6).engineMinutes === 6);
+  const nextWeek = { ...cuRec, week: 5, catchUpFrom: { lift3: 4 }, date: '2026-12-14', madeUpEngine: undefined, sets: w4.sets.filter(x => x.skipped).map(x => ({ exerciseId: x.exerciseId, blockId: `lift3:${x.blockId}`, done: true, skipped: false })) };
+  check('sets made up in the next week count for the week they came from', owed([w4, nextWeek], day(2026, 12, 14), 5).totalSets === 0);
+
+  const cell = ss => adherence(ss, plan, st, day(2026, 12, 14)).rows.find(r => r.id === 'lift3').cells[3].status;
+  check('and Progress shows that week\'s lift as made whole', cell([{ ...w4, status: 'ended_early' }]) === 'partial' && cell([{ ...w4, status: 'ended_early' }, nextWeek]) === 'done');
+
+  // "this should be added next time"
+  const lift = id => plan.sessions.find(l => l.id === id);
+  const add = (id, runs = [], today = day(2026, 12, 25)) => engineAddOn({ plan, session: lift(id), owed: owed([s21], today, 6), runs, today });
+  check('the next lift without an Engine gets Monday\'s, by default', add('lift3').on === true && add('lift3').from === 'Monday' && add('lift3').minutes === 12 && add('lift1').on === true);
+  check('Upper has its own Engine, so none is added', add('lift2') === null);
+  check('not by default on the day of the interval run', add('lift3', [{ date: '2026-12-25', type: 'Intervals' }]).on === false && add('lift3', [{ date: '2026-12-24', type: 'Intervals' }]).on === true && add('lift3', [{ date: '2026-12-25', type: 'Long run' }]).on === true);
+  const plus = withOwedEngine(plan, lift('lift3'), add('lift3').lift);
+  const order = plus.blocks.map(b => b.type);
+  check('it goes after the lifts, before the Extra and the stretch', order.indexOf('emom') === order.findIndex(t => t === 'iftime' || t === 'stretch') - 1 && order.filter(t => t === 'emom').length === 1, order);
+  const plusTl = build(plus, 6, { engine }), l3 = build('lift3', 6, { engine });
+  check('it changes nothing else in the workout', JSON.stringify(plusTl.steps.filter(s => s.kind === 'set').map(s => [s.exerciseId, s.setIndex, s.target])) === JSON.stringify(l3.steps.filter(s => s.kind === 'set').map(s => [s.exerciseId, s.setIndex, s.target])) && plusTl.plannedSeconds - l3.plannedSeconds >= 720 && plusTl.plannedSeconds - l3.plannedSeconds <= 900, (plusTl.plannedSeconds - l3.plannedSeconds) / 60);
+  const d25 = finish(plusTl);
+  const r25 = { ...rec('d25', 'lift3', '2026-12-25', 6), engineMinutes: d25.engineMinutes, madeUpEngine: d25.madeUpEngine };
+  check('done on Friday, Monday\'s Engine is off the list and Friday owes nothing', d25.madeUpEngine.minutes === 12 && d25.cut === undefined && owed([s21, r25], day(2026, 12, 25), 6).engineMinutes === 0);
+  const trimmed25 = finish({ ...plusTl, steps: plusTl.steps.filter(s => s.blockType !== 'emom'), fullSteps: plusTl.steps, short: { minutes: 50, fullSeconds: 1, notes: [] } });
+  check('trimmed off again on Friday, it is not Friday\'s: it stays owed from Monday', !eng(trimmed25.cut) && trimmed25.madeUpEngine === undefined);
+  const ring = weekRings({ plan, rules, settings: st, sessions: [s21, r25], runs: [], week: 6, today: day(2026, 12, 25) }).find(r => r.key === 'hard');
+  check('the VO2 max ring counts it', ring.done === 1 && weekRings({ plan, rules, settings: st, sessions: [s21], runs: [], week: 6, today: day(2026, 12, 25) }).find(r => r.key === 'hard').done === 0, ring);
+
+  // the log
+  const log = (sessions, today = day(2026, 12, 24), x = {}) => leftOutLog({ plan, rules, sessions, week: 6, today, ...x });
+  const all = log([{ ...s16 }, { ...s21 }, { ...old14, cut: c14 }]);
+  check('the log: newest first, with what became of each', all.map(e => `${e.date} ${e.state}`).join() === '2026-12-21 open,2026-12-16 again,2026-12-14 expired', all.map(e => `${e.date} ${e.state}`));
+  check('it names what was left out, in the order of the workout', all[0].items.join() === 'Engine 12 min,Stretch 6 min' && all[2].items.length === 3 && all[2].items.every(t => / 1 set$/.test(t)), all.map(e => e.items));
+  check('made up, partly made up, dropped', log([s21, cuRec])[0].state === 'made' && log([s21, cuRec])[0].on === '2026-12-24' && log([s21, rounds6])[0].state === 'part' && log([s21], day(2026, 12, 24), { clearedAt: '2026-12-22T19:00:00.000Z' })[0].state === 'dropped');
+  check('only the stretch left out is logged, never owed', log([{ ...s21, engineMinutes: 12, cut: c21.filter(c => c.kind === 'stretch') }])[0].state === 'none');
+  check('a workout opened and closed with nothing done is not in the log', log([{ ...rec('x', 'lift1', '2026-11-16', 1, { skip: () => true }) }]).length === 0);
+  const er = engineRecord(plan, [s16, s21, { ...s16, id: 'a', date: '2026-12-09', startedAt: '2026-12-09T16:00:00.000Z', week: 4, engineMinutes: 12, cut: undefined }, r25]);
+  check('how often the Engine happened counts one made up on another day', er.of === 3 && er.done === 2, er);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

@@ -80,7 +80,7 @@ with sync_playwright() as p:
     page.screenshot(path=f'{SHOTS}/catchup-summary.png', full_page=True)
     page.click('button:has-text("Done")'); page.wait_for_selector('.card.accent h1')
     card = page.locator('#catchup-card')
-    check('Monday Home shows what is owed, under the today card', card.count() == 1 and 'owed this week' in card.inner_text().lower() and 'Thursday or Sunday' in card.inner_text(), card.inner_text() if card.count() else 'no card')
+    check('Monday Home shows what is owed, under the today card', card.count() == 1 and 'catch-up' in card.inner_text().lower() and 'Thursday or Sunday' in card.inner_text(), card.inner_text() if card.count() else 'no card')
 
     print('Thursday: Slack day')
     page.clock.set_system_time('2026-12-03T06:00:00')
@@ -88,7 +88,7 @@ with sync_playwright() as p:
     card = page.locator('#catchup-card')
     text = card.inner_text()
     check('the today card becomes Catch-up day', page.locator('.card.accent h1').inner_text() == 'Catch-up day', page.locator('.card.accent h1').inner_text())
-    check('it lists the leftover sets by lift', 'Legs:' in text and 'Romanian deadlift 1 set' in text and 'Standing calf raise' in text and 'Bulgarian split squat 3 sets' in text, text)
+    check('it lists the leftover sets by lift', 'Legs · Mon, Nov 30:' in text and 'Romanian deadlift 1 set' in text and 'Standing calf raise' in text and 'Bulgarian split squat 3 sets' in text, text)
     check('it offers the lift that was missed on Wednesday, not Friday\'s', 'Lift 2: Upper was planned for Wednesday' in text and card.locator('[data-missed="lift2"]').count() == 1 and card.locator('[data-missed="lift3"]').count() == 0, text)
     page.screenshot(path=f'{SHOTS}/catchup-home.png')
     owed_sets = int(text.split(' set')[0].split()[-1])

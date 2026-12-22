@@ -11,6 +11,7 @@ import { icon } from './icons.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { ownTargetFlagged } from './lift-goal.js';
 import { engineCard, engineSummary } from './engine-view.js';
+import { leftOutItems } from './catchup.js';
 
 /** Build the (unsaved) session record from the Player's draft and run the engine without saving. */
 export async function previewSession(draft, { plan, rules }) {
@@ -79,7 +80,10 @@ function buildRecord(draft, plan) {
   if (draft.short) record.short = draft.short;
   // v1.29.0: the Engine (each station's target, rounds and his answer from Review); the same object as the draft's
   if (draft.engine) record.engine = draft.engine;
-  if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; }
+  // v1.37.0: what a trim or a skip left out (sets, Engine minutes, the stretch), and an Engine made up from another day
+  if (draft.cut) record.cut = draft.cut;
+  if (draft.madeUpEngine) record.madeUpEngine = draft.madeUpEngine;
+  if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; if (tl.catchUpFrom) record.catchUpFrom = tl.catchUpFrom; }
   if (!record.id || draft.recordId) record.id = draft.recordId || record.id;
   return record;
 }
@@ -284,6 +288,13 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
   await paint();
 }
 
+/** v1.37.0: what this lift left out and where it went: skipped sets, and what a trim cut, the Engine included. */
+function owedNote(record, plan, missed) {
+  if (record.catchUp) return missed > 0 ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `${missed} ${missed === 1 ? 'set was' : 'sets were'} not done and ${missed === 1 ? 'stays' : 'stay'} on your catch-up list.`) : null;
+  const items = plan ? leftOutItems(plan, record).filter(i => i.kind !== 'stretch') : [];
+  return items.length ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `On your catch-up list: ${items.map(i => i.text).join(', ')}.`) : null;
+}
+
 export function renderSummary(container, record, { onDone, onBackup, prev, rings, syncOn, onRate, plan, rules } = {}) {
   container.innerHTML = '';
   const n = sessionNumbers(record, prev);
@@ -297,7 +308,7 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
     record.status === 'complete' ? el('div', { class: 'done-check' }, [icon('check')]) : null,
     el('h1', {}, record.status === 'complete' ? 'Session done' : 'Session ended early'),
     el('p', { class: 'muted', style: 'margin:0' }, `${record.sessionName} · ${fmtDate(record.date)} · week ${record.week}${record.short ? ` · short version, ${record.short.minutes} min` : ''}${record.stretchSkipped ? ' · stretch skipped' : ''}`),
-    (planned - done > 0) ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `${planned - done} ${planned - done === 1 ? 'set was' : 'sets were'} not done. ${planned - done === 1 ? 'It is' : 'They are'} on this week's catch-up list on Home.`) : null,
+    owedNote(record, plan, planned - done),
     el('div', { class: 'done-stats' }, [
       tile(done === planned ? ' good' : '', done, `/ ${planned}`, 'sets logged'),
       tile('', Math.round(record.actualSeconds / 60), 'min', `plan ${fmtMinutes(record.plannedSeconds)}, ${over >= 0 ? '+' : '−'}${Math.round(Math.abs(over) / 60)}`),
