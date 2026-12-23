@@ -12,12 +12,12 @@
 import { el, infoBtn } from './ui.js';
 import { nextNumbers, nextWeekOf, vsLast } from './lift-goal.js';
 import { openLiftDetail } from './lift-detail.js';
-import { fmtWeight, fmtDate, repsText, weekNumber, phaseForWeek, parseISODate, toISODate } from './data.js';
+import { fmtWeight, fmtDate, repsText, weekNumber, phaseForWeek, parseISODate, toISODate, heightOf } from './data.js';
 import { TAGS, thread } from './coach.js';
 import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
 import { stationFor, emomMinutesFor, extraFor } from './builder.js';
-import { engineTargets, stationLabel, targetFor } from './engine.js';
+import { engineTargets, stationLabel, targetFor, altsOf } from './engine.js';
 
 const DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
 const when = iso => { const d = new Date(iso); return `${fmtDate(toISODate(d))}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
@@ -115,6 +115,7 @@ export function rowNumbers(data, it, b, t, phaseId) {
   if (ex.timed || n.hold) reps = n.hold ? `${n.hold} s${it.perSide || ex.perSide ? '/side' : ''}` : 'hold';   // v1.28.5: the seconds, which now grow
   else if (n.reps != null) reps = String(n.reps);
   else if (n.range) reps = repsText(n.range);
+  if (ex.height) return { sets: n.sets ? `${n.sets} × ${reps}` : reps, weight: `${heightOf(ex, t)} in` };   // v1.38.0: box jumps
   const weight = n.weight != null ? `${ex.equipment === 'weighted_bw' ? '+' : ''}${fmtWeight(n.weight)} lb` : (ex.equipment === 'bodyweight' || ex.timed || n.hold ? 'bw' : '');
   return { sets: n.sets ? `${n.sets} × ${reps}` : reps, weight };
 }
@@ -145,7 +146,9 @@ function sessionCard(data, s, onEx) {
         const x = stationFor(x0, week);
         const label = x.id ? stationLabel(x, targetFor(x, eng)) : x.name;
         const why = x.id && eng && eng[x.id] && eng[x.id].from === 'log' && eng[x.id].why ? ` Last time: ${eng[x.id].why}.` : '';
-        const other = x0.alt ? (x === x0 ? `Weeks ${x0.alt.weeks.join(', ')}: ${x0.alt.name}.` : `Other weeks: ${x0.name}.`) : '';
+        // v1.38.0: only what is still to come (the ski-legs stations run to the end of the block)
+        const later = altsOf(x0).filter(a => a.id !== x.id && a.weeks.some(w => w > week));
+        const other = later.map(a => `Weeks ${a.weeks.filter(w => w > week).join(', ')}: ${a.name}.`).join(' ');
         rows.push(el('div', { class: 'ex-emom', 'data-station': x.id || '' }, [el('span', {}, `Minute ${i + 1}: ${label}`), x.cue || why || other ? el('span', { class: 'muted' }, `${x.cue || ''}${why}${other ? ' ' + other : ''}`.trim()) : null]));
       });
       continue;

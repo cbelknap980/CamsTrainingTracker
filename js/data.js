@@ -1,6 +1,6 @@
 // data.js - loads the data files and provides plan helpers (week number, phase, today's session).
 
-export const APP_VERSION = '1.37.0';
+export const APP_VERSION = '1.38.0';
 
 let cache = null;
 
@@ -102,6 +102,7 @@ export function effortRir(effort) {
 }
 
 export function effortPlain(effort) {
+  if (effort && effort.plain) return effort.plain;   // v1.38.0: box jumps are all-out, reps in the tank don't fit them
   const r = effortRir(effort);
   if (!r) return '';
   const n = r[0] === r[1] ? `${r[0]}` : `${r[0]}-${r[1]}`;
@@ -151,6 +152,13 @@ export function fmtWeight(w) {
   if (w === null || w === undefined || w === '') return '';
   const n = Number(w);
   return Number.isInteger(n) ? `${n}` : `${n.toFixed(1)}`;
+}
+
+// ---- v1.38.0 box jumps: a height in inches where other lifts have a weight ----
+/** The height an exercise with `height` in plan.json asks for now: the stored target's, or the plan's start. Else null. */
+export function heightOf(ex, target) {
+  if (!ex || !ex.height) return null;
+  return target && target.height != null ? target.height : ex.height.start;
 }
 
 // ---- v1.5 two-dumbbell lifts: weights are the total of both ----

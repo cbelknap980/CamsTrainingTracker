@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.15",
+  "planVersion": "1.16",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -126,21 +126,47 @@
       "name": "Bulgarian split squat",
       "equipment": "dumbbell",
       "mainLift": false,
-      "slow": "3 s down, knee tracking over the toes",
+      "slow": "3 s down, no lockout at the top",
       "perSide": true,
-      "cue": "Tuck the pelvis on the back leg.",
+      "cue": "Tuck the pelvis on the back leg. Stop just short of straight at the top so the quad never gets a rest.",
       "short": "Split sq",
       "tempo": [
         3,
         0,
         1,
-        0.5
+        0
       ],
       "tips": [
         "Slow down, front foot flat, knee tracks over toes.",
-        "Lean slightly forward and drive through the front heel."
+        "Turn around just before the knee locks: no rest at the top, all 12-15 on one leg."
       ],
-      "pair": true
+      "pair": true,
+      "note": "v1.38.0 (Cameron, Dec 23 2026: \"I definitely think it's lactic threshold, which is keeping me back. Let's really focus on this for the workout\"): 12-15 a leg without locking out, for legs that burn out in 30-60 s in moguls and trees while his breathing is fine. Was 8-10 with two 35s; starts at two 25s x 12 (js/upgrade.js upgrade1380)."
+    },
+    "box_jump": {
+      "name": "Box jump",
+      "equipment": "bodyweight",
+      "mainLift": false,
+      "short": "Box jump",
+      "height": {
+        "start": 36,
+        "step": 2,
+        "goal": 42,
+        "max": 48
+      },
+      "cue": "All-out jump, land soft in a quarter squat, stand tall. Step down.",
+      "tempo": [
+        1,
+        0,
+        1,
+        4
+      ],
+      "setupSeconds": 60,
+      "tips": [
+        "Reset between jumps: every rep is as high as you can, not fast like a metcon.",
+        "If you had to tuck to make the box, tap Maxed and the height stays."
+      ],
+      "note": "v1.38.0 (Cameron, Dec 23 2026: \"I like the idea of box jumps\", \"I can easily do 36 inches. You need to give me higher targets here\"): power, not conditioning, so it comes before the cleans while the legs are fresh. height is in inches: it starts at start and goes up step every time all sets are made and the last one was not Maxed (js/progression.js heightNext); goal is the target for the end of the block."
     },
     "leg_curl": {
       "name": "Seated leg curl",
@@ -620,8 +646,8 @@
               "exercise": "bss",
               "sets": 3,
               "reps": [
-                8,
-                10
+                12,
+                15
               ],
               "effort": {
                 "kind": "rir",
@@ -771,6 +797,162 @@
           ]
         },
         {
+          "id": "engine",
+          "type": "emom",
+          "name": "Engine",
+          "minutes": 12,
+          "room": "Functional room",
+          "cue": "RPE 8: finish each minute with 10-20 s to spare. Rest is what's left of the minute.",
+          "stations": [
+            {
+              "id": "bike",
+              "name": "Echo bike",
+              "measure": "cal",
+              "start": 11,
+              "step": 1,
+              "min": 6,
+              "cue": "Arms and legs together, hard from the first second.",
+              "alt": {
+                "weeks": [
+                  4
+                ],
+                "id": "row",
+                "name": "Row",
+                "measure": "cal",
+                "start": 14,
+                "step": 1,
+                "min": 8,
+                "cue": "Concept2, damper 4-5. Legs, then body, then arms. Echo bike instead if the knee complains."
+              }
+            },
+            {
+              "id": "kb_swing",
+              "name": "Kettlebell swings",
+              "measure": "kb",
+              "start": 35,
+              "reps": 12,
+              "cue": "Snap the hips; the arms just guide the bell. Every rep crisp, then set it down.",
+              "alt": {
+                "weeks": [
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11
+                ],
+                "id": "step_over",
+                "name": "Box step-overs",
+                "measure": "reps",
+                "start": 12,
+                "step": 1,
+                "min": 8,
+                "max": 18,
+                "gear": "Set out a 20 in box.",
+                "cue": "20 in box, legs in turn. Step up and over, 2 s on the way down. Hands off the thighs."
+              }
+            },
+            {
+              "id": "leg_raise",
+              "name": "Leg raises",
+              "measure": "reps",
+              "start": 8,
+              "step": 1,
+              "min": 6,
+              "max": 10,
+              "plus": "5 slam balls",
+              "cue": "Leg raises on the captain's chair (the dip station), no swing. Then 5 slams with the 20 lb slam ball. Push-ups instead of slams if the back complains.",
+              "alt": [
+                {
+                  "weeks": [
+                    4
+                  ],
+                  "id": "sled",
+                  "name": "Sled push",
+                  "measure": "sled",
+                  "start": 90,
+                  "step": 10,
+                  "min": 0,
+                  "lengths": 2,
+                  "cue": "Drive low and keep the sled moving. No lowering and no landing, so it is easy on the knee."
+                },
+                {
+                  "weeks": [
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11
+                  ],
+                  "id": "wall_ball",
+                  "name": "Wall balls",
+                  "measure": "reps",
+                  "start": 12,
+                  "step": 1,
+                  "min": 8,
+                  "max": 25,
+                  "gear": "Grab a 20 lb wall ball.",
+                  "cue": "20 lb ball. Hips below the knees, straight into the next one, no standing around at the top."
+                }
+              ]
+            }
+          ],
+          "schedule": [
+            {
+              "weeks": [
+                1,
+                3
+              ],
+              "minutes": 9
+            },
+            {
+              "weeks": [
+                2
+              ],
+              "test": {
+                "name": "2,000 m row test",
+                "seconds": 600,
+                "cue": "Benchmark on the Concept2, damper 4-5. Steady first 500 m, then build; the last 500 m all out. Tap Next when you finish and note your time. Knee complaining? 10 min on the Echo bike for max calories instead, and retest the same way."
+              }
+            },
+            {
+              "weeks": [
+                4,
+                5,
+                6
+              ],
+              "minutes": 12
+            },
+            {
+              "weeks": [
+                7
+              ],
+              "minutes": 6
+            },
+            {
+              "weeks": [
+                8,
+                9,
+                10,
+                11
+              ],
+              "minutes": 12
+            },
+            {
+              "weeks": [
+                12
+              ],
+              "test": {
+                "name": "2,000 m row retest",
+                "seconds": 600,
+                "cue": "Beat your week 2 time, same damper. Tap Next when you finish and note your time."
+              }
+            }
+          ],
+          "note": "Replaces the old toes-to-bar, calf raise and face pull block (v1.11). Calf raises moved to the Friday finisher. v1.21.0 (Cameron, Nov 25: no ski erg in the functional room; it has a Rogue Echo bike, a Concept2 rower, a push sled, kettlebells, slam balls and a captain's chair): the ski erg is out. Minute 1 is the Echo bike, the rower in weeks 4, 6, 8 and 10 (a station's alt takes its place in those weeks); minute 3 is leg raises and slam balls, a sled push in the rower weeks. The week 2 and 12 benchmark is a 2,000 m row. v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix. First time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)\"): every station has an id, a measure and a starting target (start), and the target moves from what he logs on the Review screen (js/engine.js, rules.json engine). Starts from his Dec 9 Engine: row 14 cal (15 was short in 3 of 4 rounds), kettlebell 35 lb x 12, sled 90 lb (two 45s) x 2 lengths; Echo bike 11 cal (row 14 x 0.7-0.85, the row-to-air-bike ratio: CrossFit CAP machine chart, Sand and Steel heart-rate test 10:7, Composite Athlete 15-25% fewer); leg raises 8 (middle of the old 6-10) + 5 slam balls at the gym's 20 lb. v1.38.0 (Cameron, Dec 23 2026: \"I definitely think it's lactic threshold, which is keeping me back. Let's really focus on this\", \"Yes, I can protect it\", \"why are we waiting for January? Why don't we just do this next?\", \"It should be increasing or adding reps every time\"): from week 6 the stations are for ski legs: Echo bike, box step-overs, wall balls, so the quads work every minute (his legs give out at 30-60 s in moguls while his breathing is fine). It moved from last to right after the press and pull-ups, because it was done once in his five Lift 2s since week 2; when time runs short the rows and arm work go first (rules.json shortOnTime, trim). 12 minutes every week, 6 in the lighter week, so the reps are what grows. The kettlebell, leg raises, rower and sled keep their weeks 1-5 and his log of them."
+        },
+        {
           "id": "B",
           "type": "superset",
           "name": "B",
@@ -854,128 +1036,6 @@
           ]
         },
         {
-          "id": "engine",
-          "type": "emom",
-          "name": "Engine",
-          "minutes": 12,
-          "room": "Functional room",
-          "cue": "RPE 8: finish each minute with 10-20 s to spare. Rest is what's left of the minute.",
-          "stations": [
-            {
-              "id": "bike",
-              "name": "Echo bike",
-              "measure": "cal",
-              "start": 11,
-              "step": 1,
-              "min": 6,
-              "cue": "Arms and legs together, hard from the first second.",
-              "alt": {
-                "weeks": [
-                  4,
-                  6,
-                  8,
-                  10
-                ],
-                "id": "row",
-                "name": "Row",
-                "measure": "cal",
-                "start": 14,
-                "step": 1,
-                "min": 8,
-                "cue": "Concept2, damper 4-5. Legs, then body, then arms. Echo bike instead if the knee complains."
-              }
-            },
-            {
-              "id": "kb_swing",
-              "name": "Kettlebell swings",
-              "measure": "kb",
-              "start": 35,
-              "reps": 12,
-              "cue": "Snap the hips; the arms just guide the bell. Every rep crisp, then set it down."
-            },
-            {
-              "id": "leg_raise",
-              "name": "Leg raises",
-              "measure": "reps",
-              "start": 8,
-              "step": 1,
-              "min": 6,
-              "max": 10,
-              "plus": "5 slam balls",
-              "cue": "Leg raises on the captain's chair (the dip station), no swing. Then 5 slams with the 20 lb slam ball. Push-ups instead of slams if the back complains.",
-              "alt": {
-                "weeks": [
-                  4,
-                  6,
-                  8,
-                  10
-                ],
-                "id": "sled",
-                "name": "Sled push",
-                "measure": "sled",
-                "start": 90,
-                "step": 10,
-                "min": 0,
-                "lengths": 2,
-                "cue": "Drive low and keep the sled moving. No lowering and no landing, so it is easy on the knee."
-              }
-            }
-          ],
-          "schedule": [
-            {
-              "weeks": [
-                1,
-                3
-              ],
-              "minutes": 9
-            },
-            {
-              "weeks": [
-                2
-              ],
-              "test": {
-                "name": "2,000 m row test",
-                "seconds": 600,
-                "cue": "Benchmark on the Concept2, damper 4-5. Steady first 500 m, then build; the last 500 m all out. Tap Next when you finish and note your time. Knee complaining? 10 min on the Echo bike for max calories instead, and retest the same way."
-              }
-            },
-            {
-              "weeks": [
-                4,
-                5,
-                6
-              ],
-              "minutes": 12
-            },
-            {
-              "weeks": [
-                7
-              ],
-              "minutes": 6
-            },
-            {
-              "weeks": [
-                8,
-                9,
-                10,
-                11
-              ],
-              "minutes": 15
-            },
-            {
-              "weeks": [
-                12
-              ],
-              "test": {
-                "name": "2,000 m row retest",
-                "seconds": 600,
-                "cue": "Beat your week 2 time, same damper. Tap Next when you finish and note your time."
-              }
-            }
-          ],
-          "note": "Replaces the old toes-to-bar, calf raise and face pull block (v1.11). Calf raises moved to the Friday finisher. v1.21.0 (Cameron, Nov 25: no ski erg in the functional room; it has a Rogue Echo bike, a Concept2 rower, a push sled, kettlebells, slam balls and a captain's chair): the ski erg is out. Minute 1 is the Echo bike, the rower in weeks 4, 6, 8 and 10 (a station's alt takes its place in those weeks); minute 3 is leg raises and slam balls, a sled push in the rower weeks. The week 2 and 12 benchmark is a 2,000 m row. v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix. First time I did it I did 15, 14, 14, 12 cals. So didnt make target. Did 35lb kettlebell, and 90lb sled push (2plated)\"): every station has an id, a measure and a starting target (start), and the target moves from what he logs on the Review screen (js/engine.js, rules.json engine). Starts from his Dec 9 Engine: row 14 cal (15 was short in 3 of 4 rounds), kettlebell 35 lb x 12, sled 90 lb (two 45s) x 2 lengths; Echo bike 11 cal (row 14 x 0.7-0.85, the row-to-air-bike ratio: CrossFit CAP machine chart, Sand and Steel heart-rate test 10:7, Composite Athlete 15-25% fewer); leg raises 8 (middle of the old 6-10) + 5 slam balls at the gym's 20 lb."
-        },
-        {
           "id": "stretch",
           "type": "stretch",
           "name": "Stretch",
@@ -1010,6 +1070,30 @@
             {
               "name": "Empty-bar clean + front squat complex x2",
               "seconds": 90
+            }
+          ]
+        },
+        {
+          "id": "J",
+          "type": "straight",
+          "name": "Jumps",
+          "minutes": 5,
+          "items": [
+            {
+              "exercise": "box_jump",
+              "sets": 3,
+              "reps": [
+                5,
+                5
+              ],
+              "effort": {
+                "kind": "rpe",
+                "min": 7,
+                "max": 8,
+                "label": "All-out jumps, clean landings",
+                "plain": "All-out, land clean"
+              },
+              "restSeconds": 60
             }
           ]
         },

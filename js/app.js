@@ -1004,7 +1004,7 @@ async function previewSession(sessionRef, week) {
         const unit = b.type === 'finisher' ? (e.sets === 1 ? 'round' : 'rounds') : (e.sets === 1 ? 'set' : 'sets');
         const sub = [equipmentFor(ex), `${e.sets} ${unit} × ${reps}`, st.effort ? effortPlain(st.effort) : ''].filter(Boolean).join(' · ');
         let right;
-        if (ex.equipment === 'bodyweight' || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : 'Bodyweight');
+        if (ex.equipment === 'bodyweight' || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : (st.target && st.target.height != null ? `${st.target.height} in` : 'Bodyweight'));
         else if (e.baseline && weights[e.id] == null) right = el('div', { class: 'pre-fixed' }, 'Work up today');
         else {
           const input = el('input', { type: 'number', step: String(incrementFor(D.rules, e.id, ex) || 2.5), inputmode: 'decimal', placeholder: 'lb', 'data-ex': e.id, 'aria-label': `${e.name} weight`, value: weights[e.id] == null ? '' : weights[e.id],
@@ -1100,7 +1100,7 @@ function shortTimeline(tl, o) {
 /** v1.28.0: what Short on time cuts, in order, in words. */
 function shortHelp() {
   return ['It cuts the cheapest things first and stops as soon as the workout fits:',
-    '1. The optional Extra. 2. Rests: accessories lose a third (45 s at least); a rest before a main lift keeps 2 min or more. 3. The stretch moves to home. 4. One finisher round. 5. The Engine to half. 6. The last set of each accessory (2 always stay). 7. The finisher down to one round. 8. The Engine.',
+    '1. The optional Extra. 2. Rests: accessories lose a third (45 s at least); a rest before a main lift keeps 2 min or more. 3. The stretch moves to home. 4. One finisher round. 5. The last set of each accessory (2 always stay). 6. The finisher down to one round. 7. The Engine to half, then the Engine.',
     'The warm-up, ramp-ups and every main-lift set always stay. What is cut goes on your catch-up list and does not move a target. A short version you finish counts as a complete workout.',
     'Why: time-efficient training keeps the big lifts and trims sets and rest elsewhere (Iversen 2021); even a single hard set keeps strength rising (Androulakis-Korakakis 2020); main lifts do better with 2 min or more of rest (Schoenfeld 2016); a cool-down does not speed recovery (Van Hooren and Peake 2018).'];
 }

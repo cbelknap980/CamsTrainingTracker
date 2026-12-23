@@ -292,6 +292,7 @@ export class Player {
     const reps = x.target && x.target.reps != null ? x.target.reps : null;
     const w = x.target && x.target.weight != null ? x.target.weight : null;
     const r = reps != null ? `${reps} rep${reps === 1 ? '' : 's'}${x.perSide ? ' each side' : ''}` : 'as many reps as you can';
+    if (x.target && x.target.height != null) return `${r} at ${x.target.height} inches`;   // v1.38.0
     if (w == null || (ex && ex.equipment === 'bodyweight')) return r;
     if (ex && ex.equipment === 'weighted_bw') return w > 0 ? `${r} with ${fmtWeight(w)} pounds added` : `${r}, bodyweight`;
     if (isPair(ex)) return `${r} with two ${fmtWeight(w / 2)} pound dumbbells`;
@@ -793,7 +794,8 @@ export class Player {
     const r = this.container.querySelector('#in-reps');
     const num = x => (x && x.value !== '' ? Number(x.value) : null);
     const prior = this.priorRecord(this.step);
-    return { weight: num(w), reps: num(r), rpe: this.pendingRpe != null ? this.pendingRpe : (prior && prior.rpe != null ? prior.rpe : this.defaultRpe(this.step)) };
+    const h = this.container.querySelector('#in-height');   // v1.38.0: box jumps
+    return { weight: num(w), reps: num(r), ...(h ? { height: num(h) } : {}), rpe: this.pendingRpe != null ? this.pendingRpe : (prior && prior.rpe != null ? prior.rpe : this.defaultRpe(this.step)) };
   }
   /** A live PR raises the lift's best for the rest of the session; returns the set's e1RM. */
   raiseBest(exerciseId, weight, reps, kinds) {
@@ -817,7 +819,7 @@ export class Player {
     const ex = s ? this.plan.exercises[s.exerciseId] : null;
     const typed = s && s === this.step && this.typed && !impossibleNumber(this.typed, ex, { hold: !!s.holdSeconds }) ? this.typed : null;
     const pick = k => (typed && typed[k] != null ? typed[k] : (prior && prior[k] != null ? prior[k] : (s && s.target && s.target[k] != null ? s.target[k] : null)));
-    return { weight: pick('weight'), reps: s && s.holdSeconds ? null : pick('reps') };
+    return { weight: pick('weight'), reps: s && s.holdSeconds ? null : pick('reps'), ...(s && s.target && s.target.height != null ? { height: pick('height') } : {}) };
   }
   /** v1.18.1: what a set after the week-1 top set is worked out from ("90% of the top set"; the clean: its weight). */
   fromTopSet(exerciseId) {
@@ -845,6 +847,11 @@ export class Player {
     }
   }
   /** Correct a set that is already logged (from the rest screen). */
+  /** v1.38.0: a box set higher or lower stays there for the sets still to come. */
+  carryHeight(idx, height) {
+    const id = this.steps[idx].exerciseId;
+    this.steps.forEach((o, i) => { if (i > idx && o.kind === 'set' && o.exerciseId === id && !o.done && o.target && o.target.height != null) o.target = { ...o.target, height }; });
+  }
   fixRecord(idx, patch) {
     const s = this.steps[idx]; if (!s || !s.record) return;
     const old = s.record.weight;
@@ -852,6 +859,7 @@ export class Player {
     // v1.18: a set the timer logged counts once he picks its effort (rules R4, rule 1); new numbers alone leave the
     // effort a guess, so it stays marked
     s.record.edited = true; if ('rpe' in patch) delete s.record.unconfirmed; this.savedAt = Date.now();
+    if (patch.height != null) this.carryHeight(idx, patch.height);
     if ('weight' in patch && patch.weight !== old) this.carryWeight(idx, s, patch.weight, old != null ? old : (s.target ? s.target.weight : null));
     this.persist();
   }
@@ -897,6 +905,12 @@ export class Player {
     s.undo = { prs: this.s.prs.length, target: this.targets[s.exerciseId] ? { ...this.targets[s.exerciseId] } : null, carried: this.steps.filter((o, i) => i > this.s.idx && o.exerciseId === s.exerciseId && setKey(o)).map(o => [setKey(o), o.target ? { ...o.target } : o.target]) };
     s.done = true; s.skipped = false; s.actualSeconds = Math.round(this.stepActive());
     s.record = { ...this.baseRecord(s), weight: v.weight, reps: v.reps, rpe: v.rpe, done: true, skipped: false, at: new Date().toISOString() };
+    // v1.38.0: the box he jumped: typed on the set, or logged before (he went Back), or the target
+    if (s.target && s.target.height != null) {
+      const typedH = auto ? typed && typed.height : (panelOpen || this.typed ? v.height : null);
+      s.record.height = typedH > 0 ? typedH : (prior && prior.height != null ? prior.height : s.target.height);
+      this.carryHeight(this.s.idx, s.record.height);
+    }
     if (numberOk) s.record.numberOk = true;
     if (prior && prior.weight === v.weight && prior.reps === v.reps) {
       if (prior.numberOk) s.record.numberOk = true;
@@ -1657,6 +1671,7 @@ export class Player {
     const w = st.target && st.target.weight != null ? st.target.weight : null;
     const reps = st.target && st.target.reps != null ? `${st.target.reps}` : (st.repRange ? repsText(st.repRange) : 'max');
     const r = `× ${reps}${st.perSide ? ' / side' : ''}`;
+    if (st.target && st.target.height != null) return `${st.target.height} in ${r}`;   // v1.38.0
     if (w == null) return st.fillFromBaseline ? `${this.fromTopSet(st.exerciseId)} ${r}` : r;
     const pair = pairText(ex, w);
     return `${ex && ex.equipment === 'weighted_bw' ? '+' : ''}${fmtWeight(w)} lb${pair ? ` (${pair})` : ''} ${r}`;
@@ -1845,14 +1860,16 @@ export class Player {
           el('div', { class: 'jd-sub' }, [
             el('span', slim ? {} : { class: `fit-${fold}` }, [el('span', { class: 'jd-saved' + (fresh ? ' flash' : ''), id: 'jd-saved' }, rec.edited ? 'Saved' : (asPlanned ? 'Logged as planned' : 'Logged')), where ? ' · ' : '']),
             where || null,
-            el('span', slim ? { id: 'jd-nums' } : { class: `only-${fold}`, id: 'jd-nums' }, `${where ? ' · ' : ''}${hasWeight ? `${rec.weight != null ? fmtWeight(rec.weight) : '?'} lb × ` : ''}${rec.reps != null ? rec.reps : '?'}${p.holdSeconds ? ' s' : ''} ›`)
+            el('span', slim ? { id: 'jd-nums' } : { class: `only-${fold}`, id: 'jd-nums' }, `${where ? ' · ' : ''}${rec.height != null ? `${rec.height} in × ` : ''}${hasWeight ? `${rec.weight != null ? fmtWeight(rec.weight) : '?'} lb × ` : ''}${rec.reps != null ? rec.reps : '?'}${p.holdSeconds ? ' s' : ''} ›`)
           ])
         ]),
         // v1.14: Done by mistake: back to that set as it was
         slim ? null : this.missedRating(idx),
         canUndo ? el('button', { type: 'button', class: 'jd-undo', id: 'jd-undo', onclick: () => this.undoLast() }, 'Undo') : null
       ]),
-      slim ? null : el('div', { class: `jd-steps fit-${fold}` + (hasWeight ? '' : ' one') }, [
+      slim ? null : el('div', { class: `jd-steps fit-${fold}` + (hasWeight || rec.height != null ? '' : ' one') }, [
+        // v1.38.0: the box, 2 in a tap
+        rec.height != null ? stepper('h', 'height', `${rec.height}`, 'in', () => change({ height: Math.max(12, rec.height - ex.height.step) }), () => change({ height: rec.height + ex.height.step })) : null,
         hasWeight ? stepper('w', isPair(ex) ? 'total weight' : (ex && ex.equipment === 'weighted_bw' ? 'added weight' : 'weight'), rec.weight != null ? fmtWeight(rec.weight) : '?',
           pair ? `lb (${pair.replace(/\s+/g, '')})` : (ex && ex.equipment === 'weighted_bw' ? 'lb added' : 'lb'),
           // v1.15.1: with no weight yet, - and + open the type-in sheet (one tap on + used to log 5 lb)
@@ -1916,7 +1933,8 @@ export class Player {
     const refused = el('div', { class: 'num-flag', id: 'fix-refused', role: 'alert', hidden: true });
     showModal(el('div', { class: 'fix-set' }, [
       el('h2', {}, `${p.name}${p.setIndex ? ', ' + (p.round ? 'round ' : 'set ') + p.setIndex : ''}`),
-      el('div', { class: 'num-fields' + (isBw || p.holdSeconds ? ' one' : '') }, [
+      el('div', { class: 'num-fields' + ((isBw && p.record.height == null) || p.holdSeconds ? ' one' : '') }, [
+        p.record.height != null ? field('Box (in)', 'fix-height', p.record.height, ex.height.step) : null,
         isBw || p.holdSeconds ? null : field(ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight (lb)'), 'fix-weight', wVal, wStep || 2.5),
         field(p.holdSeconds ? 'Seconds' : 'Reps', 'fix-reps', p.record.reps != null ? p.record.reps : '', 1)
       ]),
@@ -1926,6 +1944,7 @@ export class Player {
         el('button', { class: 'btn primary', id: 'jd-fix-save', onclick: () => {
           const patch = { reps: num('fix-reps') };
           if (!isBw && !p.holdSeconds) patch.weight = num('fix-weight');
+          if (p.record.height != null && num('fix-height') > 0) patch.height = num('fix-height');
           // v1.18: reps below 0 or part of a rep are refused here; the sheet stays open
           const bad = impossibleNumber(patch, ex, { hold: !!p.holdSeconds });
           if (bad) { refused.textContent = `${bad}.`; refused.hidden = false; haptic('warn'); return; }
@@ -1940,7 +1959,7 @@ export class Player {
     if (!x) return '';
     if (x.kind === 'rest') return `Rest ${fmtClock(x.seconds)}`;
     if (x.kind === 'set') {
-      const w = x.target && x.target.weight != null ? `${fmtWeight(x.target.weight)} lb` : '';
+      const w = x.target && x.target.height != null ? `${x.target.height} in` : (x.target && x.target.weight != null ? `${fmtWeight(x.target.weight)} lb` : '');
       const r = x.holdSeconds ? `${x.holdSeconds} s${x.perSide ? ' / side' : ''}` : (x.target && x.target.reps != null ? `× ${x.target.reps}` : '');
       // v1.21.0: a slow lift says so on the rest screen, before the set starts
       const slow = !x.ramp && this.plan.exercises[x.exerciseId] && this.plan.exercises[x.exerciseId].slow ? ' · slow' : '';
@@ -2043,7 +2062,8 @@ export class Player {
     const pair = w != null ? pairText(ex, w) : '';
     const isBw = ex && ex.equipment === 'bodyweight';
     let weight;
-    if (w != null) weight = el('span', { class: 'tile-weight' }, [el('b', {}, `${ex && ex.equipment === 'weighted_bw' ? '+' : ''}${fmtWeight(w)}`), ' lb', pair ? el('small', {}, ` (${pair})`) : null]);
+    if (x.target && x.target.height != null) weight = el('span', { class: 'tile-weight' }, [el('b', {}, `${x.target.height}`), ' in']);
+    else if (w != null) weight = el('span', { class: 'tile-weight' }, [el('b', {}, `${ex && ex.equipment === 'weighted_bw' ? '+' : ''}${fmtWeight(w)}`), ' lb', pair ? el('small', {}, ` (${pair})`) : null]);
     else weight = el('span', { class: 'tile-weight word' }, isBw ? 'Bodyweight' : (x.baseline ? 'Work up' : (x.fillFromBaseline ? this.fromTopSet(x.exerciseId) : 'Pick a weight')));
     return el('div', { class: 'un-target step-target' }, [
       weight, el('span', { class: 'un-x', 'aria-hidden': 'true' }, '×'),
@@ -2154,6 +2174,7 @@ export class Player {
     let big = null;
     let repsInLine = true;
     if (s.holdSeconds) big = null;
+    else if (s.target && s.target.height != null) big = el('div', { class: 'hero-weight tile-weight' }, [el('span', { class: 'hw-num' }, `${shown.height}`), el('span', { class: 'hw-unit' }, 'in box')]);
     else if (w != null) big = el('div', { class: 'hero-weight tile-weight' }, [el('span', { class: 'hw-num' }, fmtWeight(w)), el('span', { class: 'hw-unit' }, pair ? 'lb total' : (added ? 'lb added' : 'lb')), pair ? el('div', { class: 'tile-sub' }, pair + ' lb') : null]);
     else if (isBw) { big = el('div', { class: 'hero-weight tile-weight' }, [el('span', { class: 'hw-num' }, reps), el('span', { class: 'hw-unit' }, repsLabel)]); repsInLine = false; }
     else big = el('div', { class: 'hero-weight tile-weight word' }, [el('span', { class: 'hw-num' }, added ? '+0' : (s.baseline || s.retest ? 'Work up' : '?')), added ? el('span', { class: 'hw-unit' }, 'lb added') : null]);
@@ -2351,11 +2372,13 @@ export class Player {
     const pVal = this.pendingRpe != null ? this.pendingRpe : (rec.rpe != null ? rec.rpe : this.defaultRpe(s));
     const wStep = ex ? incrementFor(this.rules, s.exerciseId, ex) : 5;
     const isBw = ex && ex.equipment === 'bodyweight';
-    const panel = el('div', { class: 'edit-panel' + (isBw ? ' one' : ''), id: 'edit-panel', hidden: !open });
+    const box = s.target && s.target.height != null ? this.shownNumbers(s).height : null;   // v1.38.0
+    const panel = el('div', { class: 'edit-panel' + (isBw && box == null ? ' one' : ''), id: 'edit-panel', hidden: !open });
     if (held && held.text) panel.appendChild(el('div', { class: 'num-flag', id: 'num-flag', role: 'alert' }, [el('b', {}, 'Check this number. '), `${held.text}. Fix it, or tap Done again to keep it.`]));
     // v1.15: on a barbell lift, + on an empty box starts at the empty bar (one tap used to log 5 lb)
     const bar = ex && ex.equipment === 'barbell' && this.rules.rampUp ? this.rules.rampUp.barWeightLb : null;
     if (!isBw) panel.appendChild(field(ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight (lb)'), 'in-weight', wVal, wStep || 2.5, bar));
+    if (box != null) panel.appendChild(field('Box (in)', 'in-height', box, ex.height.step));
     panel.appendChild(field(s.holdSeconds ? 'Seconds' : 'Reps', 'in-reps', rVal, 1));
     if (!s.ramp) {
       const chips = effortChips(this.rules, pVal, lvl => {
@@ -2375,7 +2398,7 @@ export class Player {
   toggleEdit() {
     if (this.editOpen) {
       const v = this.readInputs();
-      this.typed = { weight: v.weight, reps: v.reps };
+      this.typed = { weight: v.weight, reps: v.reps, ...(v.height > 0 ? { height: v.height } : {}) };
       // the timer ends the set again, unless a flagged number waits for a look, or the set's time is (nearly) up:
       // then Hide only closes the boxes and the set waits for Done (it was logged the moment Hide was tapped)
       const left = this.step && this.step.kind === 'set' ? this.stepSeconds(this.step) - this.elapsedInStep() : 0;

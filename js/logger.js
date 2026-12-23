@@ -211,7 +211,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       ]));
       const rows = sets.map((st, i) => el('div', { class: 'review-set' + (st.skipped ? ' skipped' : '') + (setIssue(st, ex) || (st.done && numberFlag(st, ex, rules)) ? ' flag' : ''), onclick: () => editSet(st, ex) }, [
         el('span', { class: 'muted' }, st.baseline ? 'Base' : (st.retest ? 'Test' : (st.round ? `R${st.round}` : `${st.setIndex || i + 1}`))),
-        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (ex && ex.equipment === 'bodyweight' ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
+        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.height != null ? `${st.height} in` : st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (ex && ex.equipment === 'bodyweight' ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
         el('span', { class: 'muted' + (isUnchecked(st) ? ' not-rated' : '') }, isUnchecked(st) ? 'not rated' : (st.rpe != null && !st.skipped ? effortLabel(rules, st.rpe) : '')),
         st.pr && st.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : el('span', { class: 'muted' }, '›')
       ]));
@@ -245,6 +245,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
     const isBw = ex && ex.equipment === 'bodyweight';
     const w = el('input', { type: 'number', step: '2.5', value: st.weight == null ? '' : st.weight, inputmode: 'decimal' });
     const r = el('input', { type: 'number', step: '1', value: st.reps == null ? '' : st.reps, inputmode: 'numeric' });
+    const hIn = ex && ex.height ? el('input', { type: 'number', step: String(ex.height.step), value: st.height != null ? st.height : (st.target && st.target.height) || ex.height.start, inputmode: 'numeric', id: 'edit-height' }) : null;   // v1.38.0
     let rpe = st.rpe;
     let picked = false;
     const chips = effortChips(rules, rpe, lvl => { rpe = lvl.rpe; picked = true; chips.querySelectorAll('.effort-chip').forEach(b => b.classList.toggle('on', b.dataset.key === lvl.key)); });
@@ -259,7 +260,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       flag ? el('div', { class: 'num-flag', id: 'num-flag' }, [el('b', {}, 'Check this number. '), `${flag.text}.`]) : null,
       guess ? el('p', { class: 'muted', id: 'unchecked-note', style: 'margin:0 0 10px' }, 'The timer logged this set before an effort was picked, so it counts as Hard (1 left). Pick the effort if it was different. New numbers alone are saved, and the set stays not rated.') : null,
       el('div', { class: 'grid2' }, [
-        isBw ? el('div') : el('div', { class: 'field' }, [el('label', {}, ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight')), w]),
+        hIn ? el('div', { class: 'field' }, [el('label', {}, 'Box (in)'), hIn]) : isBw ? el('div') : el('div', { class: 'field' }, [el('label', {}, ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight')), w]),
         el('div', { class: 'field' }, [el('label', {}, st.holdSeconds ? 'Seconds' : 'Reps'), r])
       ]),
       el('div', { class: 'field' }, [el('label', {}, 'Effort'), chips]),   // v1.28.5: a hold can be rated too (Maxed keeps its time)
@@ -279,6 +280,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
           // set stays not rated (a correction alone is not a rating, as on the workout's last-set card); it used to
           // confirm the guess, and then refused the numbers until an effort was picked, which pushed him to make one up
           const rated = !guess || picked || !!st.holdSeconds;
+          if (hIn && Number(hIn.value) > 0) st.height = Number(hIn.value);
           st.weight = typed.weight; st.reps = typed.reps; st.done = true; st.skipped = false; st.skipOk = false;
           if (rated) { st.rpe = rpe; delete st.unconfirmed; }
           closeModal(); paint(); } }, st.skipped ? 'I did it: save' : 'Save')

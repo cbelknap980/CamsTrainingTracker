@@ -31,17 +31,21 @@ export function emomMinutesFor(block, week) {
  * the cue when it has none. `base` is the station it stands in for.
  */
 export function stationFor(st, week) {
-  if (!(st && st.alt && Array.isArray(st.alt.weeks) && st.alt.weeks.includes(week))) return st;
-  const { weeks, ...alt } = st.alt;
+  const hit = altsOf(st).find(a => Array.isArray(a.weeks) && a.weeks.includes(week));
+  if (!hit) return st;
+  const { weeks, ...alt } = hit;
   return { ...alt, cue: alt.cue || st.cue, base: st };
 }
+
+/** v1.38.0: the stations that stand in for this one in their weeks (`alt` is one, or a list: the sled, then wall balls). */
+export function altsOf(st) { return [].concat((st && st.alt) || []); }
 
 /** Every station the Engine can have (alts included), each once. Only stations with an id have targets. */
 export function allStations(block) {
   const out = [];
   for (const st of (block && block.stations) || []) {
     if (st.id) out.push(st);
-    if (st.alt && st.alt.id) out.push(stationFor(st, st.alt.weeks[0]));
+    for (const a of altsOf(st)) if (a.id) out.push(stationFor(st, a.weeks[0]));
   }
   return out;
 }
@@ -115,6 +119,7 @@ export function engineGear(stations) {
   const out = [];
   for (const { spec, target } of stations) {
     if (!spec || !target) continue;
+    if (spec.gear) out.push(spec.gear);   // v1.38.0: the box and the wall ball, from plan.json
     if (spec.measure === 'kb') out.push(`Grab the ${target.weight} lb kettlebell.`);
     if (spec.measure === 'sled') { const p = sledPlates(target.weight); out.push(`Load the sled with ${target.weight} lb${p && target.weight ? ` (${p})` : ''}.`); }
   }

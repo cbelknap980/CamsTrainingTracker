@@ -84,12 +84,12 @@ try:
     pg.reload(); pg.wait_for_selector('#review-engine')
     card = pg.locator('#review-engine')
     check('Review: an Engine card with the three stations, their targets, and 3 to answer', card.locator('.eng-st').count() == 3 and 'Row, 14 cal' in card.inner_text() and 'Kettlebell swings, 35 lb × 12' in card.inner_text() and 'Sled push, 90 lb, 2 lengths' in card.inner_text() and '3 to answer' in card.inner_text(), card.inner_text()[:400])
-    check('unanswered with every round done: it says the smallest step it takes if left blank', station(pg, 'row').locator('.eng-next').inner_text() == 'Week 6: up to 15 cal if left blank', station(pg, 'row').locator('.eng-next').inner_text())
+    check('unanswered with every round done: it says the smallest step it takes if left blank', station(pg, 'row').locator('.eng-next').inner_text() == 'Next time: up to 15 cal if left blank', station(pg, 'row').locator('.eng-next').inner_text())
     check('the bell and the sled load are filled in with the target', station(pg, 'kb_swing').locator('input.eng-weight-in').input_value() == '35' and station(pg, 'sled').locator('input.eng-weight-in').input_value() == '90')
     card.scroll_into_view_if_needed(); shot(pg, 'review-empty')
 
     station(pg, 'row').locator('[data-choice="spare"]').click(); pg.wait_for_timeout(100)
-    check('Row, Time to spare: up to 15 cal in week 6', station(pg, 'row').locator('.eng-next').inner_text() == 'Week 6: up to 15 cal' and 'on' in station(pg, 'row').locator('[data-choice="spare"]').get_attribute('class'), station(pg, 'row').locator('.eng-next').inner_text())
+    check('Row, Time to spare: up to 15 cal (no rower week left since v1.38.0)', station(pg, 'row').locator('.eng-next').inner_text() == 'Next time: up to 15 cal' and 'on' in station(pg, 'row').locator('[data-choice="spare"]').get_attribute('class'), station(pg, 'row').locator('.eng-next').inner_text())
     kb = station(pg, 'kb_swing')
     kb.locator('[data-choice="missed"]').click(); pg.wait_for_timeout(100)
     kb = station(pg, 'kb_swing')
@@ -107,7 +107,7 @@ try:
     check('a sled load far off the target is flagged and does not count yet', sled.locator('.eng-flag').count() == 1 and '110 lb off' in sled.locator('.eng-flag').inner_text() and 'a number needs a look' in sled.locator('.eng-next').inner_text(), sled.inner_text())
     shot(pg, 'review-flag')
     sled.locator('[data-number-ok]').click(); pg.wait_for_timeout(80)
-    check("It's right: the flag goes and 200 lb with time to spare goes to 210", station(pg, 'sled').locator('.eng-flag').count() == 0 and station(pg, 'sled').locator('.eng-next').inner_text() == 'Week 6: up to 210 lb, 2 lengths', station(pg, 'sled').locator('.eng-next').inner_text())
+    check("It's right: the flag goes and 200 lb with time to spare goes to 210", station(pg, 'sled').locator('.eng-flag').count() == 0 and station(pg, 'sled').locator('.eng-next').inner_text() == 'Next time: up to 210 lb, 2 lengths', station(pg, 'sled').locator('.eng-next').inner_text())
     check('all answered', '✓ Logged' in card.inner_text() and 'all answered' in card.inner_text())
     card.scroll_into_view_if_needed(); shot(pg, 'review-answered')
     pg.reload(); pg.wait_for_selector('#review-engine')
@@ -117,7 +117,7 @@ try:
     st = {s['id']: s for s in rec['engine']['stations']}
     check('saved on the session: row spare, kettlebell missed 12, 12, 10, 9, sled 200 confirmed', st['row']['result'] == 'spare' and st['kb_swing']['values'] == [12, 12, 10, 9] and st['sled']['weight'] == 200 and st['sled'].get('numberOk') is True, rec['engine'])
     lines = pg.locator('#engine-lines li').all_inner_texts()
-    check('Session done lists each station and its next target', len(lines) == 3 and lines[0] == 'Row: 14 cal. Time to spare every round, so up to 15 cal in week 6.' and 'down to 30 lb × 12 in week 5' in lines[1], lines)
+    check('Session done lists each station and its next target', len(lines) == 3 and lines[0] == 'Row: 14 cal. Time to spare every round, so up to 15 cal.' and 'down to 30 lb × 12 in week 5' in lines[1], lines)
     pg.locator('#engine-lines').scroll_into_view_if_needed(); shot(pg, 'done-lines')
 
     print('Next week: the start page and the workout use the new targets')
@@ -131,10 +131,10 @@ try:
     steps = pg.evaluate("""() => Promise.all([import('./js/builder.js'), import('./js/store.js'), import('./js/data.js'), import('./js/engine.js')]).then(async ([b, st, d, e]) => {
       const D = await d.loadData(); const settings = await st.getSettings();
       const engine = e.engineTargets({ plan: D.plan, rules: D.rules, sessions: await st.getSessions(), week: 6 });
-      const tl = b.buildTimeline({ plan: D.plan, rules: D.rules, settings, sessionId: 'lift2', week: 6, targets: {}, engine });
+      const tl = b.buildTimeline({ plan: D.plan, rules: D.rules, settings, sessionId: 'lift2', week: 4, targets: {}, engine });
       return tl.steps.filter(s => s.blockType === 'emom' || /engine/.test(s.name)).slice(0, 4).map(s => [s.name, s.cue]);
     })""")
-    check('week 6 workout: row 15 cal and the sled at 210 lb; the set-up says to grab the 30 lb bell and load 210', steps[1][0] == 'Min 1 of 12: Row, 15 cal' and steps[3][0] == 'Min 3 of 12: Sled push, 210 lb, 2 lengths' and steps[0][1] == 'Grab the 30 lb kettlebell. Load the sled with 210 lb (four 45s, two 10s and two 5s).', steps)
+    check('a rower week\'s workout: row 15 cal and the sled at 210 lb; the set-up says to grab the 30 lb bell and load 210', steps[1][0] == 'Min 1 of 12: Row, 15 cal' and steps[3][0] == 'Min 3 of 12: Sled push, 210 lb, 2 lengths' and steps[0][1] == 'Grab the 30 lb kettlebell. Load the sled with 210 lb (four 45s, two 10s and two 5s).', steps)
 
     print('Progress: change a saved Engine')
     pg.goto(BASE); pg.wait_for_selector('#today-card')
@@ -145,7 +145,7 @@ try:
     pg.click('#engine-edit'); pg.wait_for_selector('#review-engine')
     station(pg, 'row').locator('[data-choice="made"]').click(); pg.wait_for_timeout(80)
     pg.click('#engine-save'); pg.wait_for_selector('#session-engine')
-    check('changed to Just made it: the row stays 14 cal, and the targets follow', '14 cal again in week 6' in pg.locator('#session-engine').inner_text(), pg.locator('#session-engine').inner_text())
+    check('changed to Just made it: the row stays 14 cal, and the targets follow', '14 cal again.' in pg.locator('#session-engine').inner_text(), pg.locator('#session-engine').inner_text())
     nxt = pg.evaluate("() => Promise.all([import('./js/store.js'), import('./js/data.js'), import('./js/engine.js')]).then(async ([st, d, e]) => { const D = await d.loadData(); return e.engineTargets({ plan: D.plan, rules: D.rules, sessions: await st.getSessions(), week: 6 }).row.target; })")
     check('... week 6 row target is 14 cal again', nxt == {'cal': 14}, nxt)
     check('no page errors', not errors, errors)

@@ -229,7 +229,23 @@ export function upgrade1370({ targets, sessions, plan }) {
   return { targets, zeroed: 0, runs: [], sessions: changed };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }];
+/**
+ * v1.38.0 (Cameron, Dec 23 2026: "Let's really focus on this for the workout"): split squats go from 8-10 reps a leg to
+ * 12-15 with no lockout, so the stored target (two 35s x 10) starts again at two 25s x 12. A target he has already set
+ * at 12 or more reps stays. Returns { targets, zeroed (1 when it moved), runs: [] }.
+ */
+export const SKI_SPLIT_SQUAT = { exerciseId: 'bss', weight: 50, reps: 12 };
+export function upgrade1380({ targets }) {
+  const S = SKI_SPLIT_SQUAT;
+  const next = JSON.parse(JSON.stringify(targets || {}));
+  const t = next[S.exerciseId];
+  if (!t || (t.reps != null && t.reps >= S.reps)) return { targets: next, zeroed: 0, runs: [] };
+  next[S.exerciseId] = { ...t, weight: S.weight, reps: S.reps, stall: 0, source: 'coach', skiFrom: { weight: t.weight, reps: t.reps } };
+  for (const k of ['short', 'jumpedTo', 'assumed', 'sessionId']) delete next[S.exerciseId][k];
+  return { targets: next, zeroed: 1, runs: [] };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,

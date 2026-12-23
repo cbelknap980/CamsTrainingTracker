@@ -36,7 +36,7 @@ export function weekRings({ plan, rules, settings, sessions, runs, week, today }
   const liftName = (plan.sessions.find(s => s.id === engineSession) || {}).name || 'Lift 2';
   const runName = (plan.runs || []).find(r => r.id === hardRun);
   const items = [
-    { key: 'engine', name: 'Engine', what: `${liftName.split(': ')[0]} finisher`, done: engineDone,
+    { key: 'engine', name: 'Engine', what: liftName.split(': ')[0], done: engineDone,
       date: engineHit ? engineHit.date : (plan.calendar ? runDay(plan, settings, engineSession, week) : null),
       minutes: engineHit && engineHit.engineMinutes > 0 ? engineHit.engineMinutes : null },
     { key: 'intervals', name: 'Intervals', what: runName ? runName.name.split(': ')[0] : 'Run 1', done: intervalsDone,

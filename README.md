@@ -20,7 +20,7 @@ Tests for the Session Builder and Progression Engine:
 node tests/run-tests.mjs
 ```
 
-Phone-sized browser checks (Playwright; each serves the repo on its own port): `tests/browser-test.py`, `sync-test.py`, `catchup-test.py`, `catchup-log-test.py` (v1.37.0: the 2:00 set-up before the incline press, a trim that cuts the Engine, the catch-up list, the Engine added to Friday, the log on Progress), `runs-test.py`, `runs-tab-test.py` (the Runs tab's goal tiles, week strip, next-run card, run rows, type colors, plan checks and blocks), `feel-test.py`, `bugfix-test.py`, `workout-test.py` (a whole Friday session at 360 x 698), `workout-tweaks-test.py` (v1.35.0: last week on the set, the finisher's first round, Undo trim, the finish tune). `runs-test.py` and `feel-test.py` share a port, so run those two one after the other.
+Phone-sized browser checks (Playwright; each serves the repo on its own port): `tests/browser-test.py`, `sync-test.py`, `catchup-test.py`, `catchup-log-test.py` (v1.37.0: the 2:00 set-up before the incline press, a trim that cuts the Engine, the catch-up list, the Engine added to Friday, the log on Progress), `runs-test.py`, `runs-tab-test.py` (the Runs tab's goal tiles, week strip, next-run card, run rows, type colors, plan checks and blocks), `feel-test.py`, `bugfix-test.py`, `workout-test.py` (a whole Friday session at 360 x 698), `ski-test.py` (v1.38.0: box jumps by height, the ski-legs Engine and the split squat change), `workout-tweaks-test.py` (v1.35.0: last week on the set, the finisher's first round, Undo trim, the finish tune). `runs-test.py` and `feel-test.py` share a port, so run those two one after the other.
 
 ## Install on the phone
 
@@ -38,7 +38,7 @@ Phone-sized browser checks (Playwright; each serves the repo on its own port): `
 | `js/builder.js` | Session Builder: plan session to a timeline of timed steps; trim to fit; v1.35.0: the last-week line (lastWeekLine) |
 | `js/player.js` | Player: timestamp timers, cues, wake lock, session clock, pause/skip/back; v1.35.0: Undo trim, the finish tune |
 | `js/logger.js` | Saves the session record, runs progression, renders the summary; run log form |
-| `js/progression.js` | Progression Engine: rules applied after each session, e1RM, what-changed |
+| `js/progression.js` | Progression Engine: rules applied after each session, e1RM, what-changed; v1.38.0: box jumps move by height (heightNext) |
 | `js/runs.js` | Runs: what each planned run asks, Garmin activities to runs, the 5K check-ins and interval paces; v1.36.0: each rep from the watch's laps (garminLaps, repCheck), the plan check on rep pace, the next session from the reps, intervalReview for the coach |
 | `js/runs-view.js` | The Runs tab and a run's page (v1.36.0: Each rep) |
 | `data/garmin-job.yml` | The Garmin job Cameron keeps in his private repo; v1.36.0 also saves each lap of an interval workout |
