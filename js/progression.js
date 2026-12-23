@@ -213,6 +213,36 @@ export function effectiveTarget({ rules, plan, settings, exerciseId, target, pha
 }
 
 /**
+ * v1.38.0: the next box height. ex.height = { start, step, goal, max } in inches; planned and done = the session's sets
+ * ({ height, reps, rpe, unconfirmed, target }). He jumped what the last set says (he can change it on the set). Up one
+ * step when every planned set made its reps and the last one was not Maxed; a last set nobody rated still counts
+ * (rules.progressBias), up to unratedInARow times in a row. The lighter week, a set short and Maxed hold.
+ * Returns { height, reps, verdict, why, text, assumed }.
+ */
+export function heightNext(ex, cur, planned, done, { phase, bias, caught } = {}) {
+  const H = ex.height;
+  const asked = planned[0] && planned[0].target ? planned[0].target : {};
+  const reps = asked.reps || cur.reps || 5;
+  const last = done[done.length - 1];
+  const stored = cur.height != null ? cur.height : (asked.height != null ? asked.height : H.start);
+  const at = last && last.height != null ? last.height : stored;
+  const did = `${at} in × ${done.map(s => s.reps).join(', ')}`;
+  const hold = (height, why, text) => ({ height, reps, verdict: 'hold', why, text, assumed: 0 });
+  if (!done.length) return hold(stored, 'nothing logged', `no sets logged, ${stored} in again next time.`);
+  if (caught) return hold(stored, 'catch-up sets', `${did} made up. Next height stays ${stored} in.`);
+  if (phase === 'light') return hold(at, 'lighter week', `${did}. Lighter week, ${at} in again next time.`);
+  if (done.length < planned.length || done.some(s => s.reps == null || s.reps < reps)) return hold(at, 'not every jump made', `${did}, not every jump made. ${at} in again next time.`);
+  const guess = !!last.unconfirmed;
+  if (!guess && last.rpe != null && last.rpe > 9.9) return hold(at, 'last set Maxed', `${did}, last set Maxed. ${at} in again next time.`);
+  if (guess && !bias) return hold(at, 'effort not rated', `${did}, last set not rated. ${at} in again next time.`);
+  if (guess && (cur.assumed || 0) >= (bias.unratedInARow || Infinity)) return { ...hold(at, 'not rated again', `${did}, not rated ${(cur.assumed || 0) + 1} times in a row. ${at} in again; rate the last set and it moves.`), assumed: cur.assumed };
+  const up = Math.min(H.max || Infinity, at + (H.step || 2));
+  if (up <= at) return hold(at, `at ${at} in, the plan's top`, `${did}. That is the highest box the plan asks for.`);
+  const goal = H.goal && at < H.goal && up >= H.goal ? `, the block's goal` : '';
+  return { height: up, reps, verdict: 'up', why: `every jump made: +${up - at} in`, text: `${did}. Next time ${up} in${goal}.`, assumed: guess ? (cur.assumed || 0) + 1 : 0 };
+}
+
+/**
  * R4 rules 1 to 6 for one main lift, one session. target = { weight, reps, stall }; sets = the done work sets
  * ({ weight, reps, rpe, unconfirmed, amrap }); o = { phase, range, planned, inc, add (bodyweight on the pull-up),
  * floor (the empty bar, or 0), stall: rules.stall, maxRpe }.
@@ -653,6 +683,19 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
       cur.source = 'engine'; cur.updated = session.endedAt; cur.sessionId = session.id;
       say(text, verdict, why);
       lines[lines.length - 1].hold = true;
+      next[id] = cur;
+      continue;
+    }
+
+    // v1.38.0 (Cameron, Dec 23: "I can easily do 36 inches. You need to give me higher targets here"): box jumps move by
+    // height. Every set made and the last one not Maxed raises the box; the reps stay (each one is an all-out jump).
+    if (ex.height) {
+      const caught = session.catchUpInfo && session.catchUpInfo[id] && session.catchUpInfo[id].hadDone;
+      const o = heightNext(ex, cur, planned, done, { phase, bias: progressBias(rules), caught });
+      cur.height = o.height; cur.reps = o.reps; cur.weight = null; cur.stall = 0;
+      if (o.assumed) cur.assumed = o.assumed; else delete cur.assumed;
+      cur.source = 'engine'; cur.updated = session.endedAt; cur.sessionId = session.id;
+      say(`${name}: ${o.text}`, o.verdict, o.why);
       next[id] = cur;
       continue;
     }

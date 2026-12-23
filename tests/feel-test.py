@@ -87,7 +87,7 @@ with sync_playwright() as p:
     check('a tap buzzes the phone', len(page.evaluate('window.__buzz')) >= 1, page.evaluate('window.__buzz'))
     page.click('[data-ring=hard]'); page.wait_for_timeout(150)
     sheet = page.locator('#vo2-sheet').inner_text() if page.locator('#vo2-sheet').count() else ''
-    check('v1.32.0 the VO2 max ring opens a sheet: the Engine and the intervals, both to come, and why', 'VO2 max this week' in sheet and 'Engine · Lift 2 finisher' in sheet and 'Intervals · Run 1' in sheet and page.locator('#vo2-sheet .vo2-item.done').count() == 0 and 'Helgerud' in sheet, sheet[:300])
+    check('v1.32.0 the VO2 max ring opens a sheet: the Engine and the intervals, both to come, and why', 'VO2 max this week' in sheet and 'Engine · Lift 2' in sheet and 'Intervals · Run 1' in sheet and page.locator('#vo2-sheet .vo2-item.done').count() == 0 and 'Helgerud' in sheet, sheet[:300])
     page.click('#vo2-close'); page.wait_for_timeout(100)
     page.click('[data-ring=lifts]'); page.wait_for_timeout(150)
     check('the Lifts ring opens Progress', active_tab(page) == 'progress', active_tab(page))

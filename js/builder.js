@@ -1,7 +1,7 @@
 // builder.js - Session Builder: expands a plan session into a flat timeline of timed steps.
 // Pure functions, no DOM, no storage. Tested in tests/builder.test.mjs.
 
-import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad, fmtWeight } from './data.js';
+import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad, fmtWeight, heightOf } from './data.js';
 import { effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { emomMinutesFor, stationFor, stationLabel, targetFor as stationTargetFor, assumedFor, engineGear } from './engine.js';
 
@@ -99,7 +99,7 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
   const plannedSeconds = steps.reduce((a, s) => a + (s.iftime ? 0 : (s.seconds || 0)), 0);
   const extraSeconds = steps.reduce((a, s) => a + (s.iftime ? (s.seconds || 0) : 0), 0);
   return { sessionId: session.id, sessionName: session.name, logName: session.logName, week, phase, planVersion: plan.planVersion,
-    plannedMinutes: session.plannedMinutes, plannedSeconds, extraSeconds, steps, ...(session.catchUp ? { catchUp: true, catchUpInfo: session.catchUpInfo || {} } : {}) };
+    plannedMinutes: session.plannedMinutes, plannedSeconds, extraSeconds, steps, ...(session.catchUp ? { catchUp: true, catchUpInfo: session.catchUpInfo || {}, ...(session.catchUpFrom ? { catchUpFrom: session.catchUpFrom } : {}) } : {}) };
 }
 
 export function phaseFor(plan, week) {
@@ -152,7 +152,8 @@ function targetFor(ctx, exerciseId, repRange) {
   // v1.18.15: a weighted accessory may ask past the top of its range, or under the bottom just after a big jump
   const b = targetRepBounds(ctx.rules, ctx.plan.exercises[exerciseId], repRange, t);
   if (b && reps != null) reps = Math.min(Math.max(reps, b[0]), b[1]);
-  return { weight, reps };
+  const height = heightOf(ctx.plan.exercises[exerciseId], ctx.targets[exerciseId]);   // v1.38.0: box jumps
+  return { weight, reps, ...(height != null ? { height } : {}) };
 }
 
 // ---- v1.4 set timing: start-of-set seconds + reps x tempo, plus a margin ----
@@ -327,7 +328,7 @@ function workSet(ctx, block, item, ex, k, sets, target, repRange, derived, extra
     last,
     kind: 'set', blockId: block.id, blockName: block.name, blockType: block.type, name: ex.name,
     exerciseId: item.exercise, setIndex: k + 1, setCount: sets,
-    target: { weight: derived ? null : target.weight, reps: target.reps }, repRange,
+    target: { weight: derived ? null : target.weight, reps: target.reps, ...(target.height != null ? { height: target.height } : {}) }, repRange,
     effort: item.effort, effortText: effortText(item.effort), rpeDefault: effortToRpe(item.effort),
     ...timedSet(ctx, ex, target.reps, !!ex.perSide, item.exercise), perSide: !!ex.perSide, fillFromBaseline: derived,
     cue: ex.cue || '', protectedBlock: !!block.protected, ...(extra || {})
@@ -424,32 +425,39 @@ function addFinisher(ctx, block) {
 
 // ---- v1.11 EMOM (the Engine): one 60 s timed step per minute, stations in rotation ----
 // Week minutes (block.schedule) and the rower/sled weeks (station alt) are in engine.js.
+// v1.37.0: an Engine being made up (catchup.js) keeps the stations of the week it was cut from (block.forWeek) and asks
+// only the minutes still owed (block.onlyMinutes); its steps carry makesUp = { lift, week }.
 /** v1.29.0: the gear line for the set-up into the Engine this week ('' in a test week or with nothing to load). */
 function emomGear(ctx, block) {
-  const { minutes } = emomMinutesFor(block, ctx.week);
+  const week = block.forWeek || ctx.week;
+  const { minutes } = emomMinutesFor(block, week);
   if (!minutes) return '';
-  return engineGear((block.stations || []).map(st => { const spec = stationFor(st, ctx.week); return { spec, target: stationTargetFor(spec, ctx.engine) }; }));
+  const used = block.onlyMinutes ? block.stations.slice(0, block.onlyMinutes) : block.stations;
+  return engineGear((used || []).map(st => { const spec = stationFor(st, week); return { spec, target: stationTargetFor(spec, ctx.engine) }; }));
 }
 function addEmom(ctx, block) {
-  const { minutes, test } = emomMinutesFor(block, ctx.week);
+  const week = block.forWeek || ctx.week;
+  const { minutes: planned, test } = emomMinutesFor(block, week);
+  const makesUp = block.makesUp ? { makesUp: block.makesUp } : {};
   if (test) {
     push(ctx, { kind: 'timed', blockId: block.id, blockName: block.name, blockType: 'emom',
-      name: test.name, seconds: test.seconds, countdown: true, cue: test.cue || '' });
+      name: test.name, seconds: test.seconds, countdown: true, cue: test.cue || '', ...makesUp });
     return;
   }
+  const minutes = block.onlyMinutes || planned;
   const stations = block.stations || [];
   if (!minutes || !stations.length) return;
   const n = stations.length;
   const rounds = Math.ceil(minutes / n);
   for (let m = 0; m < minutes; m++) {
-    const st = stationFor(stations[m % n], ctx.week);
+    const st = stationFor(stations[m % n], week);
     // v1.29.0 (Cameron, Dec 9: "For engine, we don't have targets outside of row. Fix."): every station names its
     // target ("Kettlebell swings, 35 lb × 12"), from his last Engine (engine.js) or the plan's start
     const target = st.id ? stationTargetFor(st, ctx.engine) : null;
     push(ctx, { kind: 'timed', blockId: block.id, blockName: block.name, blockType: 'emom',
       name: `Min ${m + 1} of ${minutes}: ${target ? stationLabel(st, target) : st.name}`, seconds: 60, countdown: true,
       cue: st.cue || block.cue || '', setIndex: m + 1, setCount: minutes,
-      round: Math.floor(m / n) + 1, roundCount: rounds,
+      round: Math.floor(m / n) + 1, roundCount: rounds, ...makesUp,
       ...(target ? { stationId: st.id, stationName: st.name, measure: st.measure, stationTarget: target, ...(assumedFor(st, ctx.engine) ? { stationAssumed: assumedFor(st, ctx.engine) } : {}) } : {}) });
   }
 }
@@ -563,7 +571,9 @@ export function trimToFit({ steps, fromIdx, overBySeconds, rules }) {
   if (tr.order.includes('finisherRounds') && saved < overBySeconds) {
     // v1.11: Engine (EMOM) rounds trim the same way, a round = one pass through its stations
     const roundTypes = ['finisher', 'emom'];
-    const blockIds = [...new Set(remaining().filter(s => roundTypes.includes(s.blockType)).map(s => s.blockId))];
+    // v1.38.0 (Cameron, Dec 23, on the Engine: "Yes, I can protect it"): the arm finisher gives its rounds first,
+    // though the Engine now comes before it in Lift 2
+    const blockIds = roundTypes.flatMap(t => [...new Set(remaining().filter(s => s.blockType === t).map(s => s.blockId))]);
     for (const bid of blockIds) {
       if (saved >= overBySeconds) break;
       const blockSteps = () => out.filter(s => s.blockId === bid && roundTypes.includes(s.blockType) && !s.removed);
@@ -609,7 +619,8 @@ export function trimToFit({ steps, fromIdx, overBySeconds, rules }) {
  * before a main lift keeps 2 min or more); the stretch moves to home; one finisher round; the Engine to half; the
  * last set of every accessory that has 3 or more (never below 2); the finisher down to one round; the Engine left
  * out. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed (as Trim to fit does),
- * so they are not logged, not owed by Catch-up and never judged by progression. budgetSeconds 0 gives the fastest
+ * so they are not logged as sets and never judged by progression; since v1.37.0 the record says what was cut
+ * (catchup.js cutFrom) and the catch-up list offers it. budgetSeconds 0 gives the fastest
  * version. Returns { steps, notes, savedSeconds, remainingSeconds, fullSeconds, fits }.
  */
 export function shortenToFit({ steps, fromIdx = -1, budgetSeconds, rules, plan }) {
@@ -748,6 +759,8 @@ export function shortenToFit({ steps, fromIdx = -1, budgetSeconds, rules, plan }
         let cut = dropPart(s => s.blockId === bid && s.kind === 'timed' && s.round != null);
         if (!cut) continue;
         const name = out.find(s => s.blockId === bid).blockName || 'Engine';
+        // v1.38.0: the Engine is no longer last, so the set-up out of it (for the incline press) goes to the block before
+        out.forEach((s, i) => { const j = prevLive(i); if (s.blockId === bid && s.kind === 'transition' && open(i) && j >= 0) Object.assign(s, { blockId: out[j].blockId, blockName: out[j].blockName, blockType: out[j].blockType }); });
         // one line for it: "left out" takes the place of "6 min instead of 12"
         const half = notes.findIndex(n => n.kind === 'engine' && n.text.startsWith(`${name}:`));
         if (half >= 0) { cut += notes[half].cut; notes.splice(half, 1); }
@@ -816,7 +829,7 @@ export function lastResults(sessions) {
       // v1.35.0: the first work set's ask, for the last-week line's arrow (as the Plan tab's vsLast reads it)
       if (!o.target && set.target && !set.baseline && !set.retest) o.target = { weight: set.target.weight != null ? set.target.weight : null, reps: set.target.reps != null ? set.target.reps : null };
       if (set.baseline || set.retest) o.topSet = { weight: set.weight, reps: set.reps, rpe: set.rpe };
-      else o.sets.push({ weight: set.weight, reps: set.reps, rpe: set.rpe });
+      else o.sets.push({ weight: set.weight, reps: set.reps, rpe: set.rpe, ...(set.height != null ? { height: set.height } : {}) });
     }
   }
   return out;
@@ -857,6 +870,9 @@ export function lastWeekLine(last, step, week) {
   const out = { label, text, dir: null, change: '' };
   const say = (a, z, unit) => { if (a == null || z == null) return false; out.dir = a === z ? 'same' : (a > z ? 'up' : 'down'); out.change = a === z ? '' : `${fw(Math.abs(a - z))} ${unit(Math.abs(a - z))}`; return true; };
   const t = step.target || {};
+  // v1.38.0: box jumps compare heights, last time's last set against today's box
+  const hs = sets.map(x => x.height).filter(h => h != null);
+  if (t.height != null && hs.length) { out.text = `${fw(hs[hs.length - 1])} in × ${reps.join(', ')}`; say(t.height, hs[hs.length - 1], () => 'in'); return out; }
   if (hold) { say(step.holdSeconds || t.reps, last.target && last.target.reps != null ? last.target.reps : Math.max(...sets.map(x => x.reps || 0)), () => 's'); return out; }
   // the weight he lifted on most sets (a tie keeps the weight asked, else the lighter), as vsLast
   const count = new Map(); ws.filter(w => w != null).forEach(w => count.set(w, (count.get(w) || 0) + 1));

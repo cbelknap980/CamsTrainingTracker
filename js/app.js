@@ -11,7 +11,8 @@ import { getTargets, setTarget, setTargets, replaceTarget, getSessions, getRuns,
 import { backupNow, downloadBackup, restoreFromFile, exportExcel } from './export.js';
 import { renderArchitecture } from './architecture.js';
 import { renderProgress } from './progress.js';
-import { weekOwed, owedLines, buildCatchUpSession, slackDays } from './catchup.js';
+import { owedNow, owedSize, buildCatchUpSession, slackDays, engineAddOn, ranIntervals, withOwedEngine, workOf } from './catchup.js';
+import { owedList, openLeftOutSheet } from './catchup-view.js';
 import { renderRunsTab, runForm, openRunText, countItBlock } from './runs-view.js';
 import { weekRuns, runLine, openRunDays, runCheckinSay } from './runs.js';
 import { importFromGarmin } from './garmin.js';
@@ -408,6 +409,9 @@ async function applyHeavyStarts(settings, week) {
   return changed;
 }
 
+/** v1.37.0: "Monday's Engine", "today's 2,000 m row test": the part added from an earlier lift. */
+const addOnName = a => `${a.from}'s ${a.lift.engine.name}`;
+
 // ---- Home ----
 async function renderHome() {
   await updateWeekChip();
@@ -422,7 +426,8 @@ async function renderHome() {
   const run = todayId ? D.plan.runs.find(r => r.id === todayId) : null;
   view.innerHTML = '';
 
-  // v1.8 catch-up: sets skipped or not reached this week, and lifts whose day passed with nothing logged
+  // v1.8 catch-up: sets skipped or not reached, and lifts whose day passed with nothing logged. v1.37.0 (Cameron, Dec 21):
+  // what a trim cut and Engine minutes too, for a week from the workout (catchup.js owedNow)
   const allSessions = await getSessions();
   const allRuns = await getRuns();
   // v1.18.1: Count it writes a run, so the computer (which only views the phone's copy) does not offer it
@@ -430,15 +435,21 @@ async function renderHome() {
   const canCount = !(homeSync && homeSync.role === 'viewer');
   // v1.18: the minutes shown here use the set and set-up times learned from his pace, like the workout itself
   const pacing = learnPacing({ sessions: allSessions, plan: D.plan, rules: D.rules, settings });
-  const owed = week >= 1 && week <= 12 ? weekOwed({ plan: D.plan, sessions: allSessions, week, today }) : { lifts: [], totalSets: 0, missed: [] };
-  const catchUp = owed.totalSets ? buildCatchUpSession(D.plan, D.rules, owed) : null;
+  const owed = week >= 1 && week <= 12 ? owedNow({ plan: D.plan, rules: D.rules, sessions: allSessions, week, today, clearedAt: settings.catchUpClearedAt }) : { lifts: [], totalSets: 0, engineMinutes: 0, missed: [] };
+  const catchUp = buildCatchUpSession(D.plan, D.rules, owed);
+  const engine = engineTargets({ plan: D.plan, rules: D.rules, sessions: allSessions, week });
   const hasOwed = !!(catchUp || owed.missed.length);
+  let engineToday = false;   // v1.37.0: today's lift has the owed Engine on its end
   const catchUpBody = (card, primary) => {
     if (catchUp) {
-      const tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session: catchUp, week, targets, pacing });
-      card.appendChild(el('p', { class: primary ? '' : 'muted' }, `${owed.totalSets} ${owed.totalSets === 1 ? 'set' : 'sets'} left over from this week, about ${fmtMinutes(tl.plannedSeconds)} with warm-up and stretch.`));
-      card.appendChild(el('ul', { class: 'lines owed-list' }, owedLines(owed).map(l => el('li', {}, [el('b', {}, `${l.short}: `), l.text]))));
+      const tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session: catchUp, week, targets, pacing, engine });
+      card.appendChild(el('p', { class: primary ? '' : 'muted' }, `${owedSize(owed)} left over, about ${fmtMinutes(tl.plannedSeconds)} with warm-up and stretch.`));
+      card.appendChild(owedList(owed));
       card.appendChild(el('button', { class: 'btn ' + (primary ? 'primary' : ''), id: 'catchup-start', onclick: () => previewSession(catchUp, week) }, primary ? 'Start catch-up' : 'Do the catch-up now'));
+      card.appendChild(el('div', { class: 'owed-links' }, [
+        el('button', { type: 'button', class: 'link-btn', id: 'left-open', onclick: () => openLeftOutSheet({ plan: D.plan, rules: D.rules, sessions: allSessions, week, today, clearedAt: settings.catchUpClearedAt }, openSession) }, 'Everything left out'),
+        canCount ? el('button', { type: 'button', class: 'link-btn quiet', id: 'catchup-drop', onclick: dropOwed }, 'Drop these') : null
+      ]));
     }
     owed.lifts.filter(l => l.missed).forEach(l => {
       card.appendChild(el('p', { class: 'muted', style: 'margin:12px 0 8px' }, `${l.name} was planned for ${l.day} and is not logged.`));
@@ -447,10 +458,22 @@ async function renderHome() {
     const slack = slackDays(D.plan);
     // v1.14: the how-it-works note sits behind an (i) next to the card title
     // (the day to do it stays in view on other days)
-    if (!primary) card.appendChild(el('p', { class: 'muted', style: 'margin:12px 0 0;font-size:var(--t-small)' }, `For your next Slack day, ${slack.join(' or ')}.`));
+    const small = t => el('p', { class: 'muted', style: 'margin:12px 0 0;font-size:var(--t-small)' }, t);
+    if (owed.engineMinutes && ranIntervals({ plan: D.plan, runs: allRuns, today })) card.appendChild(small('You ran intervals today, so the Engine is better on another day.'));
+    if (!primary) card.appendChild(small(`For your next Slack day, ${slack.join(' or ')}.${engineToday ? ' The Engine is also on the end of today\'s lift.' : owed.engineMinutes ? ' Your next lift adds the Engine at the end if you have not made it up by then.' : ''}`));
+    else if (owed.engineMinutes) card.appendChild(small('If you leave it, your next lift adds the Engine at the end.'));
     const h = card.querySelector('h3');
-    if (h) h.appendChild(infoBtn('Catch-up', ['Skipped sets and missed lifts land here, and a catch-up session runs just those sets.', 'Anything still owed on Sunday night is dropped, it does not roll into next week.']));
+    if (h) h.appendChild(infoBtn('Catch-up', ['What you trim, skip or do not reach lands here, the Engine included, and so does a lift whose day passed. A catch-up session runs just that work.', `It stays for ${(D.rules.catchUp || {}).keepDays || 7} days, or until you do the lift again, so it never piles up. The lighter week and the retest start clean.`, 'An Engine is also added to the end of your next lift that has none. One tap on the start page leaves it out.', 'The stretch is not owed; a catch-up ends with one.']));
   };
+
+  // v1.37.0: his way off the list; the log keeps what was dropped
+  async function dropOwed() {
+    const before = settings.catchUpClearedAt || null;
+    await saveSettings({ catchUpClearedAt: new Date().toISOString() });
+    toast('Off the catch-up list', 6000, { action: 'Undo', onAction: async () => { await saveSettings({ catchUpClearedAt: before }); renderHome(); } });
+    renderHome();
+  }
+  const openSession = id => { const s = allSessions.find(x => x.id === id); if (s) showSession(s); };
 
   // v1.12: runs follow Cameron off schedule. A planned run whose day passed is offered on a free day that still
   // works (rules.runSchedule); on other days a card says what is still to run this week.
@@ -507,7 +530,12 @@ async function renderHome() {
   const todayCard = el('div', { class: 'card accent', id: 'today-card' });
   todayCard.appendChild(el('h3', {}, `Today, ${fmtDate(toISODate(today))}${week >= 1 && week <= 12 ? ` · week ${week}` : ''}${phase.note ? ' · ' + phase.name : ''}`));
   if (session) {
-    const tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, sessionId: session.id, week, targets, pacing });
+    // v1.15.1: once today's lift is saved the card says so (it kept offering Start as if nothing was done)
+    const doneToday = allSessions.find(x => x.sessionId === session.id && x.date === toISODate(today));
+    // v1.37.0: an owed Engine goes on the end of this lift, so the time here is the time the start page shows
+    const addOn = doneToday ? null : engineAddOn({ plan: D.plan, session, owed, runs: allRuns, today });
+    engineToday = !!(addOn && addOn.on);
+    const tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session: engineToday ? withOwedEngine(D.plan, session, addOn.lift) : session, week, targets, pacing, engine });
     todayCard.appendChild(el('h1', {}, session.name));
     // polish: the facts as chips, a strip with one bar per block (sized by its minutes), the phase note small
     const blocks = session.blocks.filter(b => b.type !== 'iftime');
@@ -517,8 +545,7 @@ async function renderHome() {
     ]));
     todayCard.appendChild(el('div', { class: 'hero-blocks', 'aria-hidden': 'true' }, blocks.map(b => el('span', { class: b.type === 'warmup' || b.type === 'stretch' ? 'soft' : '', style: `flex:${b.minutes || 1}` }))));
     if (phase.note) todayCard.appendChild(el('p', { class: 'hero-note' }, phase.note));
-    // v1.15.1: once today's lift is saved the card says so (it kept offering Start as if nothing was done)
-    const doneToday = allSessions.find(x => x.sessionId === session.id && x.date === toISODate(today));
+    if (engineToday) todayCard.appendChild(el('p', { class: 'hero-note', id: 'today-addon' }, `With ${addOnName(addOn)} at the end, ${addOn.minutes} min.`));
     if (doneToday) todayCard.appendChild(el('p', { id: 'today-done', style: `font-weight:700;color:${doneToday.status === 'complete' ? 'var(--good)' : 'inherit'}` }, doneToday.status === 'complete' ? `✓ Done at ${fmtTime(doneToday.endedAt || doneToday.startedAt)}` : `Ended early at ${fmtTime(doneToday.endedAt || doneToday.startedAt)}. Anything left is on the catch-up list.`));
     todayCard.appendChild(el('button', { class: 'btn ' + (doneToday ? '' : 'primary'), onclick: () => previewSession(session.id, week) }, doneToday ? 'Start it again' : 'Start'));
   } else if (run) {
@@ -544,7 +571,7 @@ async function renderHome() {
     catchUpBody(todayCard, true);
   } else {
     todayCard.appendChild(el('h1', {}, 'Slack day'));
-    todayCard.appendChild(el('p', { class: 'muted' }, 'Nothing owed this week. Rest, or pick a session below.'));
+    todayCard.appendChild(el('p', { class: 'muted' }, 'Nothing to catch up on. Rest, or pick a session below.'));
   }
   view.appendChild(todayCard);
   // v1.31.0: the home core session. Planned for Thursday and free to float, so it has its own card on every day of
@@ -555,7 +582,7 @@ async function renderHome() {
   // (before week 1 or after week 12); in the 12 weeks it is the fourth ring.
   if (!(week >= 1 && week <= 12)) view.appendChild(await proteinHomeCard(() => showTab('nutrition')));
   if (hasOwed && (session || run)) {
-    const c = el('div', { class: 'card', id: 'catchup-card' }, [el('h3', {}, 'Owed this week')]);
+    const c = el('div', { class: 'card', id: 'catchup-card' }, [el('h3', {}, 'Catch-up')]);
     catchUpBody(c, false);
     view.appendChild(c);
   }
@@ -849,7 +876,15 @@ async function previewSession(sessionRef, week) {
   // v1.29.0: each Engine station's target this week, from his last Engine (engine.js)
   const engine = engineTargets({ plan: D.plan, rules: D.rules, sessions, week });
   // v1.8: a session id from the plan, or a session object (the catch-up session is built on the fly)
-  const session = typeof sessionRef === 'string' ? sessionById(D.plan, sessionRef) : sessionRef;
+  const own = typeof sessionRef === 'string' ? sessionById(D.plan, sessionRef) : sessionRef;
+  // v1.37.0 (Cameron, Dec 21: "i skipped engine last workout, this should be added next time"): an Engine still owed goes
+  // on the end of this lift when it has none of its own, unless he leaves it out here
+  const today = new Date();
+  const addOn = !own.catchUp && week === weekNumber(today, settings.startDate)
+    ? engineAddOn({ plan: D.plan, session: own, owed: owedNow({ plan: D.plan, rules: D.rules, sessions, week, today, clearedAt: settings.catchUpClearedAt }), runs: await getRuns(), today }) : null;
+  let added = !!(addOn && addOn.on);
+  const sessionFor = () => (added ? withOwedEngine(D.plan, own, addOn.lift) : own);
+  let session = sessionFor();
   const phase = phaseForWeek(D.plan, week);
   const weights = {};   // exerciseId -> weight for today (typed, saved target, or estimate)
   const estimated = {}; // exerciseId -> true while the number is still the app's estimate
@@ -874,7 +909,8 @@ async function previewSession(sessionRef, week) {
   const paint = () => {
     tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), pacing, engine });
     const fullTl = tl;
-    const shorts = shortOptions({ steps: fullTl.steps, rules: D.rules, plan: D.plan });
+    // v1.37.0: a catch-up is short already, so a version with nothing owed left in it is not offered
+    const shorts = shortOptions({ steps: fullTl.steps, rules: D.rules, plan: D.plan }).filter(o => !session.catchUp || workOf(o.res.steps).some(w => w.kind !== 'stretch'));
     const chosen = shortPick != null ? shorts.find(o => o.minutes === shortPick) : null;
     if (!chosen) shortPick = null;
     else tl = shortTimeline(fullTl, chosen);
@@ -897,6 +933,15 @@ async function previewSession(sessionRef, week) {
     ]));
 
     view.appendChild(targetsToday(tl, weights, estimated, lastTime));
+    if (addOn) {
+      const pick = (on, label) => el('button', { type: 'button', class: 'tag-btn' + (added === on ? ' on' : ''), 'aria-pressed': String(added === on), 'data-addon': on ? 'add' : 'leave', onclick: () => { added = on; session = sessionFor(); paint(); } }, label);
+      const title = addOnName(addOn);
+      view.appendChild(el('div', { class: 'card', id: 'addon-card' }, [
+        el('h3', {}, 'Left over'),
+        el('p', { style: 'margin:0 0 10px' }, [el('b', {}, `${title[0].toUpperCase()}${title.slice(1)}, ${addOn.minutes} min. `), addOn.why || (added ? 'It is added at the end of today.' : 'It stays on the catch-up list.')]),
+        el('div', { class: 'short-opts' }, [pick(true, 'Add it'), pick(false, 'Not today')])
+      ]));
+    }
     // v1.28.0 (under Targets today, which stays right under the title): Short on time? The whole session or a shorter one, by the minutes each takes
     if (shorts.length) {
       const pickBtn = (minutes, label) => el('button', { type: 'button', class: 'tag-btn short-opt' + (shortPick === minutes ? ' on' : ''), 'aria-pressed': String(shortPick === minutes), 'data-min': minutes == null ? 'full' : String(minutes),
@@ -959,7 +1004,7 @@ async function previewSession(sessionRef, week) {
         const unit = b.type === 'finisher' ? (e.sets === 1 ? 'round' : 'rounds') : (e.sets === 1 ? 'set' : 'sets');
         const sub = [equipmentFor(ex), `${e.sets} ${unit} × ${reps}`, st.effort ? effortPlain(st.effort) : ''].filter(Boolean).join(' · ');
         let right;
-        if (ex.equipment === 'bodyweight' || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : 'Bodyweight');
+        if (ex.equipment === 'bodyweight' || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : (st.target && st.target.height != null ? `${st.target.height} in` : 'Bodyweight'));
         else if (e.baseline && weights[e.id] == null) right = el('div', { class: 'pre-fixed' }, 'Work up today');
         else {
           const input = el('input', { type: 'number', step: String(incrementFor(D.rules, e.id, ex) || 2.5), inputmode: 'decimal', placeholder: 'lb', 'data-ex': e.id, 'aria-label': `${e.name} weight`, value: weights[e.id] == null ? '' : weights[e.id],
@@ -1055,8 +1100,8 @@ function shortTimeline(tl, o) {
 /** v1.28.0: what Short on time cuts, in order, in words. */
 function shortHelp() {
   return ['It cuts the cheapest things first and stops as soon as the workout fits:',
-    '1. The optional Extra. 2. Rests: accessories lose a third (45 s at least); a rest before a main lift keeps 2 min or more. 3. The stretch moves to home. 4. One finisher round. 5. The Engine to half. 6. The last set of each accessory (2 always stay). 7. The finisher down to one round. 8. The Engine.',
-    'The warm-up, ramp-ups and every main-lift set always stay. Cut sets are not logged, not owed on the catch-up list and do not move a target. A short version you finish counts as a complete workout.',
+    '1. The optional Extra. 2. Rests: accessories lose a third (45 s at least); a rest before a main lift keeps 2 min or more. 3. The stretch moves to home. 4. One finisher round. 5. The last set of each accessory (2 always stay). 6. The finisher down to one round. 7. The Engine to half, then the Engine.',
+    'The warm-up, ramp-ups and every main-lift set always stay. What is cut goes on your catch-up list and does not move a target. A short version you finish counts as a complete workout.',
     'Why: time-efficient training keeps the big lifts and trims sets and rest elsewhere (Iversen 2021); even a single hard set keeps strength rising (Androulakis-Korakakis 2020); main lifts do better with 2 min or more of rest (Schoenfeld 2016); a cool-down does not speed recovery (Van Hooren and Peake 2018).'];
 }
 
@@ -1350,7 +1395,7 @@ async function renderProgressTab() {
   };
   const cfg = await getSync();
   renderProgress(view, { plan: D.plan, rules: D.rules, settings, sessions, runs, targets, muscles: D.muscles, today: new Date() }, {
-    header: progressHeader(), syncOn: !!(cfg && cfg.repo), onExercise: id => showExercise(id, sessions, settings), onRuns: () => showTab('runs'), ...(onComputer() ? { onLoadBackup } : {})
+    header: progressHeader(), syncOn: !!(cfg && cfg.repo), onExercise: id => showExercise(id, sessions, settings), onRuns: () => showTab('runs'), onSession: id => { const s = sessions.find(x => x.id === id); if (s) showSession(s); }, ...(onComputer() ? { onLoadBackup } : {})
   });
 }
 

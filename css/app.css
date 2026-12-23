@@ -389,6 +389,20 @@ body[data-kind="ready"] .rest-top .timer { font-size: 3.4rem; }
 .owed-list { margin: 0 0 12px; }
 .owed-list li { color: var(--text); }
 #owed-note { color: var(--accent); font-weight: 600; }
+/* v1.37.0: the day each line is from and how long it stays; the log of what was trimmed or skipped */
+.owed-until { display: block; font-size: var(--t-small); }
+.owed-links { display: flex; justify-content: space-between; gap: 16px; margin-top: 6px; }
+.link-btn.quiet { color: var(--muted); }
+.left-fact { margin: 0 0 4px; }
+.left-log { list-style: none; margin: 0; padding: 0; }
+.left-log li + li { border-top: 1px solid var(--line); }
+.left-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.left-head { display: flex; justify-content: space-between; gap: 12px; }
+.left-items { line-height: 1.4; }
+.left-state { font-size: var(--t-small); font-weight: 600; }
+.left-state.muted { font-weight: 400; }
+.left-state.open { color: var(--accent); }
+.left-state.good { color: var(--good); }
 /* v1.7.1: dumbbell question, one answer per lift */
 .pair-row { padding: 12px 0; border-top: 1px solid var(--line); }
 .pair-row .segmented { background: var(--surface-2); margin: 8px 0 6px; }

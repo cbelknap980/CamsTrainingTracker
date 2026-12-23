@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.21",
+  "rulesVersion": "1.23",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
     "default": 5,
@@ -177,7 +177,7 @@
     "easyPlatesLb": [5, 10, 15, 25, 35]
   },
   "trim": {
-    "description": "Trim to fit, applied in order when the projected finish is past the cap. Cameron confirms before it applies.",
+    "description": "Trim to fit, applied in order when the projected finish is past the cap. Cameron confirms before it applies. v1.38.0: finisherRounds takes the arm finisher's rounds before any Engine round.",
     "order": [
       "rests",
       "finisherRounds"
@@ -192,8 +192,8 @@
     ]
   },
   "shortOnTime": {
-    "description": "v1.28.0 (Cameron, Dec 4: \"Make sure to always offer a trim feature or fast workout feature when I have limited time\"). Before a workout the start page offers the time he has (every 5 min between the full session and the fastest version, then Fastest); during one the menu and a scissors chip by the clock always offer Short on time, with Back on plan (Trim to fit) first when he is behind. What is left is fitted to the time by cutting in this order and stopping once it fits. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed, as Trim to fit does, so they are not logged, are not owed by Catch-up and are never judged by progression; a shortened session that is finished is complete.",
-    "order": ["extra", "rests", "stretch", "finisherRound", "engineHalf", "accessorySets", "finisherRounds", "engine"],
+    "description": "v1.28.0 (Cameron, Dec 4: \"Make sure to always offer a trim feature or fast workout feature when I have limited time\"). Before a workout the start page offers the time he has (every 5 min between the full session and the fastest version, then Fastest); during one the menu and a scissors chip by the clock always offer Short on time, with Back on plan (Trim to fit) first when he is behind. What is left is fitted to the time by cutting in this order and stopping once it fits. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed, as Trim to fit does, so they are not logged, are never judged by progression; a shortened session that is finished is complete. Since v1.37.0 the session keeps what was cut (record.cut) and the catch-up list offers it (rules.catchUp). v1.38.0 (Cameron, Dec 23, on the Engine: \"Yes, I can protect it\"): the Engine is halved, then left out, only after the accessories and the arm rounds have given what they can.",
+    "order": ["extra", "rests", "stretch", "finisherRound", "accessorySets", "finisherRounds", "engineHalf", "engine"],
     "restCutFraction": 0.33,
     "minRestSeconds": 45,
     "mainRestCutFraction": 0.25,
@@ -414,7 +414,13 @@
     "blockSaveOnOpenItems": true
   },
   "catchUp": {
-    "note": "Catch-up day: sets skipped or not reached in a saved session this week, plus whole lifts whose day passed with nothing logged. Nothing carries past the end of the week. Sets cut by Trim to fit and the if-time block are not owed.",
+    "note": "v1.37.0 (Cameron, Dec 21 2026: \"for trimmed sets and workouts keep a log of that and allow me to do a 'catch-up' workout that hits all these sets. For example i skipped engine last workout, this should be added next time\"). On the list: what a trim cut, sets skipped or not reached and Engine minutes left out, from each lift's latest session, plus whole lifts whose day passed this week with nothing logged. It stays keepDays days, the day of the workout included, or until the lift is done again (one Engine is owed, never two), so nothing piles up. In the phases in startFresh nothing from an earlier week is added. Rests a trim shortened, the optional Extra and the stretch are never owed (a catch-up ends with the stretch). The Engine is also added to the end of the next lift that has none of its own, unless he takes it off on the start page; on the day of the interval run it is off unless he adds it. Made-up sets do not move a target the first session already set. Through v1.36 trimmed work was not owed and nothing carried past Sunday.",
+    "keepDays": 7,
+    "startFresh": [
+      "light",
+      "retest"
+    ],
+    "sources": "Grgic, Schoenfeld and Latella 2018 (review: with weekly volume matched, how often a muscle is trained makes little difference to growth, so a set done later in the week still counts); CTS / TrainRight, Adjusting training after missed workouts (one or two missed days: move on; do not stack the missed work into the next session, spread it); Barbell Logic, Stop obsessing about missed workouts (move an important one to the next available day, skip a lesser one, never cram two into one day); ACE Fitness, June 2025 (48 to 72 hours between two interval sessions a week, so the Engine is not added on the day of the interval run unless he picks it).",
     "warmup": [
       {
         "name": "Bike, easy",
@@ -492,7 +498,7 @@
     "hardRun": "run1"
   },
   "engine": {
-    "note": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every Engine station has a target (plan.json, the emom block's stations: start, step, min, max). After the Engine, Review asks one thing per station: Time to spare (every round with time left, the plan's RPE 8: the target goes up one step), Just made it (holds), or Missed some (the number each round: short in downWhenShortRounds or more rounds steps down one, short in one holds, over in every round goes up). With a number left unconfirmed, it holds. Left unanswered with every planned round done, it follows rules.progressBias (v1.28.5; Cameron, Dec 11: \"bias towards progress and let me pull it back\"): it counts as done with a little to spare and takes the smallest step, the way an unrated last set counts as Hard on the lifts (lifters guess they are closer to failure than they are by about a rep: Halperin et al. 2022; Zourdos et al. 2016), and Just made it is the pull-back (it holds, as Maxed does: Helms et al. 2018). After progressBias.unratedInARow steps in a row on no answer (the entry's assumed count), it holds until he taps one. A station cut short holds; with progressBias off, unanswered holds. Steps: calories 1, leg raises 1 (6 to 10), the next bell up in kettlebellsLb, the sled 10 lb. holdWhenMinutesGrow: a step up waits a week when the next Engine has more minutes than were done (12 to 15 in weeks 8 and 9, one thing at a time). check: a number over the max is refused; one further off its target than the off values is flagged until he says it is right, and it does not count until then. Sources: ACSM 2009 progression models (2-10% when the work is beaten), Girard et al. 2011 (output drops across repeated efforts, so the target is the number every round can make), BarBend and ACE on EMOMs (rest is what's left of the minute; one variable at a time), CoachRx (keep the output while the work grows), StrongFirst and Simple & Sinister (move up a bell when the work is comfortable in the time), Bells of Steel (16-24 kg for most men, 24-32 kg advanced), CrossFit Helen (53 lb for men), Breaking Muscle's six-week sled program (beat the last load by 5-10 lb), Fringe Sport / Atomic Athlete prowler loads (heavier loads, shorter pushes).",
+    "note": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every Engine station has a target (plan.json, the emom block's stations: start, step, min, max). After the Engine, Review asks one thing per station: Time to spare (every round with time left, the plan's RPE 8: the target goes up one step), Just made it (holds), or Missed some (the number each round: short in downWhenShortRounds or more rounds steps down one, short in one holds, over in every round goes up). With a number left unconfirmed, it holds. Left unanswered with every planned round done, it follows rules.progressBias (v1.28.5; Cameron, Dec 11: \"bias towards progress and let me pull it back\"): it counts as done with a little to spare and takes the smallest step, the way an unrated last set counts as Hard on the lifts (lifters guess they are closer to failure than they are by about a rep: Halperin et al. 2022; Zourdos et al. 2016), and Just made it is the pull-back (it holds, as Maxed does: Helms et al. 2018). After progressBias.unratedInARow steps in a row on no answer (the entry's assumed count), it holds until he taps one. A station cut short holds; with progressBias off, unanswered holds. Steps: calories 1, leg raises 1 (6 to 10), the next bell up in kettlebellsLb, the sled 10 lb. holdWhenMinutesGrow: a step up waits a week when the next Engine has more minutes than were done (one thing at a time). v1.38.0 (Cameron, Dec 23: \"It should be increasing or adding reps every time\"): false, because the Engine is 12 minutes every week now and the only time the minutes grow is coming back from the lighter week. check: a number over the max is refused; one further off its target than the off values is flagged until he says it is right, and it does not count until then. Sources: ACSM 2009 progression models (2-10% when the work is beaten), Girard et al. 2011 (output drops across repeated efforts, so the target is the number every round can make), BarBend and ACE on EMOMs (rest is what's left of the minute; one variable at a time), CoachRx (keep the output while the work grows), StrongFirst and Simple & Sinister (move up a bell when the work is comfortable in the time), Bells of Steel (16-24 kg for most men, 24-32 kg advanced), CrossFit Helen (53 lb for men), Breaking Muscle's six-week sled program (beat the last load by 5-10 lb), Fringe Sport / Atomic Athlete prowler loads (heavier loads, shorter pushes).",
     "kettlebellsLb": [
       10,
       15,
@@ -508,7 +514,7 @@
       70
     ],
     "downWhenShortRounds": 2,
-    "holdWhenMinutesGrow": true,
+    "holdWhenMinutesGrow": false,
     "check": {
       "calMax": 40,
       "repsMax": 40,

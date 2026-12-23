@@ -1,7 +1,7 @@
 # short-test.py - v1.28.0, Cameron's note after Lift 2 on Dec 4: "Make sure to always offer a trim feature or fast
 # workout feature when I have limited time". The start page offers shorter versions by the minutes each takes; in the
 # workout Short on time is on offer even on time (a menu item and a small scissors by the clock); a short version that
-# is finished saves as complete with nothing owed. Phone size (360 x 698), Denver time, made-up numbers.
+# is finished saves as complete; since v1.37.0 what it cut is on the catch-up list. Phone size (360 x 698), Denver time, made-up numbers.
 # Run: python3 tests/short-test.py   (serves the repo on :8100; SHOTS=1 keeps screenshots in tests/shots)
 import os, re, subprocess, sys, time, datetime
 from playwright.sync_api import sync_playwright
@@ -122,13 +122,13 @@ try:
     check('every main-lift set is there and done (4 + 4)', len(main_sets) == 8 and all(x['done'] for x in main_sets), len(main_sets))
     pg.click('#save-session'); pg.wait_for_selector('#done-card')
     done = pg.locator('#done-card').inner_text()
-    check('Session done (not ended early), marked short version, nothing owed', 'Session done' in done and 'short version' in done and pg.locator('#owed-note').count() == 0, done[:200])
+    check('Session done (not ended early), marked short version; v1.37.0: what was cut is on the catch-up list', 'Session done' in done and 'short version' in done and pg.locator('#owed-note').inner_text().startswith('On your catch-up list: ') and 'Engine 12 min' in pg.locator('#owed-note').inner_text(), done[:300])
     check('the cuts are a list, one line each, and volume is not compared with a full day', pg.locator('#done-trims li').count() >= 3 and 'Cut to fit your time' in done and 'vs last time' not in done, done[:400])
     shot(pg, 'done')
     saved = store('m.getSessions()')
-    check('saved as complete; the catch-up list owes nothing from it', saved[0]['status'] == 'complete' and saved[0]['short']['minutes'] > 0)
+    check('saved as complete', saved[0]['status'] == 'complete' and saved[0]['short']['minutes'] > 0)
     pg.click('#summary-done'); pg.wait_for_selector('#today-card'); pg.wait_for_timeout(200)
-    check('Home: no catch-up owed for Lift 2', 'Lift 2' not in (pg.locator('#owed-card').inner_text() if pg.locator('#owed-card').count() else ''))
+    check('Home: the catch-up card has what the short version cut', 'Upper · ' in pg.locator('#catchup-card').inner_text() and 'Engine 12 min' in pg.locator('#catchup-card').inner_text(), pg.locator('#catchup-card').count())
     check('no page errors', not errors, errors)
     ctx.close(); browser.close()
 finally:

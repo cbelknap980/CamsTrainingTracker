@@ -13,7 +13,8 @@ export const getGarminState = async () => (await kvGet('garmin')) || {};
 // v1.12: bump when the merge rules change, so the phone re-reads the last Garmin file once and re-settles the weeks
 // v1.23.0: 3, so runs already in the log pick up Garmin's fastest 5K (best5k)
 // v1.33.0: 4 reads the fast parts of an interval workout (runs.js fastSplit)
-const MERGE_VERSION = 5; // v1.36.0: 5 reads each lap of an interval workout (runs.js garminLaps)
+// v1.36.0: 5 reads each lap of an interval workout (runs.js garminLaps)
+const MERGE_VERSION = 6; // v1.36.1: 6 re-reads the laps (auto laps are not reps)
 const saveState = async patch => { const next = { ...(await getGarminState()), ...patch }; await kvSet('garmin', next); return next; };
 
 /** What went wrong on Garmin's side, in words Cameron can act on. */

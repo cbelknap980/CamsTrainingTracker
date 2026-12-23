@@ -235,6 +235,8 @@ export const weekStage = (run, week) => (run.intervals || []).find(i => week >= 
  *   used (reps that count), atPace (reps at or faster than the slow end, GPS margin included), hrFirst (rep n where heart
  *   rate first passed the top) } or null when the run has no reps from laps.
  * r.repsOk (he said the numbers are right) clears the flags; r.repsOut (rep numbers) leaves those reps out.
+ * v1.36.1: a run from before the rep rules started (paceFromReps.from) set no pace from its reps, so a rep far off the
+ * others is not flagged there (his Nov 26 last rep at 6:40, max HR 185, was a hard finish); impossible numbers still are.
  */
 export function repStats(run, r, range) {
   const reps = lapReps(r);
@@ -243,12 +245,13 @@ export function repStats(run, r, range) {
   const tol = cfg.gpsTol ?? 0.03, flagOff = cfg.flagOff ?? 0.1, fadeMax = cfg.fadeMax ?? 0.05;
   const hrTop = run.hr && run.hr.fastEnd ? run.hr.fastEnd[1] : null;
   const out = (r.repsOut || []).map(Number);
+  const vsOthers = !cfg.from || !r.date || r.date >= cfg.from;
   const rows = reps.map((x, i) => {
     let flag = null, why = null;
     const med = median(reps.filter((_, j) => j !== i).map(y => y.paceSec));
     if (!x.paceSec) { flag = 'pace'; why = `rep ${x.n} has no distance`; }
     else if (x.paceSec < 240 || x.paceSec > 900) { flag = 'pace'; why = `rep ${x.n} at ${fmtSeconds(x.paceSec)} a mile can't be right`; }
-    else if (med && Math.abs(x.paceSec - med) / med > flagOff) {
+    else if (vsOthers && med && Math.abs(x.paceSec - med) / med > flagOff) {
       const pct = Math.round(100 * Math.abs(x.paceSec - med) / med);
       flag = 'pace'; why = `rep ${x.n} at ${fmtSeconds(x.paceSec)} is ${pct}% ${x.paceSec < med ? 'faster' : 'slower'} than your other reps (${fmtSeconds(Math.round(med))})`;
     }
@@ -667,6 +670,7 @@ export function garminToRun(a, { rules }) {
 // v1.36.0 (Cameron, Dec 17: "Yes, lets add that in", about Garmin's rep-by-rep paces): the job saves each lap of a run
 // done as a workout on the watch: { intensity, seconds, meters, speed, hr, maxHr, step } (Garmin's lap list or the FIT
 // file). Garmin names a lap by its workout step: WARMUP, ACTIVE (a run step, a rep), RECOVERY or REST, COOLDOWN.
+// v1.36.1: his FIT files mark the watch's own auto laps (every 0.5 mi, no workout step) INTERVAL; those are not reps.
 const LAP_KIND = { WARMUP: 'warm', COOLDOWN: 'cool', RECOVERY: 'easy', REST: 'easy', ACTIVE: 'fast', INTERVAL: 'fast' };
 
 /**
@@ -681,10 +685,12 @@ export function garminLaps(a) {
   for (const l of raw) {
     const sec = num(l && l.seconds);
     if (!sec) continue;
-    const kind = LAP_KIND[String(l.intensity || '').toUpperCase()] || 'other';
     const m = num(l.meters), hr = num(l.hr), mx = num(l.maxHr), step = Number.isInteger(l.step) ? l.step : null;
+    const said = String(l.intensity || '').toUpperCase();
+    const kind = said === 'INTERVAL' && step === null ? 'other' : (LAP_KIND[said] || 'other');
     const prev = rows[rows.length - 1];
-    if (prev && step !== null && prev.step === step && prev.kind === kind) {
+    // v1.36.1: cool-down laps in a row are one cool-down (his Dec 17 watch split it at 0.5 mi, then 31 s more)
+    if (prev && prev.kind === kind && ((step !== null && prev.step === step) || kind === 'cool')) {
       prev.hr = prev.hr !== null && hr !== null ? (prev.hr * prev.sec + hr * sec) / (prev.sec + sec) : (prev.hr ?? hr);
       prev.maxHr = prev.maxHr !== null && mx !== null ? Math.max(prev.maxHr, mx) : (prev.maxHr ?? mx);
       prev.m = prev.m !== null && m !== null ? prev.m + m : null;
@@ -711,7 +717,7 @@ export function garminLaps(a) {
 export function lapReps(r) {
   const laps = Array.isArray(r && r.laps) ? r.laps : [];
   const fast = laps.filter(l => l && l.kind === 'fast');
-  if (fast.length < 2 || (r.fastReps && fast.length !== r.fastReps)) return null;
+  if (fast.length < 2 || !r.fastReps || fast.length !== r.fastReps) return null;
   return fast.map((l, i) => ({ n: i + 1, sec: l.sec, mi: l.mi, pace: l.pace, paceSec: l.pace ? Math.round(l.pace * 60) : null, hr: l.hr ?? null, maxHr: l.maxHr ?? null }));
 }
 

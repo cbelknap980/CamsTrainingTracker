@@ -11,6 +11,7 @@ import { icon } from './icons.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { ownTargetFlagged } from './lift-goal.js';
 import { engineCard, engineSummary } from './engine-view.js';
+import { leftOutItems } from './catchup.js';
 
 /** Build the (unsaved) session record from the Player's draft and run the engine without saving. */
 export async function previewSession(draft, { plan, rules }) {
@@ -79,7 +80,10 @@ function buildRecord(draft, plan) {
   if (draft.short) record.short = draft.short;
   // v1.29.0: the Engine (each station's target, rounds and his answer from Review); the same object as the draft's
   if (draft.engine) record.engine = draft.engine;
-  if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; }
+  // v1.37.0: what a trim or a skip left out (sets, Engine minutes, the stretch), and an Engine made up from another day
+  if (draft.cut) record.cut = draft.cut;
+  if (draft.madeUpEngine) record.madeUpEngine = draft.madeUpEngine;
+  if (tl.catchUp) { record.catchUp = true; record.catchUpInfo = tl.catchUpInfo || {}; if (tl.catchUpFrom) record.catchUpFrom = tl.catchUpFrom; }
   if (!record.id || draft.recordId) record.id = draft.recordId || record.id;
   return record;
 }
@@ -207,7 +211,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       ]));
       const rows = sets.map((st, i) => el('div', { class: 'review-set' + (st.skipped ? ' skipped' : '') + (setIssue(st, ex) || (st.done && numberFlag(st, ex, rules)) ? ' flag' : ''), onclick: () => editSet(st, ex) }, [
         el('span', { class: 'muted' }, st.baseline ? 'Base' : (st.retest ? 'Test' : (st.round ? `R${st.round}` : `${st.setIndex || i + 1}`))),
-        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (ex && ex.equipment === 'bodyweight' ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
+        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.height != null ? `${st.height} in` : st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (ex && ex.equipment === 'bodyweight' ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
         el('span', { class: 'muted' + (isUnchecked(st) ? ' not-rated' : '') }, isUnchecked(st) ? 'not rated' : (st.rpe != null && !st.skipped ? effortLabel(rules, st.rpe) : '')),
         st.pr && st.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : el('span', { class: 'muted' }, '›')
       ]));
@@ -241,6 +245,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
     const isBw = ex && ex.equipment === 'bodyweight';
     const w = el('input', { type: 'number', step: '2.5', value: st.weight == null ? '' : st.weight, inputmode: 'decimal' });
     const r = el('input', { type: 'number', step: '1', value: st.reps == null ? '' : st.reps, inputmode: 'numeric' });
+    const hIn = ex && ex.height ? el('input', { type: 'number', step: String(ex.height.step), value: st.height != null ? st.height : (st.target && st.target.height) || ex.height.start, inputmode: 'numeric', id: 'edit-height' }) : null;   // v1.38.0
     let rpe = st.rpe;
     let picked = false;
     const chips = effortChips(rules, rpe, lvl => { rpe = lvl.rpe; picked = true; chips.querySelectorAll('.effort-chip').forEach(b => b.classList.toggle('on', b.dataset.key === lvl.key)); });
@@ -255,7 +260,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       flag ? el('div', { class: 'num-flag', id: 'num-flag' }, [el('b', {}, 'Check this number. '), `${flag.text}.`]) : null,
       guess ? el('p', { class: 'muted', id: 'unchecked-note', style: 'margin:0 0 10px' }, 'The timer logged this set before an effort was picked, so it counts as Hard (1 left). Pick the effort if it was different. New numbers alone are saved, and the set stays not rated.') : null,
       el('div', { class: 'grid2' }, [
-        isBw ? el('div') : el('div', { class: 'field' }, [el('label', {}, ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight')), w]),
+        hIn ? el('div', { class: 'field' }, [el('label', {}, 'Box (in)'), hIn]) : isBw ? el('div') : el('div', { class: 'field' }, [el('label', {}, ex && ex.equipment === 'weighted_bw' ? 'Added lb' : (isPair(ex) ? 'Total of both (lb)' : 'Weight')), w]),
         el('div', { class: 'field' }, [el('label', {}, st.holdSeconds ? 'Seconds' : 'Reps'), r])
       ]),
       el('div', { class: 'field' }, [el('label', {}, 'Effort'), chips]),   // v1.28.5: a hold can be rated too (Maxed keeps its time)
@@ -275,6 +280,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
           // set stays not rated (a correction alone is not a rating, as on the workout's last-set card); it used to
           // confirm the guess, and then refused the numbers until an effort was picked, which pushed him to make one up
           const rated = !guess || picked || !!st.holdSeconds;
+          if (hIn && Number(hIn.value) > 0) st.height = Number(hIn.value);
           st.weight = typed.weight; st.reps = typed.reps; st.done = true; st.skipped = false; st.skipOk = false;
           if (rated) { st.rpe = rpe; delete st.unconfirmed; }
           closeModal(); paint(); } }, st.skipped ? 'I did it: save' : 'Save')
@@ -282,6 +288,13 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
     ]));
   }
   await paint();
+}
+
+/** v1.37.0: what this lift left out and where it went: skipped sets, and what a trim cut, the Engine included. */
+function owedNote(record, plan, missed) {
+  if (record.catchUp) return missed > 0 ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `${missed} ${missed === 1 ? 'set was' : 'sets were'} not done and ${missed === 1 ? 'stays' : 'stay'} on your catch-up list.`) : null;
+  const items = plan ? leftOutItems(plan, record).filter(i => i.kind !== 'stretch') : [];
+  return items.length ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `On your catch-up list: ${items.map(i => i.text).join(', ')}.`) : null;
 }
 
 export function renderSummary(container, record, { onDone, onBackup, prev, rings, syncOn, onRate, plan, rules } = {}) {
@@ -297,7 +310,7 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
     record.status === 'complete' ? el('div', { class: 'done-check' }, [icon('check')]) : null,
     el('h1', {}, record.status === 'complete' ? 'Session done' : 'Session ended early'),
     el('p', { class: 'muted', style: 'margin:0' }, `${record.sessionName} · ${fmtDate(record.date)} · week ${record.week}${record.short ? ` · short version, ${record.short.minutes} min` : ''}${record.stretchSkipped ? ' · stretch skipped' : ''}`),
-    (planned - done > 0) ? el('p', { id: 'owed-note', style: 'margin:10px 0 0' }, `${planned - done} ${planned - done === 1 ? 'set was' : 'sets were'} not done. ${planned - done === 1 ? 'It is' : 'They are'} on this week's catch-up list on Home.`) : null,
+    owedNote(record, plan, planned - done),
     el('div', { class: 'done-stats' }, [
       tile(done === planned ? ' good' : '', done, `/ ${planned}`, 'sets logged'),
       tile('', Math.round(record.actualSeconds / 60), 'min', `plan ${fmtMinutes(record.plannedSeconds)}, ${over >= 0 ? '+' : '−'}${Math.round(Math.abs(over) / 60)}`),
