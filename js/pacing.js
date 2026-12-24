@@ -13,7 +13,7 @@ import { repSecondsFor, setupSecondsFor, setupStartsItself } from './builder.js'
 const DEFAULTS = {
   inARow: 3, earlySeconds: 5, earlyFraction: 0.15, pausedLateSeconds: 5, pauseCapSeconds: 30, minRepSeconds: 0.8,
   cushion: 0.08, minFactor: 0.5, maxFactor: 1.75, deadband: 0.07,
-  setup: { inARow: 2, moreSeconds: 15, lessSeconds: 10, fraction: 0.25, minSeconds: 10, maxSeconds: 300, pauseCapSeconds: 60, dropOldTaps: false }
+  setup: { inARow: 2, moreSeconds: 15, lessSeconds: 10, fraction: 0.25, minSeconds: 10, maxSeconds: 120, pauseCapSeconds: 60, dropOldTaps: false }
 };
 
 export function pacingConfig(rules) {

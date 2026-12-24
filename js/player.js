@@ -2139,7 +2139,7 @@ export class Player {
     if (x.kind !== 'set') {
       // a stretch, a warm-up drill or the Engine
       const emom = x.blockType === 'emom';
-      const where = emom ? `Minute ${x.setIndex} of ${x.setCount}` : (x.where || (x.setCount ? `${x.setIndex} of ${x.setCount}` : ''));
+      const where = emom && x.setCount ? `Minute ${x.setIndex} of ${x.setCount}` : (x.where || (x.setCount ? `${x.setIndex} of ${x.setCount}` : ''));
       up.appendChild(head(where));
       up.appendChild(el('div', { class: 'step-name' }, emom ? x.name.replace(/^Min \d+ of \d+:\s*/, '') : x.name));
       up.appendChild(el('div', { class: 'un-target step-target' }, [el('span', { class: 'un-reps' }, [el('b', {}, fmtClock(x.perSide && x.sideSeconds ? x.sideSeconds : x.seconds)), x.perSide && x.sideSeconds ? ' each side' : ''])]));
@@ -2311,8 +2311,9 @@ export class Player {
   renderOther(main, s, next, paused) {
     const label = { rest: 'Rest', timed: 'Timed', transition: 'Set up', stretch: 'Stretch', decision: 'Your call' }[s.kind] || s.kind;
     const emom = s.blockType === 'emom' || !!s.emom;   // v1.27.0: the Extra's minutes look like the Engine's
+    // v1.39.3: the 2,000 m row test is one long step, with no minutes to count (it read "Minute null of null")
     const sided = this.sided(s);
-    const where = emom ? `Minute ${s.setIndex} of ${s.setCount}` : (s.where || (s.setCount ? `${s.setIndex} of ${s.setCount}` : ''));
+    const where = emom && s.setCount ? `Minute ${s.setIndex} of ${s.setCount}` : (s.where || (s.setCount ? `${s.setIndex} of ${s.setCount}` : ''));
     const calm = this.kindGroup(s) === 'work' ? 'work' : (s.kind === 'rest' ? 'rest' : 'calm');
     main.appendChild(el('div', { class: 'work-top' }, [
       paused ? this.pausedBanner() : null, this.pill(label, calm, paused),

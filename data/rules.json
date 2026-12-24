@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.25",
+  "rulesVersion": "1.26",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else. v1.39.1: an exercise with stepLb in plan.json steps by that instead (the overhead triceps extension: 10).",
     "default": 5,
@@ -293,7 +293,8 @@
       "lessSeconds": 10,
       "fraction": 0.25,
       "minSeconds": 10,
-      "maxSeconds": 300,
+      "maxSeconds": 120,
+      "maxSecondsDescription": "v1.39.3 (Cameron, Dec 23, on the daily check's finding): was 300. Two slow days taught the front squat 3:55 (the plan gives 1:00), the clean 3:05 and the RDL 2:55, which made Friday 74 min. A barbell set-up still waits for his Set-up done tap, so nothing starts before he is ready.",
       "pauseCapSeconds": 60,
       "dropOldTaps": true,
       "dropOldTapsDescription": "v1.35.0 (Cameron, Dec 14: \"break between standing dumbell curl and tricep extension is weirdly long first set. Make mor uniform\"): a Set-up done tap from before v1.21.0 no longer counts for a lift whose set-up now starts by itself (rules.timing.noConfirmEquipment, or Settings with the taps off). Those taps timed how long until he tapped, not the set-up: the overhead triceps extension learned 1:55 from 100 s and 131 s taps on Nov 24-25, and with no tap since, the timer always ran out at 1:55 and the time could never come down. On his log this puts the triceps extension, incline curl and ab wheel back to their equipment's time (30, 30 and 15 s); the leg curl keeps 1:05, learned from his two +30 s taps on Dec 7 and 14. false counts the old taps again."
