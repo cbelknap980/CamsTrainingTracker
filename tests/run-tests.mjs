@@ -1,6 +1,6 @@
 // Node tests for the Session Builder and Progression Engine. Run: node tests/run-tests.mjs
 import { readFileSync } from 'node:fs';
-import { buildTimeline, trimToFit, remainingSeconds, lastResults, setTiming } from '../js/builder.js';
+import { buildTimeline, remainingSeconds, lastResults, setTiming } from '../js/builder.js';
 import { applyProgression, epley, checkPR, estimateStart, effectiveTarget, flatWords, incrementFor } from '../js/progression.js';
 import { effortPlain, effortLevel, spokenDuration, easyLoad, snapLoad, dumbbellOk, weekNumber, parseISODate } from '../js/data.js';
 import { weekOwed, owedSetsFor, owedLines, buildCatchUpSession, slackDays, plannedDay } from '../js/catchup.js';
@@ -30,7 +30,8 @@ import { upgrade1181, upgrade1185, upgrade11810, upgrade1270, olderThan } from '
 import { extraFor } from '../js/builder.js';
 import { extraSecondsOf } from '../js/logger.js';
 // v1.28.0
-import { shortenToFit, shortOptions, workLeft } from '../js/builder.js';
+import { workLeft } from '../js/builder.js';
+import { applyCuts, cutChoices, cutsBetween, minutesOf, sameCuts, shortenToFit, shortOptions } from '../js/trim.js';
 import { sessionNumbers } from '../js/share-card.js';
 // v1.29.0
 import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allStations, startTarget, stationLabel, sledPlates, engineGear, engineNumberCheck, judgeStation, nextFromEntry, counts, decides, assumable } from '../js/engine.js';
@@ -110,9 +111,9 @@ check('v1.21.0 Engine week 4: rower and sled push take minutes 1 and 3; week 5: 
 check('lift2: transition into the Engine names the functional room', l2.steps.some(s => s.kind === 'transition' && /engine \(functional room\)/.test(s.name)));
 const l2w4 = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 4, targets: {} });
 const engFrom = l2w4.steps.findIndex(s => s.blockId === 'engine');
-const trE = trimToFit({ steps: l2w4.steps, fromIdx: engFrom - 1, overBySeconds: 900, rules });
-const engLeft = trE.steps.filter(s => s.blockId === 'engine' && !s.removed);
-check('trim drops the arm rounds first (v1.38.0), then Engine rounds (3 min each), keeps at least 1 round', engLeft.length >= 3 && engLeft.length < 12 && trE.notes.findIndex(n => /finisher round/.test(n)) >= 0 && trE.notes.findIndex(n => /finisher round/.test(n)) < trE.notes.findIndex(n => /engine round/.test(n)), { left: engLeft.length, notes: trE.notes });
+const trE = shortenToFit({ steps: l2w4.steps, fromIdx: engFrom - 1, budgetSeconds: remainingSeconds(l2w4.steps, engFrom) - 1200, rules, plan });
+const engLeft = trE.steps.filter(s => s.blockId === 'engine' && s.kind === 'timed');
+check('20 min over, the app takes the arm rounds and the smaller lifts first (v1.38.0), then half the Engine', engLeft.length === 6 && trE.cuts['engine:engine'] === 'half' && trE.cuts['rounds:finisher'] === 1 && trE.cuts.sets, { left: engLeft.length, cuts: trE.cuts });
 const l3calf = buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 3, targets: {} }).steps.filter(s => s.exerciseId === 'calf_raise' && s.kind === 'set');
 check('lift3: calf raise is in the finisher, 3 rounds', l3calf.length === 3 && l3calf.every(s => s.blockId === 'finisher'));
 
@@ -144,19 +145,16 @@ check('week 9: squat rep range 3-5, target reps 3', w9.steps.filter(s => s.exerc
 const w12 = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 12, targets });
 check('week 12 lift2: retest top sets + max pull-ups + max T2B', w12.steps.filter(s => s.retest).length >= 4, w12.steps.filter(s => s.retest).map(s => s.name));
 
-// ---- Trim to fit ----
-console.log('Trim to fit');
+// ---- Trim: back on plan ----
+console.log('Trim: back on plan');
 const base = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 3, targets });
 const fromIdx = base.steps.findIndex(s => s.blockId === 'B');
-const before = remainingSeconds(base.steps, fromIdx);
-const tr = trimToFit({ steps: base.steps, fromIdx, overBySeconds: 300, rules });
-const after = remainingSeconds(tr.steps, fromIdx);
-check('trim saves at least 5 min', before - after >= 300, { before, after, notes: tr.notes });
-check('trim keeps at least 1 finisher round', tr.steps.filter(s => s.blockType === 'finisher' && s.kind === 'set').length >= 3);
-check('trim never touches stretch', tr.steps.filter(s => s.kind === 'stretch' && !s.removed).length === 4 && tr.steps.filter(s => s.kind === 'stretch').reduce((a, s) => a + s.seconds, 0) === 312 && tr.steps.filter(s => s.change && !s.removed).length === 3);
-check('trim keeps trimmable rests >= 30 s', tr.steps.filter(s => s.kind === 'rest' && s.trimKind).every(s => s.seconds >= 30));
-const tr2 = trimToFit({ steps: base.steps, fromIdx, overBySeconds: 60, rules });
-check('small trim only shortens rests', tr2.notes.length === 1 && /rests/.test(tr2.notes[0]), tr2.notes);
+const before = remainingSeconds(base.steps, fromIdx + 1);
+const tr = shortenToFit({ steps: base.steps, fromIdx, budgetSeconds: before - 300, rules, plan });
+check('5 min over: the cuts save at least 5 min', tr.fits && before - remainingSeconds(tr.steps, fromIdx + 1) >= 300, { before, cuts: tr.cuts });
+check('and keep the finisher whole', tr.steps.filter(s => s.blockType === 'finisher' && s.kind === 'set').length === 9, tr.cuts);
+const tr2 = shortenToFit({ steps: base.steps, fromIdx, budgetSeconds: before - 60, rules, plan });
+check('1 min over: only shorter rests', sameCuts(tr2.cuts, { rests: true }) && tr2.lines.length === 1 && tr2.lines[0].startsWith('Shorter rests'), tr2.lines);
 
 // ---- Progression ----
 console.log('Progression engine');
@@ -297,8 +295,8 @@ check('barbell first set: the transition before it is the barbell set-up time', 
 check('work sets carry focus tips', w3.steps.filter(s => s.kind === 'set' && !s.ramp).every(s => s.tips && s.tips.length >= 1));
 check('every exercise has tips; every non-timed one has a 4-part tempo', Object.values(plan.exercises).every(e => e.tips && e.tips.length && (e.timed || (e.tempo && e.tempo.length === 4))));
 check('curl has a specific name', plan.exercises.curl.name === 'Standing dumbbell curl');
-const trimmed = trimToFit({ steps: base.steps, fromIdx, overBySeconds: 600, rules });
-check('trim drops a finisher round together with its switch steps', trimmed.steps.every((s, i) => s.kind !== 'set' || ['rest', 'transition'].includes(trimmed.steps[i - 1].kind)) && !trimmed.steps.some((s, i) => s.kind === 'transition' && s.lead && (!trimmed.steps[i + 1] || trimmed.steps[i + 1].kind !== 'set')), trimmed.notes);
+const trimmed = applyCuts({ steps: base.steps, fromIdx, cuts: { rests: true, 'rounds:finisher': 1 }, rules, plan });
+check('trim drops finisher rounds together with their switch steps', trimmed.steps.every((s, i) => s.kind !== 'set' || ['rest', 'transition'].includes(trimmed.steps[i - 1].kind)) && !trimmed.steps.some((s, i) => s.kind === 'transition' && s.lead && (!trimmed.steps[i + 1] || trimmed.steps[i + 1].kind !== 'set')), trimmed.lines);
 check('effort words: RPE 7-8 -> leave 2-3', effortPlain({ kind: 'rpe', min: 7, max: 8 }) === 'Leave 2-3 in the tank');
 check('effort words: 0-1 left -> push close', effortPlain({ kind: 'rir', min: 0, max: 1 }) === 'Push close: 0-1 left');
 check('effort words: 2 left', effortPlain({ kind: 'rir', min: 2, max: 2 }) === 'Leave 2 in the tank');
@@ -1987,9 +1985,8 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('Lift 3 plans within 64 min (60 until v1.38.0 added the box jumps, about 5 min)', tl.plannedSeconds <= 64 * 60, tl.plannedSeconds / 60);
   check('the light week halves the Extra (3 min)', buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 7, targets: tg }).steps.filter(s => s.iftime && s.kind === 'timed').length === 3);
   check('no leg curl in Lift 3 any more (Monday keeps its 3 sets)', !tl.steps.some(s => s.exerciseId === 'leg_curl') && buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 4, targets: tg }).steps.filter(s => s.kind === 'set' && s.exerciseId === 'leg_curl').length === 3);
-  check('Trim leaves the Extra alone (ifTime out of the order)', !rules.trim.order.includes('ifTime'));
-  const trimmed = trimToFit({ steps: tl.steps.map(s => ({ ...s })), fromIdx: 0, overBySeconds: 99999, rules });
-  check('Trim to fit keeps every Extra step as it was', trimmed.steps.filter(s => s.iftime).length === tl.steps.filter(s => s.iftime).length && trimmed.steps.filter(s => s.iftime).every(s => !s.trimmed && !s.removed));
+  const trimmed = applyCuts({ steps: tl.steps, cuts: { rests: true, stretch: true, sets: true, 'rounds:finisher': 0 }, rules, plan });
+  check('Trim leaves the Extra as it is unless he ticks it', trimmed.steps.filter(s => s.iftime).length === tl.steps.filter(s => s.iftime).length && trimmed.steps.filter(s => s.iftime).every(s => !s.trimmed && !s.removed));
   check('remainingSeconds leaves the Extra out unless asked for it', remainingSeconds(tl.steps, 0) === tl.plannedSeconds && remainingSeconds(tl.steps, 0, true) === tl.plannedSeconds + tl.extraSeconds);
 
   // the machine preacher curl
@@ -2076,24 +2073,25 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   }
   const l1 = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 4, targets: tg });
   const first = shortenToFit({ steps: l1.steps, budgetSeconds: l1.plannedSeconds - 120, rules, plan });
-  check('cheapest first: 2 min off Legs only shortens rests (the stretch stays)', first.notes.length === 1 && /rests/.test(first.notes[0]) && first.steps.some(s => s.blockType === 'stretch'), first.notes);
+  check('cheapest first: 2 min off Legs only shortens rests (the stretch stays)', first.lines.length === 1 && /rests/.test(first.lines[0]) && first.steps.some(s => s.blockType === 'stretch'), first.lines);
   check('a rest before a main lift keeps 2 min or more; accessory rests keep 45 s or more', first.steps.every((s, i) => {
     if (s.kind !== 'rest' || !s.trimmed) return true;
     const nx = first.steps.slice(i + 1).find(x => x.kind === 'set');
     return (s.seconds - (s.setupSeconds || 0)) >= (nx && isMain(nx.exerciseId) ? 120 : 45);
   }));
   const l1f = shortenToFit({ steps: l1.steps, budgetSeconds: 0, rules, plan });
-  check('Legs fastest: stretch to home, finisher one round, accessories 2 sets', !l1f.steps.some(s => s.blockType === 'stretch') && Math.max(...l1f.steps.filter(s => s.blockType === 'finisher' && s.kind === 'set').map(s => s.round)) === 1 && l1f.steps.filter(s => s.exerciseId === 'rdl' && s.kind === 'set').length === 2 && l1f.notes.some(n => /home tonight/.test(n)), l1f.notes);
+  check('Legs fastest: stretch to home, finisher one round, accessories 2 sets', !l1f.steps.some(s => s.blockType === 'stretch') && Math.max(...l1f.steps.filter(s => s.blockType === 'finisher' && s.kind === 'set').map(s => s.round)) === 1 && l1f.steps.filter(s => s.exerciseId === 'rdl' && s.kind === 'set').length === 2 && l1f.lines.some(n => /Stretch left for home/.test(n)), l1f.lines);
   check('the finisher names count the rounds that are left', l1f.steps.filter(s => s.blockType === 'finisher' && s.round != null).every(s => s.roundCount === 1));
   const l2 = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 4, targets: tg });
   const l2o = shortOptions({ steps: l2.steps, rules, plan });
-  const half = l2o.find(o => o.res.notes.some(n => /Engine: 6 min instead of 12/.test(n)));
-  check('Upper (v1.38.0): the Engine goes to half (6 min, names renumbered) only after the arm rounds and an accessory set are cut', half && half.res.notes.some(n => /sets instead/.test(n)) && half.res.notes.some(n => /Finisher: 1 round/.test(n)) && l2o.filter(o => !o.res.notes.some(n => /sets instead/.test(n))).every(o => !o.res.notes.some(n => /Engine/.test(n))) && half.res.steps.filter(s => s.blockType === 'emom' && s.kind === 'timed').every(s => / of 6:/.test(s.name)), half && half.res.notes);
-  check('Upper fastest: the Engine is left out only in the fastest version', l2o[l2o.length - 1].res.notes.some(n => /Engine left out/.test(n)) && l2o.slice(0, -1).every(o => !o.res.notes.some(n => /left out today/.test(n))));
+  const eng = o => o.res.cuts['engine:engine'];
+  const half = l2o.find(o => eng(o) === 'half');
+  check('Upper (v1.38.0): the Engine goes to half (6 min, names renumbered) only after the arm rounds and an accessory set are cut', half && half.res.lines.some(n => /sets instead/.test(n)) && half.res.lines.some(n => /Finisher: 1 round/.test(n)) && half.res.lines.some(n => /Engine: 6 min instead of 12/.test(n)) && l2o.filter(o => !o.res.cuts.sets).every(o => !eng(o)) && half.res.steps.filter(s => s.blockType === 'emom' && s.kind === 'timed').every(s => / of 6:/.test(s.name)), half && half.res.lines);
+  check('Upper fastest: the Engine is skipped only in the fastest version', eng(l2o[l2o.length - 1]) === 'all' && l2o[l2o.length - 1].res.lines.some(n => /^Engine skipped/.test(n)) && l2o.slice(0, -1).every(o => eng(o) !== 'all'));
   const l3 = buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 4, targets: tg });
   const l3s = shortenToFit({ steps: l3.steps, budgetSeconds: l3.plannedSeconds - 60, rules, plan });
-  check('Full body: a short version leaves the Extra out too (it was never in the time)', !l3s.steps.some(s => s.iftime) && l3s.notes[0].startsWith('Extra left out'), l3s.notes);
-  check('Full body: as long as it is, nothing is cut', shortenToFit({ steps: l3.steps, budgetSeconds: l3.plannedSeconds, rules, plan }).notes.length === 0);
+  check('Full body: a short version leaves the Extra out too (it was never in the time)', !l3s.steps.some(s => s.iftime) && l3s.lines.some(n => n.startsWith('Extra left out')), l3s.lines);
+  check('Full body: as long as it is, nothing is cut', shortenToFit({ steps: l3.steps, budgetSeconds: l3.plannedSeconds, rules, plan }).lines.length === 0);
 
   // progression: what was cut is not judged; the main lifts read exactly as in the full session
   const recOf = tl => ({ id: 'x', sessionId: tl.sessionId, week: 4, phase: tl.phase, sets: tl.steps.filter(s => s.kind === 'set').map(s => ({ exerciseId: s.exerciseId, name: s.name, blockId: s.blockId, setIndex: s.setIndex, round: s.round, ramp: s.ramp, weight: s.target ? s.target.weight : null, reps: s.target ? s.target.reps : null, rpe: 8, done: true, skipped: false, target: s.target, repRange: s.repRange })) });
@@ -2109,8 +2107,8 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('a finished short version has no work left, so it saves as complete (v1.18.13 rule)', !workLeft(l1f.steps.map(s => ({ ...s, done: true })), 0));
 
   // the player
-  const p = new Player({ timeline: { ...l2, short: { minutes: 46, fullSeconds: l2.plannedSeconds, notes: ['x'] } }, plan, rules, settings, targets: tg, container: null, onFinish: () => {} });
-  check('a short version picked before the start: its cuts are on the session from the first step', p.s.trims[0] === 'Short version: 46 min, picked before the start' && p.s.trims[1] === 'x' && p.s.short.minutes === 46 && p.s.short.when === 'start');
+  const p = new Player({ timeline: { ...l2, short: { minutes: 46, fullSeconds: l2.plannedSeconds, notes: ['x'], cuts: { 'engine:engine': 'all' } } }, plan, rules, settings, targets: tg, container: null, onFinish: () => {} });
+  check('a short version picked before the start: its cuts are on the session from the first step', p.s.trims.join() === 'x' && p.s.short.minutes === 46 && p.s.short.when === 'start');
   const q = new Player({ timeline: { ...l2, steps: l2.steps.map(s => ({ ...s })) }, plan, rules, settings, targets: tg, container: null, onFinish: () => {} });
   q.renderStep = () => {}; q.persist = () => {}; q.cue = () => {}; q.scheduleNotification = () => {};
   q.s.sessionStart = Date.now();
@@ -2118,12 +2116,13 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   for (let i = 0; i < fin; i++) q.steps[i].done = true;
   q.s.idx = fin; q.beginStep();
   check('in the workout, on time: Short on time is still on offer', q.projection().deltaSeconds < 60 && q.canShorten());
-  const now = Math.max(0, q.projection().remaining - remainingSeconds(q.steps, q.s.idx + 1));
-  const qo = shortOptions({ steps: q.steps, fromIdx: q.s.idx, rules, plan, nowSeconds: now });
+  const qb = q.trimBase();
+  const qo = shortOptions({ ...qb.env, nowSeconds: qb.nowSeconds });
   const pick = qo[qo.length - 1];
-  q.applyTrim({ ...pick, short: true, res: pick.res });
+  const wasDelta = q.projection().deltaSeconds;
+  q.trimTo(pick.res.cuts);
   const qp = q.projection();
-  check('apply the fastest from the finisher: steps done stay, the time he has becomes the plan (on time again)', q.steps.slice(0, fin).every(s => s.done) && Math.abs(qp.deltaSeconds) <= 1 && q.s.trims[0] === `Short on time with ${pick.minutes} min left` && q.s.short.when === 'during' && q.s.short.leftMinutes === pick.minutes && q.s.short.minutes === Math.round(q.s.timeline.plannedSeconds / 60), [qp.deltaSeconds, q.s.trims]);
+  check('apply the fastest from the finisher: steps done stay, the shorter workout becomes the plan (as far ahead of it as before)', q.steps.slice(0, fin).every(s => s.done) && Math.abs(qp.deltaSeconds - wasDelta) <= 1 && Math.round(qp.remaining / 60) === pick.minutes && q.s.trims.length === 2 && q.s.short.when === 'during' && q.s.short.minutes === Math.round(q.s.timeline.plannedSeconds / 60), [qp.deltaSeconds, q.s.trims]);
   const st = q.steps.findIndex(s => s.blockType === 'stretch');
   check('... and the stretch is gone from what is left; the Engine, done before the arms (v1.38.0), stays done', st < 0 && q.steps.filter(s => s.blockType === 'emom' && s.kind === 'timed').every(s => s.done));
   const r2 = new Player({ timeline: buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 4, targets: tg }), plan, rules, settings, targets: tg, container: null, onFinish: () => {} });
@@ -2819,17 +2818,18 @@ console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last 
   const at = p.steps.findIndex(x => x.blockId === 'C' && x.kind === 'set' && !x.ramp);
   for (let i = 0; i < at; i++) p.steps[i].done = true;
   p.s.idx = at; p.beginStep();
-  const res = trimToFit({ steps: p.steps, fromIdx: at, overBySeconds: 420, rules });
-  p.applyTrim(res);
+  p.trimTo({ rests: true, 'rounds:finisher': 2 });
   const r3 = q => q.steps.filter(x => x.blockType === 'finisher' && x.kind === 'set' && x.round === 3).length;
-  check('his Dec 14 trim: shorter rests and finisher round 3 dropped', p.s.trims.some(n => /rests/.test(n)) && p.s.trims.some(n => /round 3/.test(n)) && r3(p) === 0 && p.s.untrim && p.canUntrim(), p.s.trims);
-  // two steps on (a set done, now in the rest after it)
-  p.steps[at].done = true; p.steps[at].record = { done: true }; p.s.idx = at + 1; p.beginStep(); p._untrimKey = null;
+  check('his Dec 14 trim: shorter rests and finisher round 3 dropped', p.s.trims.some(n => /rests/.test(n)) && p.s.trims.some(n => /2 rounds instead of 3/.test(n)) && r3(p) === 0 && p.s.untrim && p.canUntrim(), p.s.trims);
+  // further on, in the first rest that the trim made shorter
+  const rk = p.steps.findIndex((x, i) => i > at && x.kind === 'rest' && x.trimmed);
+  for (let i = at; i < rk; i++) p.steps[i].done = true;
+  p.steps[at].record = { done: true }; p.s.idx = rk; p.beginStep(); p._untrimKey = null;
   const restNow = p.step;
-  check('two steps later Undo trim is still on offer', p.canUntrim() && restNow.kind === 'rest' && restNow.trimmed);
+  check('in a shorter rest later on, Undo trim is still on offer', p.canUntrim() && restNow.kind === 'rest' && restNow.trimmed);
   check('Undo trim puts it all back', p.untrim() === true);
   check('... every step from here is as it was before the trim (round 3 back, rests full length, names and counts)', p.steps.slice(at + 1).map(sig).join('\n') === full.slice(at + 1).join('\n') && r3(p) === 3);
-  check('... the rest under way has its full time again, the steps done stay done', p.step.seconds === Number(full[at + 1].split('|')[2]) && p.step.seconds > restNow.seconds - 1 && p.steps.slice(0, at + 1).every(x => x.done), [p.step.seconds, full[at + 1]]);
+  check('... the rest under way has its full time again, the steps done stay done', p.step.seconds === Number(full[rk].split('|')[2]) && p.step.seconds > restNow.seconds - 1 && p.steps.slice(0, rk).every(x => x.done), [p.step.seconds, full[rk]]);
   check('... and the record no longer says it was trimmed, with nothing left to undo', p.s.trims.length === 0 && p.s.untrim === null && !p.canUntrim() && p.s.timeline.plannedSeconds === buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 5, targets: tg }).plannedSeconds);
 
   // a trim undone once part of it is behind him
@@ -2839,7 +2839,7 @@ console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last 
   q.s.idx = qa; q.beginStep();
   const qo = shortOptions({ steps: q.steps, fromIdx: q.s.idx, rules, plan, nowSeconds: 0 });
   const fast = qo[qo.length - 1];
-  q.applyTrim({ ...fast, short: true, res: fast.res });
+  q.trimTo(fast.res.cuts);
   check('Short on time, fastest, from block C: the stretch and two finisher rounds go', !q.steps.some(x => x.blockType === 'stretch') && q.s.short && q.s.short.when === 'during', q.s.trims);
   const last1 = q.steps.map((x, i) => [x, i]).filter(([x]) => x.blockType === 'finisher' && x.kind === 'set').pop()[1];
   for (let i = qa; i < last1; i++) q.steps[i].done = true;
@@ -2848,25 +2848,25 @@ console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last 
   q.untrim();
   check('... Undo brings back finisher rounds 2 and 3 and the stretch, not the split squat and leg curl sets he has gone past', r3(q) === 3 && q.steps.some(x => x.blockType === 'stretch' && x.kind === 'stretch') && q.steps.filter(x => x.kind === 'set' && x.exerciseId === 'bss').length === 2, q.steps.filter(x => x.kind === 'set' && x.exerciseId === 'bss').length);
   check('... in order after the set under way: round 1\'s rest, rounds 2 and 3, then the stretch', q.steps[q.s.idx + 1].name === 'Rest, round 1 of 3 done' && q.steps[q.steps.length - 1].kind === 'stretch' && q.steps.findIndex(x => x.round === 3 && x.kind === 'set') < q.steps.findIndex(x => x.kind === 'stretch'), q.steps.slice(q.s.idx + 1).map(x => x.kind + ':' + x.name));
-  check('... the record keeps what stayed cut, with a line that the trim was undone', /^Trim undone at /.test(q.s.trims[q.s.trims.length - 1]) && q.s.trims.some(n => /2 sets instead of 3/.test(n)) && q.s.short.undone === true && q.s.untrim === null, q.s.trims);
+  check('... the record keeps only what stayed cut (v1.39.0: no longer the stretch and rounds that came back)', q.s.trims.some(n => /2 sets instead of 3/.test(n)) && !q.s.trims.some(n => /Stretch|Finisher/.test(n)) && q.s.short && q.s.untrim === null, q.s.trims);
 
   // a short version picked on the start page
   const fullTl = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 5, targets: { ...tg, strict_press: { weight: 100, reps: 5 }, weighted_pullup: { weight: 35, reps: 5 }, incline_db_press: { weight: 120, reps: 8 }, cs_row: { weight: 65, reps: 6 }, lateral_raise: { weight: 30, reps: 14 }, incline_curl: { weight: 50, reps: 11 } } });
   const so = shortOptions({ steps: fullTl.steps, rules, plan });
   const pickS = so[so.length - 1];
-  const shortTl = { ...fullTl, steps: pickS.res.steps, plannedSeconds: pickS.res.remainingSeconds, fullSteps: fullTl.steps, short: { minutes: pickS.minutes, fullSeconds: fullTl.plannedSeconds, notes: pickS.res.notes } };
+  const shortTl = { ...fullTl, steps: pickS.res.steps, plannedSeconds: pickS.res.remainingSeconds, fullSteps: fullTl.steps, short: { minutes: pickS.minutes, fullSeconds: fullTl.plannedSeconds, notes: pickS.res.lines, cuts: pickS.res.cuts } };
   const s1 = mk(shortTl);
   check('the fastest Upper picked on the start page can be undone from the first step', s1.canUntrim() && !('fullSteps' in s1.s.timeline) && s1.s.untrim.steps.length === fullTl.steps.length);
   s1.untrim();
   check('... back to the full Upper: every step, the full plan time, no short version, no trims', s1.steps.map(sig).join('\n') === fullTl.steps.map(sig).join('\n') && s1.s.timeline.plannedSeconds === fullTl.plannedSeconds && s1.s.short === null && s1.s.trims.length === 0);
 
-  // the trim sheet's choices
+  // the trim sheet with nothing ticked puts everything back
   const t = mk();
   const ta = t.steps.findIndex(x => x.blockId === 'C' && x.kind === 'set' && !x.ramp);
   for (let i = 0; i < ta; i++) t.steps[i].done = true;
   t.s.idx = ta; t.beginStep();
-  t.applyTrim(trimToFit({ steps: t.steps, fromIdx: ta, overBySeconds: 420, rules }));
-  check('applyTrim with the sheet\'s Full workout choice undoes it', (t.applyTrim({ untrim: true }), t.s.untrim === null && r3(t) === 3));
+  t.trimTo({ rests: true, 'rounds:finisher': 2 });
+  check('unticking every cut undoes the trim', (t.trimTo({}), t.s.untrim === null && r3(t) === 3));
 
   // 4. the finish tune
   const tones = rules.cues.tones.done;
@@ -3041,13 +3041,13 @@ console.log('\nv1.37.0: set-up before the incline press; what was trimmed or ski
     return draft;
   };
   const opts = shortOptions({ steps: l2.steps, rules, plan });
-  const cutTl = o => ({ ...l2, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, fullSteps: l2.steps, short: { minutes: o.minutes, fullSeconds: l2.plannedSeconds, notes: o.res.notes } });
+  const cutTl = o => ({ ...l2, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, fullSteps: l2.steps, short: { minutes: o.minutes, fullSeconds: l2.plannedSeconds, notes: o.res.lines, cuts: o.res.cuts } });
   const fastest = finish(cutTl(opts[opts.length - 1]));
   const eng = c => (c || []).find(x => x.kind === 'engine');
   check('the fastest Upper writes down the Engine (12 min), the stretch and every set it cut', eng(fastest.cut) && eng(fastest.cut).minutes === 12 && eng(fastest.cut).why === 'trim' && fastest.cut.some(c => c.kind === 'stretch') && fastest.cut.some(c => c.kind === 'set' && c.sets >= 1), fastest.cut);
   const count = (steps, pred) => steps.filter(s => s.kind === 'set' && !s.ramp && !s.iftime && pred(s)).length;
   check('its sets add up: full = done + cut', fastest.cut.filter(c => c.kind === 'set').reduce((a, c) => a + c.sets, 0) === count(l2.steps, () => true) - count(opts[opts.length - 1].res.steps, () => true));
-  const half = opts.find(o => o.res.notes.some(n => /Engine: 6 min instead of 12/.test(n)));
+  const half = opts.find(o => o.res.cuts['engine:engine'] === 'half');
   check('an Engine cut to half owes the other 6 minutes', eng(finish(cutTl(half)).cut).minutes === 6 && eng(finish(cutTl(half)).cut).of === 12);
   check('a full session writes no cut', finish(l2).cut === undefined);
   const skippedEngine = finish(l2, s => s.blockType === 'emom');
@@ -3225,6 +3225,101 @@ console.log('\nv1.38.0: ski legs: long split squats, the ski Engine after the pr
   const last = lastResults([{ date: '2027-01-08', week: 8, sets: [1, 2, 3].map(k => ({ exerciseId: 'box_jump', setIndex: k, weight: null, reps: 5, height: 36, done: true, target: { reps: 5, height: 36 } })) }]).box_jump;
   const wl = lastWeekLine(last, { target: { reps: 5, height: 38 } }, 9);
   check('the last-week line reads the box', wl.text === '36 in × 5, 5, 5' && wl.dir === 'up' && wl.change === '2 in', wl);
+}
+
+// ---- v1.39.0 (Cameron, Dec 23): "Lets make the trim feature more intuitive. Explain more simply what we ate cutting for
+// example, today i want to cut engine, i should have that option and then it shows how much that saves" ----
+console.log('\nv1.39.0: Trim, he picks what to cut and sees what each part saves');
+{
+  const st = { ...settings, startDate: '2026-11-16' };
+  const build = (session, week = 6) => buildTimeline({ plan, rules, settings: st, ...(typeof session === 'string' ? { sessionId: session } : { session }), week, targets: {} });
+  const mins = s => Math.round(s / 60);
+  // his Dec 23: Legs with Monday's Engine on the end
+  const owedEngine = { id: 'lift2', short: 'Upper', week: 6, date: '2026-12-21', engine: { blockId: 'engine', name: 'Engine', minutes: 12, test: false } };
+  const legs = build(withOwedEngine(plan, plan.sessions[0], owedEngine));
+  const own = build('lift1');
+  const choices = cutChoices({ steps: legs.steps, rules, plan });
+  check('Legs with Monday\'s Engine lists: the Engine, the stretch, the finisher, a set off the smaller lifts, rests', choices.map(c => c.kind).join() === 'engine,stretch,rounds,sets,rests', choices.map(c => c.id));
+  check('in plain words', choices.map(c => c.levels[0].title).join(' | ') === 'Skip the Engine | Skip the stretch | Drop a finisher round | Drop a set of each | Shorten the rests' && choices[0].levels[0].sub === 'Left over from Monday: Echo bike, box step-overs, wall balls.', choices.map(c => [c.levels[0].title, c.levels[0].sub]));
+  check('the Engine can go or be cut to 6 min; the finisher to 2, 1 or no rounds', choices[0].levels.map(l => l.value).join() === 'all,half' && choices[2].levels.map(l => l.value).join() === '2,1,0');
+  const E = 'engine:lift2:engine';
+  const noEngine = applyCuts({ steps: legs.steps, cuts: { [E]: 'all' }, rules, plan });
+  check('cutting the Engine takes out only the Engine: the same workout as Legs on its own', noEngine.steps.map(s => `${s.kind}|${s.name}|${s.seconds}|${s.blockId}`).join('\n') === own.steps.map(s => `${s.kind}|${s.name}|${s.seconds}|${s.blockId}`).join('\n') && noEngine.remainingSeconds === own.plannedSeconds);
+  check('and says so', noEngine.lines.join() === "Monday's Engine skipped (saves 12 min)", noEngine.lines);
+  const time = steps => c => applyCuts({ steps, cuts: c, rules, plan }).remainingSeconds;
+  const m1 = minutesOf({ choices, cuts: { [E]: 'all' }, order: [E], secondsWith: time(legs.steps) });
+  check('the row shows what the time on top goes down by', m1.rows[E] === m1.full - m1.now && m1.rows[E] >= 12 && m1.full === mins(legs.plannedSeconds) && m1.now === mins(own.plannedSeconds), m1);
+
+  // every combination of cuts, before the start and part-way, on every lift
+  const combos = list => list.reduce((acc, c) => acc.flatMap(a => [a, ...c.levels.map(l => ({ ...a, [c.id]: l.value }))]), [{}]);
+  const isMain = s => s.ramp || (plan.exercises[s.exerciseId] || {}).mainLift;
+  const setUp = s => s.kind === 'transition' && !s.lead && !s.change && !s.iftime;
+  const wrong = [];
+  let tried = 0;
+  for (const tl of [legs, build('lift2'), build('lift3'), build('lift2', 7), build('lift2', 12)]) for (const part of [-1, 0.45, 0.8]) {
+    const from = part < 0 ? -1 : Math.floor(tl.steps.length * part);
+    const steps = tl.steps.map((s, i) => ({ ...s, done: i < from }));
+    const env = { steps, fromIdx: from, rules, plan };
+    const list = cutChoices(env);
+    for (const cuts of combos(list)) {
+      tried += 1;
+      const r = applyCuts({ ...env, cuts });
+      const say = why => wrong.push(`${tl.sessionName} from ${from} ${JSON.stringify(cuts)}: ${why}`);
+      if (r.steps.filter(s => s.kind === 'set' && isMain(s)).length !== steps.filter(s => s.kind === 'set' && isMain(s)).length) say('a main-lift set is gone');
+      if (r.steps.some((s, i) => i > from && ((s.kind === 'rest' || setUp(s)) && (!r.steps[i + 1] || setUp(r.steps[i + 1]))))) say('a rest or set-up leads nowhere');
+      if (r.steps.some((s, i) => i > from && setUp(s) && /stretch block/.test(s.name) !== (r.steps[i + 1].blockType === 'stretch'))) say('a set-up names the wrong part');
+      const m = minutesOf({ choices: list, cuts, order: Object.keys(cuts).reverse(), secondsWith: c => applyCuts({ ...env, cuts: c }).remainingSeconds });
+      if (Object.keys(cuts).reduce((a, k) => a + m.rows[k], 0) !== m.full - m.now) say('the rows do not add up');
+      const back = cutsBetween({ full: steps, now: r.steps, fromIdx: from, rules, plan });
+      if (Object.keys(cuts).some(k => k !== 'rests' && back[k] !== cuts[k]) || Object.keys(back).some(k => !(k in cuts))) say(`reads back as ${JSON.stringify(back)}`);
+    }
+  }
+  check('every mix of cuts keeps the main lifts, leads somewhere, adds up and reads back', tried > 500 && !wrong.length, [tried, wrong.length, wrong[0]]);
+
+  // the workout
+  const player = tl => {
+    const p = new Player({ timeline: { ...tl, steps: tl.steps.map(s => ({ ...s })) }, plan, rules, settings: st, targets: {}, container: null, onFinish: () => {} });
+    p.renderStep = () => {}; p.persist = () => {}; p.cue = () => {}; p.say = () => {}; p.announce = () => {}; p.scheduleNotification = () => {}; p.cancelScheduledNotification = () => {};
+    p.goTo = i => { p.s.idx = i; p.beginStep(); };
+    p.s.sessionStart = Date.now(); p.beginStep();
+    return p;
+  };
+  const at = (p, i) => { for (let k = 0; k < i; k++) p.steps[k].done = true; p.s.idx = i; p.beginStep(); };
+  const sig = p => p.steps.map(s => `${s.uid}|${s.kind}|${s.name}|${s.seconds}|${s.setCount}|${s.blockId}`).join('\n');
+  const p = player(legs);
+  const whole = sig(p);
+  p.trimTo({ [E]: 'all' });
+  check('in the workout: the Engine is gone, on time, and the sheet opens with it ticked', !p.steps.some(s => s.blockType === 'emom') && Math.abs(p.projection().deltaSeconds) <= 1 && sameCuts(p.trimBase().cuts, { [E]: 'all' }) && p.s.trims.length === 1, p.s.trims);
+  p.trimTo({ stretch: true, 'rounds:finisher': 0 });
+  check('other cuts instead: the Engine is back, the stretch and the finisher are out', p.steps.filter(s => s.blockType === 'emom' && s.kind === 'timed').length === 12 && !p.steps.some(s => ['stretch', 'finisher'].includes(s.blockType)) && /^Stretch left for home \(saves 6 min\),Finisher skipped \(saves 1\d min\)$/.test(p.s.trims.join()), p.s.trims);
+  p.trimTo({});
+  check('nothing ticked: the full workout, nothing on the record', sig(p) === whole && !p.s.trims.length && !p.s.short && !p.s.untrim && Math.abs(p.projection().deltaSeconds) <= 1);
+  // on the set-up into the Engine, when he decides to leave it out
+  const up = build('lift2');
+  const e = player(up);
+  const into = e.steps.findIndex(s => s.kind === 'transition' && /engine/.test(s.name));
+  at(e, into);
+  e.trimTo({ 'engine:engine': 'all' });
+  check('on the set-up into the Engine: cut it, and the screen goes on to the set-up for the incline press', e.steps[into].skipped && e.step.kind === 'transition' && /Incline dumbbell press/.test(e.step.name), e.step.name);
+  // in the Engine
+  const g = player(up);
+  const min4 = g.steps.findIndex(s => /^Min 4 of 12/.test(s.name));
+  at(g, min4);
+  const stop = g.trimBase().choices.find(c => c.kind === 'engine');
+  check('four minutes into the Engine he can stop it there', stop.levels[0].title === 'Stop the Engine here');
+  g.trimTo({ 'engine:engine': 'all' });
+  check('the minute under way is the last one, "Min 4 of 4", then the set-up for the press', g.step.name.startsWith('Min 4 of 4') && g.steps[min4 + 1].kind === 'transition', g.step.name);
+  g.trimTo({});
+  check('unticked, the other eight minutes come back', g.step.name.startsWith('Min 4 of 12') && g.steps.filter(s => s.blockType === 'emom' && s.kind === 'timed').length === 12, g.step.name);
+  // behind
+  const late = player(own);
+  late.s.sessionStart -= 5 * 60000;
+  late.trimTo({ rests: true });
+  const d = late.projection().deltaSeconds;
+  check('5 min behind and only rests cut: still behind by the rest of it, and not a short version', d > 60 && d < 300 && late.s.short === null && late.s.trims[0].startsWith('Shorter rests'), [d, late.s.trims]);
+  late.trimTo({ rests: true, stretch: true });
+  check('then the stretch too: on time', Math.abs(late.projection().deltaSeconds) <= 1 && late.s.short && late.s.short.when === 'during', late.projection().deltaSeconds);
+  check('the week 12 row test can be skipped by him, never by the app', cutChoices({ steps: build('lift2', 12).steps, rules, plan })[0].levels[0].title === 'Skip the 2,000 m row retest' && shortenToFit({ steps: build('lift2', 12).steps, budgetSeconds: 0, rules, plan }).cuts['engine:engine'] === undefined);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

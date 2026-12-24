@@ -51,7 +51,7 @@ try:
     pg = ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.add_init_script(STUB)
     pg.clock.install(time=datetime.datetime.fromisoformat('2026-12-15T17:00:00-07:00'))   # Tuesday of week 5
-    pg.goto(BASE); pg.wait_for_selector('#view')
+    pg.goto(BASE); pg.wait_for_selector('#today-card')
     old = {'app': 'CamsTrainingTracker', 'appVersion': '1.28.1', 'pairTotals': 'none', 'settings': {'startDate': '2026-11-16', 'bodyweightLb': 165},
            'targets': {}, 'runs': [], 'sessions': [
              {'id': 'ses_dec9', 'sessionId': 'lift2', 'sessionName': 'Lift 2: Upper', 'logName': 'Lift 2 - Upper', 'week': 4, 'date': '2026-12-09',
@@ -76,7 +76,7 @@ try:
     pg = ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.add_init_script(STUB)
     pg.clock.install(time=datetime.datetime.fromisoformat('2026-12-09T19:30:00-07:00'))   # Wednesday of week 4
-    pg.goto(BASE); pg.wait_for_selector('#view')
+    pg.goto(BASE); pg.wait_for_selector('#today-card')
     pg.evaluate("b => import('./js/store.js').then(m => m.importAll(b))", {'app': 'CamsTrainingTracker', 'appVersion': '1.29.0', 'pairTotals': 'none', 'settings': {'startDate': '2026-11-16', 'bodyweightLb': 170}, 'targets': {}, 'sessions': [], 'runs': []})
     pg.reload(); pg.wait_for_selector('#today-card')
     d = pg.evaluate(DRAFT, ['2026-12-10T01:30:00.000Z', '2026-12-10T02:30:00.000Z', 'ses_eng1', 4])

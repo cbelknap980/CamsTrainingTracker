@@ -1213,18 +1213,44 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .viz-stack { outline: none; cursor: pointer; }
 .viz-stack.on .viz-seg, .viz-stack:focus-visible .viz-seg { filter: brightness(1.18); }
 
-/* v1.28.0: Short on time. The start page's choice of time, the sheet in the workout, the quiet scissors by the clock */
-.short-opts, .trim-opts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
-.short-opts .tag-btn, .trim-opts .tag-btn { min-height: 44px; padding: 8px 14px; font-weight: 700; }
-.trim-opts .trim-sub { font-weight: 600; opacity: 0.8; }
-.short-hint { margin: 0; font-size: var(--t-small); }
-.short-lines, #trim-sheet .lines { margin: 0 0 6px; }
-#trim-sheet .trim-ends { margin: 6px 0 12px; font-size: var(--t-small); }
+/* v1.39.0: the Trim sheet (js/trim-view.js): the time left on top, a row per part with what it saves, times to pick */
+.modal .sheet.trim-wrap { max-height: 92vh; padding-bottom: 0; }
+.trim-wrap h2 { margin-bottom: 4px; }
+.trim-sum { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 10px; position: sticky; top: -18px; background: var(--surface-1); z-index: 1; }
+.trim-sum span, .trim-min { white-space: nowrap; }
+.trim-min { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.trim-done { color: var(--muted); font-size: var(--t-small); font-weight: 600; }
+.trim-total { margin-left: auto; color: var(--good); font-weight: 750; font-size: var(--t-small); }
+.trim-list { display: flex; flex-direction: column; gap: 6px; }
+.trim-item { background: var(--surface-2); border-radius: 14px; box-shadow: inset 0 0 0 1px transparent; }
+.trim-item.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.trim-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 56px; padding: 9px 12px; background: none; border: 0; color: var(--text); text-align: left; font: inherit; cursor: pointer; border-radius: 14px; }
+.trim-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.trim-box { width: 24px; height: 24px; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--muted); position: relative; }
+.trim-item.on .trim-box { background: var(--accent); box-shadow: none; }
+.trim-item.on .trim-box::after { content: ""; position: absolute; left: 8.5px; top: 4px; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2.5px 2.5px 0; transform: rotate(43deg); }
+.trim-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trim-what b { font-size: 0.95rem; font-weight: 700; line-height: 1.25; }
+.trim-what .trim-sub { color: var(--muted); font-size: var(--t-label); line-height: 1.35; }
+.trim-saves { font-size: 0.95rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trim-item.on .trim-saves { color: var(--good); }
+.trim-levels, .trim-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.trim-levels { padding: 0 12px 10px 46px; }
+.trim-levels .tag-btn, .trim-opts .tag-btn { min-height: 40px; padding: 6px 13px; font-weight: 700; }
+.trim-levels .tag-btn:not(.on) { background: var(--surface-3); border-color: transparent; }
+.trim-or { margin: 14px 0 6px; font-size: var(--t-small); }
+.trim-note { margin: 12px 0 0; font-size: var(--t-label); }
+.trim-actions { position: sticky; bottom: 0; background: var(--surface-1); margin: 0 -16px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); z-index: 1; }
+/* the start page: right under the minutes */
+#trim-block { margin: 0 0 14px; }
+#trim-block .hero-note { margin: 0 0 10px; }
+.trim-lines { margin: 0 0 10px; }
+.btn.trim-open { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .hero-facts #short-tag { color: var(--accent-ink); background: var(--accent); font-weight: 700; }
 .strip-status .chip-btn.trim-hit { background: none; padding: 0; min-width: 40px; min-height: 40px; margin: -10px 0; justify-content: flex-end; color: var(--accent-ink); }
 .strip-status .trim-hit .trim-pill { display: inline-flex; align-items: center; gap: 4px; background: var(--accent); border-radius: 999px; padding: 2px 8px 2px 6px; font-size: var(--t-label); font-weight: 700; }
-.strip-status .trim-hit.quiet { color: var(--muted); }
-.strip-status .trim-hit.quiet .trim-pill { background: transparent; box-shadow: inset 0 0 0 1px var(--line); padding: 2px 7px; }
+.strip-status .trim-hit.quiet { color: var(--accent); }
+.strip-status .trim-hit.quiet .trim-pill { background: transparent; padding: 2px 0; }
 .strip-status .trim-hit.quiet .ico svg { width: 15px; height: 15px; }
 
 /* v1.28.0: the cuts on the done card as a short list */
@@ -1510,8 +1536,6 @@ body.computer .modal .sheet.core-sheet { max-width: 620px; height: 92vh; }
 .player .last-time .lt-dir { margin-left: 8px; font-weight: 700; color: var(--muted); }
 .player .last-time .lt-dir.up { color: var(--good); }
 .player .last-time .lt-dir.down { color: #f0b35a; }
-/* v1.35.0: Undo trim in the trim sheet */
-#trim-sheet .trim-opt.full { border-style: dashed; }
 
 /* ---- v1.36.0: the run page's Each rep card: every lap, each rep against the range asked ---- */
 .rp-reps .rr-plan { margin: 2px 0 10px; line-height: 1.4; font-size: var(--t-small); }

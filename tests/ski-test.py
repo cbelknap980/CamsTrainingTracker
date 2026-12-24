@@ -63,7 +63,8 @@ def store(pg, expr): return pg.evaluate(f"() => import('./js/store.js').then(asy
 
 errors = []
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    chrome = os.environ.get('CHROME_PATH') or next((c for c in ('/usr/bin/google-chrome', '/opt/pw-browsers/chromium') if os.path.exists(c)), None)
+    b = p.chromium.launch(executable_path=chrome, args=['--no-sandbox'])
     def fresh(now, data):
         ctx = b.new_context(viewport={'width': 360, 'height': 698}, device_scale_factor=2, timezone_id='America/Denver', has_touch=True, service_workers='block')
         pg = ctx.new_page(); pg.add_init_script(STUB)
