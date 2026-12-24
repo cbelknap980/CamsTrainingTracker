@@ -5,7 +5,7 @@
 import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings, getCheckins } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
-import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift, rateSavedSet } from './sanity.js';
+import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift, rateSavedSet, applyNumberFix } from './sanity.js';
 import { epley } from './progression.js';
 import { stationSpec } from './engine.js';
 import { cutFromNotes } from './catchup.js';
@@ -262,7 +262,22 @@ export function upgrade1391({ targets, sessions, rules, plan, settings }) {
   return { targets: r.retargeted ? { ...targets, [N.exerciseId]: r.target } : targets, zeroed: r.retargeted ? 1 : 0, runs: [], sessions: [r.record] };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }, { version: '1.39.1', run: upgrade1391 }];
+/**
+ * v1.39.2 (Cameron, Dec 23 2026, about the triceps extension set the app logged at the 95 it had asked for: "It was all
+ * 100"): that evening's 95 lb set reads 100, so the pounds lifted, the record and the what-changed line follow it. Only
+ * that session; its 95s on Dec 21 stay. A target set since stays as well.
+ */
+export function upgrade1392({ targets, sessions, rules, plan, settings }) {
+  const N = DEC23_TRICEPS;
+  const src = (sessions || []).find(s => s && s.date === N.date && s.sessionId === N.sessionId && !s.catchUp);
+  const weights = {};
+  if (src) src.sets.forEach((st, i) => { if (st.exerciseId === N.exerciseId && st.done && !st.skipped && st.weight === 95) weights[i] = N.weight; });
+  if (!Object.keys(weights).length) return { targets, zeroed: 0, runs: [], sessions: [] };
+  const r = applyNumberFix({ sessions, targets, recordId: src.id, exerciseId: N.exerciseId, weights, checked: Object.keys(weights), plan, rules, settings });
+  return { targets: { ...targets, [N.exerciseId]: r.target }, zeroed: 1, runs: [], sessions: [r.record] };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }, { version: '1.39.1', run: upgrade1391 }, { version: '1.39.2', run: upgrade1392 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,
