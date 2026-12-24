@@ -48,7 +48,7 @@ import { upgrade1330, DEC13_NOTE } from '../js/upgrade.js';
 // v1.38.0
 import { upgrade1380 } from '../js/upgrade.js';
 // v1.39.1
-import { upgrade1391 } from '../js/upgrade.js';
+import { upgrade1391, upgrade1392 } from '../js/upgrade.js';
 import { checkTarget } from '../js/lift-goal.js';
 import { vsLast, pastColumns } from '../js/lift-goal.js';
 import { runProgress } from '../js/progress.js';
@@ -3363,6 +3363,11 @@ console.log('\nv1.39.1: the triceps extension in 10s, and pounds compared on a s
   const own = { [T]: { weight: 110, reps: 8, source: 'you', updated: '2026-12-24T12:00:00Z' } };
   check('a target he set himself since stays', upgrade1391({ targets: own, sessions: [dec23], ...env }).targets[T].weight === 110);
   check('nobody else\'s log is touched', !upgrade1391({ targets: {}, sessions: [day([set(100, 10, { unconfirmed: true })])], ...env }).sessions.length);
+
+  // v1.39.2 ("It was all 100"): the 95 the timer logged that evening reads 100
+  const all100 = upgrade1392({ targets: u.targets, sessions: u.sessions, ...env });
+  check('v1.39.2: all three sets read 100 x 10, next is still 100 x 12, and the line says 3 x 10 at 100', all100.sessions[0].sets.every(s => s.weight === 100 && s.reps === 10) && all100.targets[T].weight === 100 && all100.targets[T].reps === 12 && /3 x 10 at 100 lb, last set Solid/.test(all100.sessions[0].whatChanged[0].text), [all100.targets[T], all100.sessions[0].whatChanged[0]]);
+  check('... once, only that day, and a target he set since stays', !upgrade1392({ targets: all100.targets, sessions: all100.sessions, ...env }).sessions.length && !upgrade1392({ targets: {}, sessions: [day([set(95, 8)], { sessionId: 'lift2', date: '2026-12-21' })], ...env }).sessions.length && upgrade1392({ targets: own, sessions: u.sessions, ...env }).targets[T].weight === 110 && u.sessions[0].sets[0].weight === 95);
 
   // the pounds: only the Engine cut, then a set short, then the same again
   const sq = (w, r, n) => Array.from({ length: n }, () => ({ exerciseId: 'back_squat', done: true, weight: w, reps: r }));
