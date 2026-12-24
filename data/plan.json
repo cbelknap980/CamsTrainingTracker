@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.16",
+  "planVersion": "1.17",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -207,6 +207,8 @@
       "name": "Overhead triceps extension",
       "equipment": "dumbbell",
       "mainLift": false,
+      "stepLb": 10,
+      "note": "v1.39.1 (Cameron, Dec 23 2026: \"I only have incriments of 10lbs for overhead tricept extension. Update plan.\"): stepLb is the step its weights come in at his gym, so the app asks for 90, 100 or 110 and never 95. Reps climb until the next 10 is in reach (rules.accessoryJump).",
       "slow": "3 s down into the stretch, 1 s pause",
       "short": "Tri ext",
       "tempo": [

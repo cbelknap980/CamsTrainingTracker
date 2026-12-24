@@ -22,18 +22,38 @@ function fit(ctx, text, max) {
 }
 const loadImg = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 
-/** Numbers for the card, shared with the on-screen Session done page. */
+/** Pounds lifted in a session: weight x reps over its work sets (warm-ups, ramp-ups, holds and the Engine don't count). */
+export function poundsLifted(r) {
+  return Math.round((r.sets || []).filter(s => s.done && !s.ramp && !s.skipped && s.weight != null && s.reps && !s.holdSeconds).reduce((m, s) => m + s.weight * s.reps, 0));
+}
+const setsDone = r => (r.sets || []).filter(s => s.done && !s.ramp).length;
+
+/** The last time he did the same lift with weight on it, which a session's pounds are compared with. Newest first or not. */
+export function lastSame(sessions, record) {
+  const at = s => String(s.startedAt || s.date);
+  return (sessions || []).filter(s => s.id !== record.id && s.sessionId === record.sessionId && !s.catchUp && at(s) < at(record) && poundsLifted(s) > 0)
+    .sort((a, b) => (at(a) < at(b) ? 1 : -1))[0] || null;
+}
+
+/**
+ * Numbers for the card, shared with the on-screen Session done page. v1.39.1 (Cameron, Dec 23: "Make sure to still
+ * compare lbs lifted at end of workout even if its a short day"): a short version is compared too, today's or last
+ * time's; volumeLine says how many sets apart they were.
+ */
 export function sessionNumbers(record, prev) {
-  const work = s => s.done && !s.ramp && !s.skipped;
-  const vol = r => Math.round((r.sets || []).filter(s => work(s) && s.weight != null && s.reps && !s.holdSeconds).reduce((m, s) => m + s.weight * s.reps, 0));
-  const done = record.sets.filter(s => s.done && !s.ramp).length;
-  const planned = record.sets.filter(s => !s.ramp).length;
-  const volume = vol(record);
-  const prevVolume = prev ? vol(prev) : null;
-  // v1.28.0: a short version (today's or last time's) planned less work, so its volume is not compared
-  const shortDay = !!(record.short || (prev && prev.short));
-  const change = prevVolume && !shortDay ? Math.round(100 * (volume - prevVolume) / prevVolume) : null;
-  return { done, planned, minutes: Math.round(record.actualSeconds / 60), volume, prevVolume, change, shortDay };
+  const volume = poundsLifted(record);
+  const prevVolume = prev ? poundsLifted(prev) : null;
+  const change = prevVolume ? Math.round(100 * (volume - prevVolume) / prevVolume) : null;
+  return { done: setsDone(record), planned: record.sets.filter(s => !s.ramp).length, minutes: Math.round(record.actualSeconds / 60), volume, prevVolume, change };
+}
+
+/** "980 lb more than last time, with 3 more sets (20,615 lb on Mon, Dec 14).", or '' with nothing to compare. */
+export function volumeLine(record, prev) {
+  const { volume, prevVolume } = sessionNumbers(record, prev);
+  if (!volume || !prevVolume) return '';
+  const lb = volume - prevVolume, sets = setsDone(record) - setsDone(prev);
+  const n = x => Math.abs(x).toLocaleString();
+  return `${lb ? `${n(lb)} lb ${lb > 0 ? 'more' : 'less'} than last time` : 'The same as last time'}${sets ? `, with ${n(sets)} ${sets > 0 ? 'more' : 'fewer'} ${Math.abs(sets) === 1 ? 'set' : 'sets'}` : ''} (${n(prevVolume)} lb on ${fmtDate(prev.date)}).`;
 }
 
 /** Draw the card; resolves to a PNG Blob. */

@@ -1,6 +1,6 @@
 // data.js - loads the data files and provides plan helpers (week number, phase, today's session).
 
-export const APP_VERSION = '1.39.0';
+export const APP_VERSION = '1.39.1';
 
 let cache = null;
 
@@ -204,18 +204,19 @@ export function roundEst(v, rules) {
  * A weight he can load: barbell, machine, cable and added pull-up weight on rules.loads.stepLb (5 lb: 92.5 -> 90),
  * dumbbells on the rack's per-hand steps without the sizes the gym does not have (2 x 27.5 -> 2 x 25). The nearest,
  * the lighter on a tie. Bodyweight lifts and anything without a weight are left as they are.
+ * v1.39.1: an exercise with its own stepLb in plan.json uses that step (the triceps extension: 95 -> 90, 96 -> 100).
  */
 export function snapLoad(rules, ex, w) {
   if (w == null || !ex || !rules) return w;
   if (ex.equipment !== 'dumbbell') {
-    const step = rules.loads && rules.loads.stepLb;
+    const step = ex.stepLb || (rules.loads && rules.loads.stepLb);
     return ['barbell', 'machine', 'cable', 'weighted_bw'].includes(ex.equipment) && step ? snapTo(w, step) : w;
   }
   const d = rules.dumbbells;
   if (!d) return w;
-  const onStep = per => near(per / (d.perHandStepLb || 5), Math.round(per / (d.perHandStepLb || 5)));
+  const step = ex.stepLb || d.perHandStepLb || 5;
+  const onStep = per => near(per / step, Math.round(per / step));
   if (dumbbellOk(rules, ex, w) && onStep(perHandOf(rules, ex, w))) return w;
-  const step = d.perHandStepLb || 5;
   const per = perHandOf(rules, ex, w);
   const count = ex.pair ? w / per : 1;
   const ok = x => x > 0 && !(d.notAvailableLb || []).some(n => near(n, x));

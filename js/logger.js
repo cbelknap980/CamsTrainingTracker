@@ -6,7 +6,7 @@ import { getTargets, setTargets, putSession, putRun, newId, getSettings } from '
 import { APP_VERSION, toISODate, fmtWeight, fmtMinutes, fmtDate, weekNumber, effortLabel, getData, weightWithPair, isPair, roundEst } from './data.js';
 import { el, toast, closeModal, showModal, effortChips, countUp } from './ui.js';
 import { ringsCard } from './rings.js';
-import { sessionNumbers, drawShareCard, shareOrSave } from './share-card.js';
+import { sessionNumbers, volumeLine, drawShareCard, shareOrSave } from './share-card.js';
 import { icon } from './icons.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { ownTargetFlagged } from './lift-goal.js';
@@ -314,11 +314,12 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
     el('div', { class: 'done-stats' }, [
       tile(done === planned ? ' good' : '', done, `/ ${planned}`, 'sets logged'),
       tile('', Math.round(record.actualSeconds / 60), 'min', `plan ${fmtMinutes(record.plannedSeconds)}, ${over >= 0 ? '+' : '−'}${Math.round(Math.abs(over) / 60)}`),
-      // v1.28.0: next to a short version (today or last time) the volume is not compared, since less work was planned
-      n.volume ? tile(n.change > 0 ? ' good' : '', n.volume, 'lb', n.change != null ? `${n.change >= 0 ? '+' : '−'}${Math.abs(n.change)}% vs last time` : n.shortDay ? 'short day, not compared' : 'lifted', v => Math.round(v).toLocaleString()) : null,
+      n.volume ? tile(n.change > 0 ? ' good' : '', n.volume, 'lb', n.change != null ? `${n.change >= 0 ? '+' : '−'}${Math.abs(n.change)}% vs last time` : 'lifted', v => Math.round(v).toLocaleString()) : null,
       // v1.18: with a pause in it, the time in the gym next to the working time (it used to show the pause alone)
       pausedInGym(record) > 30 ? el('div', { class: 'done-stat', id: 'gym-stat' }, [el('div', { class: 'ds-num' }, [num(Math.round(gymSecondsOf(record) / 60)), el('small', {}, 'min')]), el('span', {}, `in the gym, ${Math.max(1, Math.round(pausedInGym(record) / 60))} paused`)]) : null
     ]),
+    // v1.39.1: the pounds against last time in words, on a short day too, with how many sets apart the two were
+    volumeLine(record, prev) ? el('p', { class: 'done-trims', id: 'done-volume' }, volumeLine(record, prev)) : null,
     // v1.28.0: one line per cut, so a short version reads as a list instead of one long sentence
     record.trims.length ? el('div', { class: 'done-trims', id: 'done-trims' }, [el('b', {}, record.short ? 'Cut to fit your time' : 'Trimmed'), el('ul', {}, record.trims.map(t => el('li', {}, t)))]) : null,
     record.extra ? el('p', { class: 'done-trims', id: 'done-extra' }, [el('b', {}, 'Extra: '), `${record.extra.name}, ${record.extra.minutes} min (not counted against the plan's time)`]) : null,
