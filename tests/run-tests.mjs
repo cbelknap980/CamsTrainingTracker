@@ -933,7 +933,7 @@ console.log('v1.18 pacing: when the time changes');
   // set-up: seconds until the Set-up done tap
   const lead = (l, more = {}) => setupObservation({ exerciseId: 'front_squat', lead: l, ...more }, rules);
   const slow = lead({ plan: 60, setup: 60, by: 'tap', tap: 150 });
-  check('v1.18 Set-up done after 2:30 on a 1:00 set-up: more time needed (the tap plus the 5 s count)', slow.dir === 'more' && slow.need === 155 && slow.allot === 60, slow);
+  check('v1.18 Set-up done after 2:30 on a 1:00 set-up: more time needed (the tap plus the 5 s count, 2:00 at most since v1.39.3)', slow.dir === 'more' && slow.need === 120 && slow.allot === 60, slow);
   check('v1.18 a tap 8 s before the end fits', lead({ plan: 60, setup: 60, by: 'tap', tap: 52 }).dir === 'fit');
   const quick = lead({ plan: 60, setup: 60, by: 'tap', tap: 20 });
   check('v1.18 a tap after 20 s: less time needed', quick.dir === 'less' && quick.need === 25, quick);
@@ -947,14 +947,14 @@ console.log('v1.18 pacing: when the time changes');
   check('v1.18 of a long pause before Set-up done, 1 min counts (10 min paused: 115 s, not 300)', longPause.need === 115 && longPause.dir === 'more', longPause);
   check('v1.18 the same cap when the countdown ran out by itself', lead({ plan: 60, setup: 60, by: 'timer', took: 60, paused: 600 }).need === 120);
   check('v1.18 no set-up time in the countdown: nothing to learn', lead({ plan: 60, setup: 0, by: 'tap', tap: 100 }) === null && lead({ plan: 60, setup: 0, by: 'tap', tap: 100 }, { ramp: true }) === null && setupObservation({ exerciseId: 'front_squat' }, rules) === null);
-  check('v1.18 a main lift starts with a ramp-up: the set-up before that first ramp-up counts', lead({ plan: 60, setup: 60, by: 'tap', tap: 150 }, { ramp: true }).dir === 'more' && lead({ plan: 60, setup: 60, by: 'tap', tap: 150 }, { ramp: true }).need === 155);
+  check('v1.18 a main lift starts with a ramp-up: the set-up before that first ramp-up counts', lead({ plan: 60, setup: 60, by: 'tap', tap: 150 }, { ramp: true }).dir === 'more' && lead({ plan: 60, setup: 60, by: 'tap', tap: 150 }, { ramp: true }).need === 120);
   const su = (dir, need) => ({ dir, need, allot: 60, at: null });
-  const more = learnSetup([su('more', 155), su('more', 145)], 60, cfg);
-  check('v1.18 two sessions in a row with a slow set-up: their average, 2:30', more.setupSeconds === 150 && more.changes.length === 1, more);
+  const more = learnSetup([su('more', 105), su('more', 95)], 60, cfg);
+  check('v1.18 two sessions in a row with a slow set-up: their average, 1:40', more.setupSeconds === 100 && more.changes.length === 1, more);
   check('v1.18 one slow set-up changes nothing', learnSetup([su('more', 155)], 60, cfg).setupSeconds === null && learnSetup([su('more', 155), su('fit', 60), su('more', 150)], 60, cfg).setupSeconds === null);
   const less = learnSetup([su('less', 25), su('less', 31)], 60, cfg);
   check('v1.18 two quick set-ups in a row: 30 s (rounded to 5)', less.setupSeconds === 30, less);
-  check('v1.18 set-up never under 10 s or over 5 min', learnSetup([su('less', 2), su('less', 3)], 60, cfg).setupSeconds === 10 && learnSetup([su('more', 900), su('more', 900)], 60, cfg).setupSeconds === 300);
+  check('v1.18 set-up never under 10 s or over 2 min (5 min before v1.39.3)', learnSetup([su('less', 2), su('less', 3)], 60, cfg).setupSeconds === 10 && learnSetup([su('more', 900), su('more', 900)], 60, cfg).setupSeconds === 120);
 }
 
 console.log('v1.18 pacing: from saved sessions');
@@ -974,7 +974,7 @@ console.log('v1.18 pacing: from saved sessions');
   check('v1.18 the calf raise is not shortened, however fast it was done', one.calf_raise && one.calf_raise.repSeconds === undefined && one.calf_raise.nudge === 1, one.calf_raise);
   check('v1.18 one slow set-up is not enough to change the front squat set-up', !one.front_squat || one.front_squat.setupSeconds === undefined, one.front_squat);
   const both = learnPacing({ sessions: [sesB, sesA], plan, rules, settings });
-  check('v1.18 two sessions in a row (in any order): front squat set-up 1:00 to 2:30', both.front_squat.setupSeconds === 150 && both.front_squat.defaultSetup === 60, both.front_squat);
+  check('v1.18 two sessions in a row (in any order): front squat set-up 1:00 to 2:00, the most it learns since v1.39.3', both.front_squat.setupSeconds === 120 && both.front_squat.defaultSetup === 60, both.front_squat);
   check('v1.18 Settings off: nothing is learned', Object.keys(learnPacing({ sessions: [sesA, sesB], plan, rules, settings: { ...settings, adaptTiming: false } })).length === 0);
   const since = learnPacing({ sessions: [sesA, sesB], plan, rules, settings: { ...settings, pacingSince: '2026-11-25T00:00:00.000Z' } });
   check('v1.18 Start over forgets the sessions before it', !since.lateral_raise && !since.db_row && (!since.front_squat || since.front_squat.setupSeconds === undefined), since);
@@ -989,7 +989,7 @@ console.log('v1.18 pacing: from saved sessions');
   const line = id => (lines.find(l => l.exerciseId === id) || {}).text;
   check('v1.18 start page: lateral raise sets get 36 s, the plan gives 50', line('lateral_raise') === 'sets get 36 s (the plan\'s tempo gives 50 s)', lines);
   check('v1.18 start page: the row gets 108 s, the plan gives 83', line('db_row') === 'sets get 108 s (the plan\'s tempo gives 83 s)', lines);
-  check('v1.18 start page: front squat set-up 2:30, was 1:00', line('front_squat') === 'set-up 2:30 (was 1:00)', lines);
+  check('v1.18 start page: front squat set-up 2:00, was 1:00', line('front_squat') === 'set-up 2:00 (was 1:00)', lines);
   check('v1.18 start page: lifts that did not change are not listed', lines.length === 3 && pacingLines(plain, plain).length === 0, lines.map(l => l.exerciseId));
 }
 
@@ -2770,7 +2770,7 @@ console.log('\nv1.33.0: interval paces from the fast parts, run check-ins, last 
     sess('2026-12-07', [rec('oh_tri_ext', 'd', { plan: 115, setup: 115, took: 115, paused: 0, by: 'timer' }), rec('ab_wheel', 'd2', { plan: 15, setup: 15, took: 45, paused: 0, by: 'timer', ext: 30 })]),
     sess('2026-12-14', [rec('oh_tri_ext', 'e', { plan: 115, setup: 115, took: 115, paused: 0, by: 'timer' })])
   ];
-  const oldRules = { ...rules, pacing: { ...rules.pacing, setup: { ...rules.pacing.setup, dropOldTaps: false } } };
+  const oldRules = { ...rules, pacing: { ...rules.pacing, setup: { ...rules.pacing.setup, dropOldTaps: false, maxSeconds: 300 } } };
   const now = learnPacing({ sessions: hist, plan, rules, settings: {} });
   const was = learnPacing({ sessions: hist, plan, rules: oldRules, settings: {} });
   check('setupStartsItself: dumbbells, machines and the ab wheel start by themselves; barbells wait; Settings off means all do', setupStartsItself(rules, plan.exercises.oh_tri_ext) && setupStartsItself(rules, plan.exercises.ab_wheel) && !setupStartsItself(rules, plan.exercises.rdl) && setupStartsItself(rules, plan.exercises.rdl, { confirmSetup: false }));
@@ -3379,6 +3379,25 @@ console.log('\nv1.39.1: the triceps extension in 10s, and pounds compared on a s
   const opened = { ...before, id: 'c', date: '2026-12-20', startedAt: '2026-12-20T01:00:00Z', sets: [{ exerciseId: 'back_squat', done: false, skipped: true, weight: null, reps: null }] };
   const list = [noEngine, opened, { ...before, id: 'd', sessionId: 'lift2', startedAt: '2026-12-21T01:00:00Z' }, { ...before, id: 'e', catchUp: true, startedAt: '2026-12-22T01:00:00Z' }, before];
   check('last time is the same lift with weight on it: not one opened and closed, another lift or a catch-up', lastSame(list, noEngine).id === 'a' && lastSame([...list].reverse(), noEngine).id === 'a' && lastSame(list, before) === null);
+}
+
+console.log('v1.39.3: set-up time stops at 2:00, the row test shows no minute count');
+{
+  // his front squat: Dec 2 (tap at 5:49) and Dec 11 (2:41) had taught 3:55
+  const day = (date, tap) => ({ id: date, sessionId: 'lift3', date, startedAt: `${date}T23:00:00Z`, sets: [{ exerciseId: 'front_squat', setIndex: 1, done: true, weight: 155, reps: 5, target: { weight: 155, reps: 5 }, at: `${date}T23:30:00Z`, lead: { plan: 60, setup: 60, took: tap + 2, paused: 0, by: 'tap', tap } }] });
+  const his = [day('2026-12-02', 348.7), day('2026-12-11', 160.8)];
+  const was = { ...rules, pacing: { ...rules.pacing, setup: { ...rules.pacing.setup, maxSeconds: 300 } } };
+  const learned = (r, more = []) => learnPacing({ sessions: [...his, ...more], plan, rules: r, settings }).front_squat.setupSeconds;
+  check('the front squat gets 2:00 to set up (3:55 before)', learned(rules) === 120 && learned(was) === 235, [learned(rules), learned(was)]);
+  const slowAgain = { ...day('2026-12-25', 200) }; slowAgain.sets[0].lead = { plan: 120, setup: 120, took: 202, paused: 0, by: 'tap', tap: 200 };
+  check('... and stays there after another slow one', learned(rules, [slowAgain]) === 120);
+  check('no exercise in the plan asks for more set-up than the app may learn', Object.values(plan.exercises).every(e => !e.setupSeconds || e.setupSeconds <= rules.pacing.setup.maxSeconds));
+  const lead = buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 6, targets, pacing: learnPacing({ sessions: his, plan, rules, settings }) }).steps.find(s => s.setupExercise === 'front_squat');
+  check('... on the countdown in the workout too', lead.setupSeconds === 120, lead);
+  const row = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 12, targets }).steps.filter(s => s.blockType === 'emom' && s.kind === 'timed');
+  check('week 12: the 2,000 m row is one step with no minutes to count', row.length === 1 && row[0].seconds === 600 && row[0].setCount == null, row);
+  const src = readFileSync(new URL('../js/player.js', import.meta.url), 'utf8');
+  check('... so both screens that count minutes ask first', (src.match(/`Minute \$\{/g) || []).length === 2 && (src.match(/emom && [xs]\.setCount \? `Minute/g) || []).length === 2);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
