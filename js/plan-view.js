@@ -14,6 +14,7 @@ import { nextNumbers, nextWeekOf, vsLast } from './lift-goal.js';
 import { openLiftDetail } from './lift-detail.js';
 import { fmtWeight, fmtDate, repsText, weekNumber, phaseForWeek, parseISODate, toISODate, heightOf } from './data.js';
 import { TAGS, thread } from './coach.js';
+import { nextLift, liftDone, liftDoneOn } from './catchup.js';
 import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
 import { stationFor, emomMinutesFor, extraFor } from './builder.js';
@@ -371,19 +372,7 @@ if (typeof window !== 'undefined' && window.matchMedia) {
   window.matchMedia(WIDE).addEventListener('change', () => { if (last && last.view.querySelector('.plan-cols, .plan-tabs')) renderPlan(...last.args); });
 }
 
-/** The next lift day from today whose session is not logged yet: { id, iso }, or null. */
-function nextLift(plan, settings, sessions, today) {
-  for (let i = 0; i < 8; i++) {
-    const d = new Date(today); d.setDate(d.getDate() + i);
-    const id = plan.calendar[String(d.getDay())];
-    const s = id && plan.sessions.find(x => x.id === id);
-    const w = weekNumber(d, settings.startDate);
-    if (s && w >= 1 && !sessions.some(x => x.sessionId === id && x.week === w)) return { id, iso: toISODate(d) };
-  }
-  return null;
-}
-
-/** The session the phone's Sessions tab opens on: the next lift day from today whose session is not logged yet. */
+/** The session the phone's Sessions tab opens on: the next lift to do (catchup.js nextLift, as on Home). */
 export function nextSessionId(plan, settings, sessions, today) {
   const n = nextLift(plan, settings, sessions, today);
   return n ? n.id : plan.sessions[0].id;
@@ -425,15 +414,20 @@ export function weekItems(data, week, today) {
   return out;
 }
 
-/** What the page leads with: today's lift or run if it is not logged yet, otherwise the next lift. */
+/**
+ * What the page leads with: today's lift or run if it is not logged yet, otherwise the next lift. v1.39.4: the same lift
+ * as Home on swapped days, so not the planned one once he has lifted today, and one moved here from another day.
+ */
 function upNext(data, items, today) {
   const { plan, settings, sessions } = data;
   const todayIso = toISODate(today);
   const t = items.find(x => x.status === 'today');
-  if (t) return { item: t, tag: `Today · ${fmtDate(todayIso)}` };
+  if (t && !(t.kind === 'lift' && liftDoneOn(plan, sessions, today))) return { item: t, tag: `Today · ${fmtDate(todayIso)}` };
   const n = nextLift(plan, settings, sessions, today);
   if (!n) return null;
-  const item = items.find(x => x.kind === 'lift' && x.id === n.id && x.iso === n.iso) || { kind: 'lift', id: n.id, iso: n.iso, lift: plan.sessions.find(s => s.id === n.id) };
+  // its own line in this week's list, also when it moved here from another day; next week's lift has none
+  const thisWeek = weekNumber(parseISODate(n.iso), settings.startDate) === weekNumber(today, settings.startDate);
+  const item = (thisWeek && items.find(x => x.kind === 'lift' && x.id === n.id)) || { kind: 'lift', id: n.id, iso: n.iso, lift: plan.sessions.find(s => s.id === n.id) };
   return { item, tag: `${n.iso === todayIso ? 'Today' : 'Next'} · ${fmtDate(n.iso)}` };
 }
 
@@ -448,16 +442,17 @@ function runPanel(data, r) {
 
 /**
  * Change 2: whatever this week has not logged, with the days it still fits. A run goes by rules.runSchedule (as on
- * Home); a lift by the free days left, where Home offers a catch-up. One button to the page where it is done.
+ * Home); a lift by the free days left, where Home offers a catch-up, and the lift days whose own lift is done (v1.39.4:
+ * swapped days, where Home offers it). One button to the page where it is done.
  */
 function missedCard(data, items, week, today, opts) {
-  const { plan, rules, settings } = data;
+  const { plan, rules, settings, sessions } = data;
   const missed = items.filter(x => x.status === 'missed');
   if (!missed.length) return null;
   const todayIso = toISODate(today);
   const { start } = weekRange(settings, week);
   const free = DAYS.map(([dow], i) => { const d = parseISODate(start); d.setDate(d.getDate() + i); return { dow: Number(dow), iso: toISODate(d) }; })
-    .filter(x => !plan.calendar[String(x.dow)] && x.iso >= todayIso);
+    .filter(x => x.iso >= todayIso && (!plan.calendar[String(x.dow)] || liftDone(sessions, plan.calendar[String(x.dow)], week)) && !(x.iso === todayIso && liftDoneOn(plan, sessions, today)));
   return el('div', { class: 'card plan-missed', id: 'plan-missed', role: 'status' }, missed.map(x => {
     const days = x.kind === 'run'
       ? openRunDays({ plan, rules, settings, runId: x.id, week, today }).map(d => (d.today ? 'today' : d.name))
