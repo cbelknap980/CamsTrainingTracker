@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.23",
+  "rulesVersion": "1.24",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
     "default": 5,
@@ -176,23 +176,8 @@
     "bigPlateLb": 45,
     "easyPlatesLb": [5, 10, 15, 25, 35]
   },
-  "trim": {
-    "description": "Trim to fit, applied in order when the projected finish is past the cap. Cameron confirms before it applies. v1.38.0: finisherRounds takes the arm finisher's rounds before any Engine round.",
-    "order": [
-      "rests",
-      "finisherRounds"
-    ],
-    "ifTimeDescription": "v1.27.0 (Cameron, Dec 2: \"dont add extra workout to time\"): the optional Extra is not part of the session's time, so cutting it saves nothing and ifTime is out of the order. Its rests are never shortened either.",
-    "restCutFraction": 0.25,
-    "minRestSeconds": 30,
-    "minFinisherRounds": 1,
-    "neverTrim": [
-      "stretch",
-      "warmup"
-    ]
-  },
   "shortOnTime": {
-    "description": "v1.28.0 (Cameron, Dec 4: \"Make sure to always offer a trim feature or fast workout feature when I have limited time\"). Before a workout the start page offers the time he has (every 5 min between the full session and the fastest version, then Fastest); during one the menu and a scissors chip by the clock always offer Short on time, with Back on plan (Trim to fit) first when he is behind. What is left is fitted to the time by cutting in this order and stopping once it fits. The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed, as Trim to fit does, so they are not logged, are never judged by progression; a shortened session that is finished is complete. Since v1.37.0 the session keeps what was cut (record.cut) and the catch-up list offers it (rules.catchUp). v1.38.0 (Cameron, Dec 23, on the Engine: \"Yes, I can protect it\"): the Engine is halved, then left out, only after the accessories and the arm rounds have given what they can.",
+    "description": "v1.39.0 (Cameron, Dec 23: \"Lets make the trim feature more intuitive. ... today i want to cut engine, i should have that option and then it shows how much that saves\"): Trim, on the start page and in the workout, lists what he can cut from here with the minutes each saves, and he ticks the parts himself: the Engine (all of it or down to half), the stretch, finisher rounds (down to none), one set off every smaller lift with 3 or more, shorter rests (js/trim.js). Or he picks a time (every 5 min between the full session and the fastest version) and the app ticks the cuts, in the order below, stopping once it fits; when he is behind, the first choice is Back on plan (it replaces Trim to fit and its own rules.trim). The warm-up, ramp-ups and every main-lift work set always stay. Cut steps are removed, so they are not logged and never judged by progression; a shortened session that is finished is complete, and the catch-up list offers what was cut (rules.catchUp). v1.28.0 (Cameron, Dec 4: \"Make sure to always offer a trim feature or fast workout feature when I have limited time\") made it always on offer. v1.38.0 (Cameron, Dec 23, on the Engine: \"Yes, I can protect it\"): when the app picks, the Engine is halved, then left out, only after the smaller lifts and the arm rounds have given what they can.",
     "order": ["extra", "rests", "stretch", "finisherRound", "accessorySets", "finisherRounds", "engineHalf", "engine"],
     "restCutFraction": 0.33,
     "minRestSeconds": 45,

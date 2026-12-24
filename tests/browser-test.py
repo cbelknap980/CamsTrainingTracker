@@ -104,9 +104,15 @@ def run_session(page, start_selector, baseline_weights, shots_prefix, skip_rests
             if tb.is_visible():
                 tb.click(); page.wait_for_selector('.modal .sheet')
                 page.screenshot(path=f'{SHOTS}/{shots_prefix}-trim-preview.png')
-                notes = page.locator('.modal .lines li').all_inner_texts()
-                check(f'{shots_prefix}: trim preview lists cuts', len(notes) >= 1, notes)
-                page.click('.modal .btn.primary'); page.wait_for_timeout(200)
+                rows = page.locator('#trim-sheet .trim-what b').all_inner_texts()
+                check(f'{shots_prefix}: the trim sheet lists what can go, each with its minutes', len(rows) >= 2 and page.locator('#trim-sheet .trim-saves').count() == len(rows), rows)
+                first = page.locator('#trim-sheet .trim-opt').first
+                check(f'{shots_prefix}: behind, it offers Back on plan first', first.inner_text().startswith('Back on plan'), page.locator('#trim-sheet .trim-opt').all_inner_texts())
+                first.click(); page.wait_for_timeout(50)
+                check(f'{shots_prefix}: Back on plan ticks the cuts', page.locator('#trim-sheet .trim-row[aria-checked="true"]').count() >= 1 and page.locator('#trim-apply').is_enabled())
+                stretch = page.locator('#trim-sheet .trim-row[data-id="stretch"][aria-checked="true"]')
+                if stretch.count(): stretch.click()   # he keeps the stretch: its Ready tap is checked at the end
+                page.click('#trim-apply'); page.wait_for_timeout(200)
                 trimmed = True
         if kind.startswith('baseline') or kind.startswith('retest'):
             w = baseline_weights.get(name, 135)
@@ -381,7 +387,7 @@ with sync_playwright() as p:
     check('architecture draws 24 boxes (v1.18 adds Pacing, v1.18.3 the Plan tab, v1.20 Nutrition, v1.29.0 Engine targets, v1.31.0 the home core session and its data)', page.locator('.arch-svg g[data-part]').count() == 24 and page.locator('.arch-svg g[data-part="core"]').count() == 1 and page.locator('.arch-svg g[data-part="pacing"]').count() == 1 and page.locator('.arch-svg g[data-part="plantab"]').count() == 1, page.locator('.arch-svg g[data-part]').count())
     page.fill('input[type="search"]', 'trim'); page.wait_for_timeout(100)
     check('search "trim" highlights Player and Rules', page.locator('.arch-svg .box.hit').count() >= 2, page.locator('.arch-svg .box.hit').count())
-    check('search filters the part list', page.locator('.arch-part').count() <= 4, page.locator('.arch-part').count())
+    check('search filters the part list', page.locator('.arch-part').count() <= 6, page.locator('.arch-part').count())
     page.screenshot(path=f'{SHOTS}/architecture-search.png', full_page=True)
 
     # ---- Export Excel + backup download ----

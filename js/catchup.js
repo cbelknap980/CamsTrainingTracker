@@ -262,7 +262,7 @@ export function owedSize(owed) {
 /** The Engine as a block to make up: the stations of the week it was cut from and only the minutes still owed. */
 function engineBlockFor(plan, l) {
   const src = plan.sessions.find(s => s.id === l.id).blocks.find(b => b.id === l.engine.blockId);
-  return { ...src, id: `${l.id}:${src.id}`, forWeek: l.week, onlyMinutes: l.engine.test ? null : l.engine.minutes, minutes: l.engine.minutes, makesUp: { lift: l.id, week: l.week } };
+  return { ...src, id: `${l.id}:${src.id}`, forWeek: l.week, onlyMinutes: l.engine.test ? null : l.engine.minutes, minutes: l.engine.minutes, makesUp: { lift: l.id, week: l.week }, ...(l.date ? { fromDay: DAYS[new Date(dayNumber(l.date) * 86400000).getUTCDay()] } : {}) };
 }
 
 /**
@@ -328,13 +328,13 @@ export function ranIntervals({ plan, runs, today }) {
 /**
  * "This should be added next time": the Engine to put on the end of this lift, or null. { lift, from: 'Monday', minutes,
  * on, why }: on = added unless he takes it off; not on the day of the interval run, since the two are the same kind of
- * hard. A tap on the start page changes it either way.
+ * hard. Trim on the start page changes it either way.
  */
 export function engineAddOn({ plan, session, owed, runs, today }) {
   const lift = engineToAdd(session, owed);
   if (!lift) return null;
   const ran = ranIntervals({ plan, runs, today });
-  return { lift, from: lift.date === isoOf(today) ? 'today' : DAYS[new Date(dayNumber(lift.date) * 86400000).getUTCDay()], minutes: lift.engine.minutes, on: !ran, why: ran ? 'You ran intervals today, so it is left out unless you add it.' : null };
+  return { lift, from: lift.date === isoOf(today) ? 'today' : DAYS[new Date(dayNumber(lift.date) * 86400000).getUTCDay()], minutes: lift.engine.minutes, on: !ran, why: ran ? 'You ran intervals today, so it is left out unless you untick it.' : null };
 }
 
 /** v1.37.0: a plan session with an owed Engine after its own work, before the Extra and the stretch. */

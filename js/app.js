@@ -1,7 +1,9 @@
 // app.js - app shell: boot, tabs, Home, Progress (with the log since v1.9), Plan, Runs, Settings, and the start/resume/summary flow.
 
 import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, pairText, weightWithPair, roundEst, snapLoad } from './data.js';
-import { buildTimeline, lastResults, shortOptions } from './builder.js';
+import { buildTimeline, lastResults, workLeft } from './builder.js';
+import { applyCuts, cutChoices, cutsWork, shortOptions } from './trim.js';
+import { openTrimSheet, timePresets } from './trim-view.js';
 import { icon } from './icons.js';
 import { Player, playTones } from './player.js';
 import { learnPacing, pacingLines, pacingConfig } from './pacing.js';
@@ -463,7 +465,7 @@ async function renderHome() {
     if (!primary) card.appendChild(small(`For your next Slack day, ${slack.join(' or ')}.${engineToday ? ' The Engine is also on the end of today\'s lift.' : owed.engineMinutes ? ' Your next lift adds the Engine at the end if you have not made it up by then.' : ''}`));
     else if (owed.engineMinutes) card.appendChild(small('If you leave it, your next lift adds the Engine at the end.'));
     const h = card.querySelector('h3');
-    if (h) h.appendChild(infoBtn('Catch-up', ['What you trim, skip or do not reach lands here, the Engine included, and so does a lift whose day passed. A catch-up session runs just that work.', `It stays for ${(D.rules.catchUp || {}).keepDays || 7} days, or until you do the lift again, so it never piles up. The lighter week and the retest start clean.`, 'An Engine is also added to the end of your next lift that has none. One tap on the start page leaves it out.', 'The stretch is not owed; a catch-up ends with one.']));
+    if (h) h.appendChild(infoBtn('Catch-up', ['What you trim, skip or do not reach lands here, the Engine included, and so does a lift whose day passed. A catch-up session runs just that work.', `It stays for ${(D.rules.catchUp || {}).keepDays || 7} days, or until you do the lift again, so it never piles up. The lighter week and the retest start clean.`, 'An Engine is also added to the end of your next lift that has none. Trim on the start page leaves it out.', 'The stretch is not owed; a catch-up ends with one.']));
   };
 
   // v1.37.0: his way off the list; the log keeps what was dropped
@@ -878,13 +880,14 @@ async function previewSession(sessionRef, week) {
   // v1.8: a session id from the plan, or a session object (the catch-up session is built on the fly)
   const own = typeof sessionRef === 'string' ? sessionById(D.plan, sessionRef) : sessionRef;
   // v1.37.0 (Cameron, Dec 21: "i skipped engine last workout, this should be added next time"): an Engine still owed goes
-  // on the end of this lift when it has none of its own, unless he leaves it out here
+  // on the end of this lift when it has none of its own. v1.39.0: leaving it out is a cut like any other, in the Trim sheet
   const today = new Date();
   const addOn = !own.catchUp && week === weekNumber(today, settings.startDate)
     ? engineAddOn({ plan: D.plan, session: own, owed: owedNow({ plan: D.plan, rules: D.rules, sessions, week, today, clearedAt: settings.catchUpClearedAt }), runs: await getRuns(), today }) : null;
-  let added = !!(addOn && addOn.on);
-  const sessionFor = () => (added ? withOwedEngine(D.plan, own, addOn.lift) : own);
-  let session = sessionFor();
+  const session = addOn ? withOwedEngine(D.plan, own, addOn.lift) : own;
+  // v1.39.0: what he cuts today (trim.js). An owed Engine on the day of the interval run starts out cut
+  const owedId = addOn ? `engine:${addOn.lift.id}:${addOn.lift.engine.blockId}` : null;
+  let cuts = addOn && !addOn.on ? { [owedId]: 'all' } : {};
   const phase = phaseForWeek(D.plan, week);
   const weights = {};   // exerciseId -> weight for today (typed, saved target, or estimate)
   const estimated = {}; // exerciseId -> true while the number is still the app's estimate
@@ -903,17 +906,11 @@ async function previewSession(sessionRef, week) {
     else { const est = estimateStart(D.rules, st.exerciseId, targets, settings, ex); weights[st.exerciseId] = est; if (est != null) estimated[st.exerciseId] = true; }
   }
 
-  // v1.28.0 (Cameron, Dec 4: "always offer a trim feature or fast workout feature when I have limited time"): the
-  // time he has, picked here; null = the whole session
-  let shortPick = null;
   const paint = () => {
-    tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), pacing, engine });
-    const fullTl = tl;
-    // v1.37.0: a catch-up is short already, so a version with nothing owed left in it is not offered
-    const shorts = shortOptions({ steps: fullTl.steps, rules: D.rules, plan: D.plan }).filter(o => !session.catchUp || workOf(o.res.steps).some(w => w.kind !== 'stretch'));
-    const chosen = shortPick != null ? shorts.find(o => o.minutes === shortPick) : null;
-    if (!chosen) shortPick = null;
-    else tl = shortTimeline(fullTl, chosen);
+    const env = { targets: withWeights(), pacing, engine };
+    const fullTl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, ...env });
+    // the workout he starts: without the owed Engine when that is cut, then the other cuts
+    tl = cutTimeline({ own, session, owedId, settings, week, env, cuts });
     // what the learned times change, against the same session built from the rules alone
     const paceLines = Object.keys(pacing).length ? pacingLines(buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets: withWeights(), engine }), tl) : [];
     const y = window.scrollY;
@@ -926,37 +923,14 @@ async function previewSession(sessionRef, week) {
       el('ul', { class: 'hero-facts' }, [
         el('li', {}, [el('b', {}, fmtMinutes(tl.plannedSeconds))]),
         el('li', {}, ['done by', el('b', {}, fmtTime(finish))]),
-        chosen ? el('li', { id: 'short-tag' }, 'short version') : null
+        tl.short && cutsWork(tl.short.cuts) ? el('li', { id: 'short-tag' }, `trimmed ${Math.round(tl.short.fullSeconds / 60) - Math.round(tl.plannedSeconds / 60)} min`) : null
       ]),
+      trimBlock(fullTl),
       session.goal ? el('p', { class: 'hero-lead' }, session.goal) : null,
       phase.note ? el('p', { class: 'hero-note', style: 'margin:0' }, phase.note) : null
     ]));
 
     view.appendChild(targetsToday(tl, weights, estimated, lastTime));
-    if (addOn) {
-      const pick = (on, label) => el('button', { type: 'button', class: 'tag-btn' + (added === on ? ' on' : ''), 'aria-pressed': String(added === on), 'data-addon': on ? 'add' : 'leave', onclick: () => { added = on; session = sessionFor(); paint(); } }, label);
-      const title = addOnName(addOn);
-      view.appendChild(el('div', { class: 'card', id: 'addon-card' }, [
-        el('h3', {}, 'Left over'),
-        el('p', { style: 'margin:0 0 10px' }, [el('b', {}, `${title[0].toUpperCase()}${title.slice(1)}, ${addOn.minutes} min. `), addOn.why || (added ? 'It is added at the end of today.' : 'It stays on the catch-up list.')]),
-        el('div', { class: 'short-opts' }, [pick(true, 'Add it'), pick(false, 'Not today')])
-      ]));
-    }
-    // v1.28.0 (under Targets today, which stays right under the title): Short on time? The whole session or a shorter one, by the minutes each takes
-    if (shorts.length) {
-      const pickBtn = (minutes, label) => el('button', { type: 'button', class: 'tag-btn short-opt' + (shortPick === minutes ? ' on' : ''), 'aria-pressed': String(shortPick === minutes), 'data-min': minutes == null ? 'full' : String(minutes),
-        onclick: () => { shortPick = minutes; paint(); } }, label);
-      view.appendChild(el('div', { class: 'card', id: 'short-card' }, [
-        el('h3', {}, ['Short on time?', infoBtn('Short on time', shortHelp())]),
-        el('div', { class: 'short-opts' }, [
-          pickBtn(null, `Full · ${fmtMinutes(fullTl.plannedSeconds)}`),
-          ...shorts.map(o => pickBtn(o.minutes, o.fastest ? `Fastest · ${o.minutes} min` : `${o.minutes} min`))
-        ]),
-        chosen
-          ? el('ul', { class: 'lines short-lines' }, chosen.res.notes.map(n => el('li', {}, n)))
-          : el('p', { class: 'muted short-hint' }, 'Pick the time you have. The main lifts and the warm-up stay whole; the rest gets shorter. You can also trim during the workout.')
-      ]));
-    }
     if (paceLines.length) {
       view.appendChild(el('div', { class: 'card', id: 'pacing-note' }, [
         el('h3', {}, ['Times set from your pace', infoBtn('Times set from your pace', pacingHelp())]),
@@ -1031,12 +1005,36 @@ async function previewSession(sessionRef, week) {
           const t = targets[id];
           if (t && t.weight != null && t.weight !== w) await setTarget(id, { weight: w, source: 'you', flagged: ownTargetFlagged({ rules: D.rules, plan: D.plan, settings: await getSettings(), exerciseId: id, before: t, weight: w, reps: t.reps }), updated: new Date().toISOString() });
         }
-        startSession(session, week, withWeights(), shortPick);
-      } }, shortPick != null ? `Start the ${shortPick} min version` : 'Start workout'),
+        startSession({ own, session, owedId, cuts }, week, withWeights());
+      } }, tl.short ? `Start the ${Math.round(tl.plannedSeconds / 60)} min version` : 'Start workout'),
       el('button', { class: 'btn ghost', onclick: () => transition(() => showTab('home'), 'back') }, 'Back')
     ]));
     // a typed weight repaints in place, so the page stays where it was
     window.scrollTo(0, y);
+  };
+  /**
+   * v1.39.0 (Cameron, Dec 23: "today i want to cut engine, i should have that option and then it shows how much that
+   * saves"): right under the minutes, what is in them that he may not expect (an Engine from another day), what he has
+   * cut, and Trim, which opens the same sheet as the scissors in the workout.
+   */
+  const trimBlock = fullTl => {
+    const steps = fullTl.steps;
+    const choices = cutChoices({ steps, rules: D.rules, plan: D.plan });
+    if (!choices.length) return null;
+    const run = c => applyCuts({ steps, cuts: c, rules: D.rules, plan: D.plan });
+    // a catch-up is short already: a version with nothing owed left in it is not offered (v1.37.0)
+    const leavesWork = c => { const left = run(c).steps; return session.catchUp ? workOf(left).some(w => w.kind !== 'stretch') : workLeft(left.filter(st => st.blockType !== 'warmup')); };
+    const open = () => openTrimSheet({ choices, cuts, leavesWork, secondsWith: c => run(c).remainingSeconds, finishAt: seconds => Date.now() + seconds * 1000,
+      presets: timePresets(shortOptions({ steps, rules: D.rules, plan: D.plan }).filter(o => leavesWork(o.res.cuts)), fullTl.plannedSeconds),
+      onApply: c => { cuts = c; paint(); } });
+    const lines = Object.keys(cuts).length ? run(cuts).lines : [];
+    const owedIn = addOn && !cuts[owedId];
+    return el('div', { id: 'trim-block' }, [
+      owedIn ? el('p', { class: 'hero-note', id: 'owed-in' }, `${addOnName(addOn)} is added at the end: ${addOn.minutes} of these minutes.`) : null,
+      lines.length ? el('ul', { class: 'lines trim-lines' }, lines.map(l => el('li', {}, l.replace(/ \(saves \d+ min\)$/, '')))) : null,
+      addOn && !owedIn ? el('p', { class: 'hero-note', id: 'owed-why' }, addOn.why || (cuts[owedId] === 'half' ? 'The rest stays on your catch-up list.' : 'It stays on your catch-up list.')) : null,
+      el('button', { type: 'button', class: 'btn trim-open', id: 'trim-open', onclick: open }, [icon('scissors'), lines.length ? 'Change what is cut' : 'Trim: pick what to cut'])
+    ]);
   };
   // v1.14: the Start card grows into this page (a view transition); Back on the phone returns Home
   onBack('page', () => transition(() => showTab('home'), 'back'));
@@ -1092,21 +1090,22 @@ function pacingHelp() {
   return [`When you end a set early with Done ${word(c.inARow)} sets in a row, the app gives that lift less time. When you have to add time or pause ${word(c.inARow)} sets in a row, it gives it more.`, `Set-up time before a lift changes the same way after ${word(c.setup.inARow)} sessions in a row.`, 'Rest times never change by themselves: they are part of the training plan. Lifts with a set tempo (the calf raise) are never shortened.', 'Settings has the switch, and a button to forget what was learned.'];
 }
 
-/** v1.28.0: a timeline cut to one of shortOptions' versions; its plan is the shorter time. */
-function shortTimeline(tl, o) {
-  // v1.35.0: fullSteps, the whole session, so Undo trim in the workout can bring it back
-  return { ...tl, steps: o.res.steps, plannedSeconds: o.res.remainingSeconds, fullSteps: tl.steps, short: { minutes: o.minutes, fullSeconds: tl.plannedSeconds, notes: o.res.notes } };
-}
-/** v1.28.0: what Short on time cuts, in order, in words. */
-function shortHelp() {
-  return ['It cuts the cheapest things first and stops as soon as the workout fits:',
-    '1. The optional Extra. 2. Rests: accessories lose a third (45 s at least); a rest before a main lift keeps 2 min or more. 3. The stretch moves to home. 4. One finisher round. 5. The last set of each accessory (2 always stay). 6. The finisher down to one round. 7. The Engine to half, then the Engine.',
-    'The warm-up, ramp-ups and every main-lift set always stay. What is cut goes on your catch-up list and does not move a target. A short version you finish counts as a complete workout.',
-    'Why: time-efficient training keeps the big lifts and trims sets and rest elsewhere (Iversen 2021); even a single hard set keeps strength rising (Androulakis-Korakakis 2020); main lifts do better with 2 min or more of rest (Schoenfeld 2016); a cool-down does not speed recovery (Van Hooren and Peake 2018).'];
+/**
+ * v1.39.0: the workout with his cuts, ready to run. An owed Engine that he leaves out (owedId cut whole) is never put on
+ * the lift, so the day still counts as its whole self and the Engine stays on the catch-up list. With other cuts the
+ * plan is the shorter time, and fullSteps keeps the whole session so that the trim can be undone in the workout.
+ */
+function cutTimeline({ own, session, owedId, settings, week, env, cuts }) {
+  const noOwed = !!owedId && cuts[owedId] === 'all';
+  const tl = buildTimeline({ plan: D.plan, rules: D.rules, settings, session: noOwed ? own : session, week, ...env });
+  const rest = Object.fromEntries(Object.entries(cuts).filter(([id]) => !(noOwed && id === owedId)));
+  if (!Object.keys(rest).length) return tl;
+  const res = applyCuts({ steps: tl.steps, cuts: rest, rules: D.rules, plan: D.plan });
+  return { ...tl, steps: res.steps, plannedSeconds: res.remainingSeconds, fullSteps: tl.steps, short: { minutes: Math.round(res.remainingSeconds / 60), fullSeconds: tl.plannedSeconds, notes: res.lines, cuts: rest } };
 }
 
 // ---- Session flow ----
-async function startSession(session, week, targetsForToday, shortMinutes) {
+async function startSession({ own, session, owedId, cuts }, week, targetsForToday) {
   const settings = await getSettings();
   const targets = targetsForToday || await getTargets();
   const sessions = await getSessions();
@@ -1115,13 +1114,7 @@ async function startSession(session, week, targetsForToday, shortMinutes) {
   const pacing = learnPacing({ sessions, plan: D.plan, rules: D.rules, settings });
   // v1.29.0: the Engine's targets this week, from his last Engine
   const engine = engineTargets({ plan: D.plan, rules: D.rules, sessions, week });
-  let timeline = buildTimeline({ plan: D.plan, rules: D.rules, settings, session, week, targets, history, pacing, engine });
-  // v1.28.0: the short version picked on the start page (the same cuts the page listed)
-  if (shortMinutes != null) {
-    const opts = shortOptions({ steps: timeline.steps, rules: D.rules, plan: D.plan });
-    const o = opts.find(x => x.minutes === shortMinutes) || opts.filter(x => x.minutes <= shortMinutes)[0] || opts[opts.length - 1];
-    if (o) timeline = shortTimeline(timeline, o);
-  }
+  const timeline = cutTimeline({ own, session, owedId, settings, week, cuts, env: { targets, history, pacing, engine } });
   await askNotificationPermission(settings);
   player = new Player({ timeline, plan: D.plan, rules: D.rules, settings, targets, container: view, onFinish: onSessionFinished, sessions, pacing, onLiftPlan: openWorkoutLiftPlan });
   transition(() => { window.scrollTo(0, 0); player.start(); }, 'fwd');
