@@ -1,7 +1,7 @@
 {
-  "rulesVersion": "1.24",
+  "rulesVersion": "1.25",
   "increments": {
-    "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else.",
+    "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else. v1.39.1: an exercise with stepLb in plan.json steps by that instead (the overhead triceps extension: 10).",
     "default": 5,
     "byExercise": {
       "strict_press": 5,
@@ -381,7 +381,7 @@
     }
   },
   "loads": {
-    "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb. How is 248lb or 242lbs friendly\"): every weight the app asks for lands on a stepLb grid (barbell, machine, cable and added pull-up weight in total; dumbbells per hand), the nearest one, the lighter on a tie; and every estimated max it shows is rounded to estimateStepLb.",
+    "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb. How is 248lb or 242lbs friendly\"): every weight the app asks for lands on a stepLb grid (barbell, machine, cable and added pull-up weight in total; dumbbells per hand; an exercise's own stepLb in plan.json wins), the nearest one, the lighter on a tie; and every estimated max it shows is rounded to estimateStepLb.",
     "stepLb": 5,
     "estimateStepLb": 5
   },

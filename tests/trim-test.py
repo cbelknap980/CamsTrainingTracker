@@ -25,7 +25,10 @@ DATA = {'app': 'CamsTrainingTracker', 'appVersion': '1.28.0', 'pairTotals': 'non
         'targets': {'strict_press': {'weight': 105, 'reps': 5}, 'weighted_pullup': {'weight': 35, 'reps': 5}, 'incline_db_press': {'weight': 110, 'reps': 8},
                     'cs_row': {'weight': 70, 'reps': 10}, 'lateral_raise': {'weight': 30, 'reps': 12}, 'incline_curl': {'weight': 40, 'reps': 10},
                     'oh_tri_ext': {'weight': 80, 'reps': 10}},
-        'sessions': [], 'runs': []}
+        # last week's Lift 2, whole, so a short one has something to be compared with (v1.39.1)
+        'sessions': [{'id': 'w3', 'sessionId': 'lift2', 'sessionName': 'Lift 2: Upper', 'week': 3, 'phase': {'id': 'build'}, 'date': '2026-12-02', 'startedAt': '2026-12-03T00:00:00.000Z', 'endedAt': '2026-12-03T01:00:00.000Z',
+                      'plannedSeconds': 3600, 'actualSeconds': 3600, 'status': 'complete', 'trims': [], 'whatChanged': [], 'prs': [], 'engineMinutes': 12,
+                      'sets': [{'exerciseId': 'strict_press', 'name': 'Strict press', 'setIndex': i + 1, 'blockId': 'A', 'weight': 100, 'reps': 5, 'rpe': 8, 'done': True, 'skipped': False} for i in range(4)]}], 'runs': []}
 STUB = "window.SpeechSynthesisUtterance = function (t) { this.text = t; }; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak() {} }, configurable: true });"
 
 def shot(pg, name):
@@ -151,12 +154,20 @@ try:
     pg.click('#save-session'); pg.wait_for_selector('#done-card')
     done = pg.locator('#done-card').inner_text()
     check('Session done (not ended early), marked short version; v1.37.0: what was cut is on the catch-up list', 'Session done' in done and 'short version' in done and pg.locator('#owed-note').inner_text().startswith('On your catch-up list: ') and 'Engine 12 min' in pg.locator('#owed-note').inner_text(), done[:300])
-    check('the cuts are a list, one line each, and volume is not compared with a full day', pg.locator('#done-trims li').count() >= 3 and 'Cut to fit your time' in done and 'vs last time' not in done, done[:400])
+    check('the cuts are a list, one line each', pg.locator('#done-trims li').count() >= 3 and 'Cut to fit your time' in done, done[:400])
+    lbs = lambda s: round(sum(x['weight'] * x['reps'] for x in s['sets'] if x.get('done') and not x.get('ramp') and not x.get('skipped') and x.get('weight') is not None and x.get('reps') and not x.get('holdSeconds')))
+    now = lbs(store('m.getSessions()')[0])
+    vol = pg.locator('#done-volume').inner_text() if pg.locator('#done-volume').count() else 'none'
+    check('v1.39.1: the pounds are compared with last time on a short day too, in percent and in pounds', '% vs last time' in done and vol.startswith(f'{now - 2000:,} lb more than last time, with ') and vol.endswith('(2,000 lb on Wed, Dec 2).'), (now, vol, done[:400]))
+    check('Session done fits the phone width', pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
     shot(pg, 'done')
     saved = store('m.getSessions()')
     check('saved as complete', saved[0]['status'] == 'complete' and saved[0]['short']['minutes'] > 0)
     pg.click('#summary-done'); pg.wait_for_selector('#today-card'); pg.wait_for_timeout(200)
     check('Home: the catch-up card has what the short version cut', 'Upper · ' in pg.locator('#catchup-card').inner_text() and 'Engine 12 min' in pg.locator('#catchup-card').inner_text(), pg.locator('#catchup-card').count())
+    pg.click('#tabs .tab[data-view="progress"]'); pg.click('#progress-mode [data-mode="sessions"]')
+    pg.locator('.list-item:has-text("Lift 2")').first.click(); pg.wait_for_selector('#session-volume'); pg.wait_for_timeout(100)
+    check('and the saved session on Progress says the same', pg.locator('#session-volume').inner_text() == f'{now:,} lb lifted. {vol}', pg.locator('#session-volume').inner_text())
     check('no page errors', not errors, errors)
     ctx.close(); browser.close()
 finally:

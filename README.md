@@ -20,7 +20,7 @@ Tests for the Session Builder and Progression Engine:
 node tests/run-tests.mjs
 ```
 
-Phone-sized browser checks (Playwright; each serves the repo on its own port): `tests/browser-test.py`, `sync-test.py`, `catchup-test.py`, `catchup-log-test.py` (v1.37.0: the 2:00 set-up before the incline press, a trim that cuts the Engine, the catch-up list, the Engine added to Friday, the log on Progress), `runs-test.py`, `runs-tab-test.py` (the Runs tab's goal tiles, week strip, next-run card, run rows, type colors, plan checks and blocks), `feel-test.py`, `bugfix-test.py`, `workout-test.py` (a whole Friday session at 360 x 698), `ski-test.py` (v1.38.0: box jumps by height, the ski-legs Engine and the split squat change), `trim-test.py` (v1.39.0: tick the Engine and see what it saves, the same sheet before and during the workout), `workout-tweaks-test.py` (v1.35.0: last week on the set, the finisher's first round, Undo trim, the finish tune). `runs-test.py` and `feel-test.py` share a port, so run those two one after the other.
+Phone-sized browser checks (Playwright; each serves the repo on its own port): `tests/browser-test.py`, `sync-test.py`, `catchup-test.py`, `catchup-log-test.py` (v1.37.0: the 2:00 set-up before the incline press, a trim that cuts the Engine, the catch-up list, the Engine added to Friday, the log on Progress), `runs-test.py`, `runs-tab-test.py` (the Runs tab's goal tiles, week strip, next-run card, run rows, type colors, plan checks and blocks), `feel-test.py`, `bugfix-test.py`, `workout-test.py` (a whole Friday session at 360 x 698), `ski-test.py` (v1.38.0: box jumps by height, the ski-legs Engine and the split squat change), `trim-test.py` (v1.39.0: tick the Engine and see what it saves, the same sheet before and during the workout; v1.39.1: the pounds compared on a short day), `workout-tweaks-test.py` (v1.35.0: last week on the set, the finisher's first round, Undo trim, the finish tune). `runs-test.py` and `feel-test.py` share a port, so run those two one after the other.
 
 ## Install on the phone
 
@@ -51,7 +51,7 @@ Phone-sized browser checks (Playwright; each serves the repo on its own port): `
 | `js/architecture.js` | Architecture tab: diagram drawn from `data/architecture.json`, searchable |
 | `js/data.js`, `js/ui.js` | Data loading and small helpers; since v1.14 `ui.js` also holds the feel helpers (tap buzz, Undo toasts, (i) sheets, view transitions, the Android Back gesture, swipe to delete, status bar color) |
 | `js/rings.js` | v1.14: the week's rings on Home and Session done (lifts, runs, VO2 max; v1.32.0 the VO2 max sheet and Home's Abs ring) |
-| `js/share-card.js` | v1.14: Session done drawn as a 1080 x 1350 image for Save image |
+| `js/share-card.js` | v1.14: Session done drawn as a 1080 x 1350 image for Save image; v1.39.1: the pounds lifted against last time (volumeLine) |
 | `data/plan.json` | The plan as data: sessions, blocks, exercises, calendar, phases, stretch block |
 | `data/rules.json` | Progression, phase overrides, ramp-up, the order the app cuts in for a time he picks (shortOnTime), timing estimates |
 | `data/settings.json` | Default settings (overridden in the app's Settings screen) |

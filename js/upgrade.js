@@ -5,7 +5,7 @@
 import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings, getCheckins } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
-import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift } from './sanity.js';
+import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift, rateSavedSet } from './sanity.js';
 import { epley } from './progression.js';
 import { stationSpec } from './engine.js';
 import { cutFromNotes } from './catchup.js';
@@ -245,7 +245,24 @@ export function upgrade1380({ targets }) {
   return { targets: next, zeroed: 1, runs: [] };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }];
+/**
+ * v1.39.1 (Cameron, Dec 23 2026: "I did 100lb today for 10, felt fine"): his last triceps extension set that day, logged
+ * by the timer with no effort picked, is rated Solid (2 left), as he rated the set before it, so the next target takes
+ * the Solid step: 100 x 12, was 100 x 11. A set he has rated since stays as rated; a later session or a target set since
+ * keeps the target.
+ */
+export const DEC23_TRICEPS = { date: '2026-12-23', sessionId: 'lift1', exerciseId: 'oh_tri_ext', weight: 100, rpe: 8 };
+export function upgrade1391({ targets, sessions, rules, plan, settings }) {
+  const N = DEC23_TRICEPS;
+  const none = { targets, zeroed: 0, runs: [], sessions: [] };
+  const src = (sessions || []).find(s => s && s.date === N.date && s.sessionId === N.sessionId && !s.catchUp);
+  const index = src ? src.sets.reduce((last, st, i) => (st.exerciseId === N.exerciseId && st.done && !st.skipped ? i : last), -1) : -1;
+  if (index < 0 || !src.sets[index].unconfirmed || src.sets[index].weight !== N.weight) return none;
+  const r = rateSavedSet({ sessions, targets, recordId: src.id, index, rpe: N.rpe, plan, rules, settings });
+  return { targets: r.retargeted ? { ...targets, [N.exerciseId]: r.target } : targets, zeroed: r.retargeted ? 1 : 0, runs: [], sessions: [r.record] };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }, { version: '1.39.1', run: upgrade1391 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,

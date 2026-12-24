@@ -29,7 +29,7 @@ def open_at(browser, iso, errors):
     ctx = browser.new_context(viewport={'width': 360, 'height': 698}, reduced_motion='reduce', device_scale_factor=1, is_mobile=True, has_touch=True, timezone_id='America/Denver')
     pg = ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.clock.install(time=datetime.datetime.fromisoformat(iso))
-    pg.goto(BASE); pg.wait_for_selector('#view')
+    pg.goto(BASE); pg.wait_for_selector('#today-card')
     pg.evaluate("b => import('./js/store.js').then(m => m.importAll(b))", DATA)
     pg.reload(); pg.wait_for_timeout(700)
     # the one-time upgrades run after load; wait until they have finished (dataVersion is set last)

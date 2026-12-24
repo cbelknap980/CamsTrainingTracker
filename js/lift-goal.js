@@ -131,6 +131,11 @@ export function checkTarget({ rules, plan, settings, exerciseId, current, weight
   if (r == null || Number.isNaN(r) || r < 1) return { level: 'block', text: 'Enter the reps (1 or more).' };
   const bad = impossibleNumber({ weight: w, reps: r }, ex);
   if (bad) return { level: 'block', text: `${bad}.` };
+  // v1.39.1: a lift with its own weight step (the triceps extension's 10s): the workout could only ask for the ones there
+  if (w > 0 && ex && ex.stepLb && !ex.pair && Math.abs(w / ex.stepLb - Math.round(w / ex.stepLb)) > 1e-9) {
+    const low = Math.floor(w / ex.stepLb) * ex.stepLb;
+    return { level: 'block', text: `This one goes up in ${fmtWeight(ex.stepLb)} lb steps at your gym: ${low > 0 ? `${fmtWeight(low)} or ` : ''}${fmtWeight(low + ex.stepLb)} lb.` };
+  }
   const flag = numberFlag({ weight: w, reps: r, target: { weight: current ? current.weight : null }, repRange: range || null, done: true }, ex, rules);
   if (flag && ['under-bar', 'negative'].includes(flag.code)) return { level: 'block', text: `${flag.text}.` };
   if (flag) return { level: 'flag', text: `${flag.text}. Is that right?` };

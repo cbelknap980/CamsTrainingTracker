@@ -137,6 +137,8 @@ export function epley(weight, reps) {
 /** Weight step for an exercise. v1.5: a two-dumbbell lift (ex.pair) is stored as a total, so its step is doubled. */
 export function incrementFor(rules, exerciseId, ex) {
   if (rules.increments.byExercise[exerciseId] != null) return rules.increments.byExercise[exerciseId];
+  // v1.39.1: a lift whose weights at his gym come in bigger steps (plan.json stepLb: the triceps extension's 10s)
+  if (ex && ex.stepLb > 0) return ex.pair ? ex.stepLb * pairCount(rules) : ex.stepLb;
   if (ex && !ex.mainLift) {
     const j = rules.smallestJump[ex.equipment] != null ? rules.smallestJump[ex.equipment] : rules.increments.default;
     return ex.pair ? j * pairCount(rules) : j;
@@ -492,16 +494,19 @@ export function accessoryNext(target, sets, o) {
     const ok = p >= lo - (J.minBelowBottom || 0) || reps >= top;
     return { ok, weight: N, reps: Math.max(1, Math.min(lo, p)), top };
   };
+  // marked as a jump when it asks for fewer reps than the range. v1.39.1: always on a lift with its own weight step
+  // (plan.json stepLb), so a 10 lb jump to 110 x 8 on Lift 2 (8-12) is 110 x 8 on Lift 1 (10-12) too, not x 10
+  const jumpedTo = j => !!J && (j.reps < lo || !!o.ownStep);
   const full = S.full >= planned;
   if (full && S.reps >= hi) {
     const j = jumpTo(S.reps, easy ? (J && J.easyBonusReps) || 0 : 0);
-    if (j.ok) { cur.weight = j.weight; cur.reps = j.reps; return { ...out('up', 'top', { W, lo, hi, after: j.reps }), reps: j.reps, jumped: !!J && j.reps < lo, lo0: lo }; }
+    if (j.ok) { cur.weight = j.weight; cur.reps = j.reps; return { ...out('up', 'top', { W, lo, hi, after: j.reps }), reps: j.reps, jumped: jumpedTo(j), lo0: lo }; }
     cur.reps = Math.min(S.reps + more, j.top);
     return out('hold', 'pastTop', { W, lo, hi, next: j.weight });
   }
   if (easy && full && !S.missed) {
     const j = jumpTo(S.reps, (J && J.easyBonusReps) || 0);
-    if (j.ok) { cur.weight = j.weight; cur.reps = j.reps; return { ...out('up', 'easyUp', { W, lo, hi, after: j.reps }), reps: j.reps, jumped: !!J && j.reps < lo, lo0: lo }; }
+    if (j.ok) { cur.weight = j.weight; cur.reps = j.reps; return { ...out('up', 'easyUp', { W, lo, hi, after: j.reps }), reps: j.reps, jumped: jumpedTo(j), lo0: lo }; }
   }
   // an Easy last set whose weight can't move yet adds solidReps + 1 reps (never fewer than Solid)
   const add = S.missed ? 1 : (easy && J ? (L.solidReps || 2) + 1 : more);
@@ -845,7 +850,7 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     else if (ex.mainLift) outcome = mainLiftNext(target, judged, { ...opts, add: isBw ? bodyweightOf(settings) : 0, floor: ex.equipment === 'barbell' ? rules.rampUp.barWeightLb : 0, stall: stallRules, push: goalPushFor(rules, id, ex, settings, target) });
     else {
       const jr = rules.accessoryJump && rules.accessoryJump.on ? rules.accessoryJump : null;
-      outcome = accessoryNext({ ...target, short: cur.short || 0 }, judged, { ...opts, lastSet: lastRule, jump: jr, bounds: targetRepBounds(rules, ex, range, cur), bias: progressBias(rules) });   // rule 10
+      outcome = accessoryNext({ ...target, short: cur.short || 0 }, judged, { ...opts, lastSet: lastRule, jump: jr, bounds: targetRepBounds(rules, ex, range, cur), bias: progressBias(rules), ownStep: !!ex.stepLb });   // rule 10
     }
     // R4 rule 13: the v1.19 all-out check goes here, on `outcome`, after these rules and before the target is written.
 

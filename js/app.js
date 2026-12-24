@@ -9,6 +9,7 @@ import { Player, playTones } from './player.js';
 import { learnPacing, pacingLines, pacingConfig } from './pacing.js';
 import { saveSession, renderSummary, renderReview, setsTable, rateUnratedButton, gymSecondsOf, pausedInGym, isUnchecked, fmtLong } from './logger.js';
 import { epley, targetFromBenchmark, estimateStart, incrementFor, heavyStartDue, heavyStartTarget, flatWords, stalledLifts, progressBias } from './progression.js';
+import { poundsLifted, lastSame, volumeLine } from './share-card.js';
 import { getTargets, setTarget, setTargets, replaceTarget, getSessions, getRuns, putRun, deleteSession, putSession, getInProgress, clearInProgress, getPendingReview, setPendingReview, clearPendingReview, getSettings, saveSettings, setSettingsDefaults, wipeAll, getPairTotals, setPairTotals, pairWeightsOnFile, doublePairWeights, kvGet, getCheckins, addCheckin, getCoachApplied, setCoachApplied, newId } from './store.js';
 import { backupNow, downloadBackup, restoreFromFile, exportExcel } from './export.js';
 import { renderArchitecture } from './architecture.js';
@@ -1204,7 +1205,7 @@ async function onSessionFinished(draft, { restored = false } = {}) {
         window.scrollTo(0, 0);
         const [settings, sessions, runs, cfg] = await Promise.all([getSettings(), getSessions(), getRuns(), getSync()]);
         // v1.14: the same session last time (for volume) and the week's rings for the done card
-        const prev = sessions.find(x => x.id !== record.id && x.sessionId === record.sessionId && !x.catchUp && (x.startedAt || x.date) < (record.startedAt || record.date)) || null;
+        const prev = lastSame(sessions, record);
         const rings = record.week >= 1 && record.week <= 12 ? weekRings({ plan: D.plan, rules: D.rules, settings, sessions, runs, week: record.week, today: new Date() }) : null;
         onBack('page', () => showTab('home'));
         // v1.18.1: a set the timer logged can be rated here; the summary is drawn again with the rated session
@@ -1315,11 +1316,16 @@ function showExercise(id, sessions, settings) {
 }
 
 function showSession(s) {
+  // v1.39.1: the pounds lifted, then how they compare (as Session done says it) once the other sessions are read
+  const lifted = poundsLifted(s);
+  const volume = lifted ? el('p', { id: 'session-volume' }, el('b', {}, `${lifted.toLocaleString()} lb lifted. `)) : null;
+  if (volume) getSessions().then(all => volume.append(volumeLine(s, lastSame(all, s)))).catch(() => {});
   // v1.18.1: a set the timer logged can be rated here; the sheet comes back with the rated session
   const onRate = i => rateSetSheet(s, i, { onSaved: rec => showSession(rec), onCancel: () => showSession(s) });
   showModal(el('div', {}, [
     el('h2', {}, `${s.sessionName} · ${fmtDate(s.date)}`),
     el('p', { class: 'muted' }, `Week ${s.week} · ${fmtMinutes(s.actualSeconds)} (plan ${fmtMinutes(s.plannedSeconds)})${pausedInGym(s) > 30 ? ` · ${fmtLong(gymSecondsOf(s))} in the gym` : ''}${s.trims && s.trims.length ? ' · ' + s.trims.join('; ') : ''}`),
+    volume,
     s.whatChanged && s.whatChanged.length ? el('div', {}, [el('h3', {}, 'What changed'), el('ul', { class: 'lines' }, s.whatChanged.map(l => el('li', {}, l.text))), rateUnratedButton(s.sets, onRate)]) : null,
     // v1.29.0: the Engine, each station and its next target; logged or changed here too (the next targets follow it)
     engineDone(s) ? el('div', { id: 'session-engine' }, [el('h3', { style: 'margin-top:12px' }, 'Engine'), engineSummary(s, D.plan, D.rules),

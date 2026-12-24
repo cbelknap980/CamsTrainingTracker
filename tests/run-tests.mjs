@@ -32,7 +32,7 @@ import { extraSecondsOf } from '../js/logger.js';
 // v1.28.0
 import { workLeft } from '../js/builder.js';
 import { applyCuts, cutChoices, cutsBetween, minutesOf, sameCuts, shortenToFit, shortOptions } from '../js/trim.js';
-import { sessionNumbers } from '../js/share-card.js';
+import { sessionNumbers, volumeLine, lastSame } from '../js/share-card.js';
 // v1.29.0
 import { engineTargets, engineLines, engineDraft, engineBlock, stationSpec, allStations, startTarget, stationLabel, sledPlates, engineGear, engineNumberCheck, judgeStation, nextFromEntry, counts, decides, assumable } from '../js/engine.js';
 import { upgrade1290, FIRST_ENGINE } from '../js/upgrade.js';
@@ -47,6 +47,9 @@ import { fastSplit, fastParts, paceAnchors, paceRange, vdotForFastEnd, parsePace
 import { upgrade1330, DEC13_NOTE } from '../js/upgrade.js';
 // v1.38.0
 import { upgrade1380 } from '../js/upgrade.js';
+// v1.39.1
+import { upgrade1391 } from '../js/upgrade.js';
+import { checkTarget } from '../js/lift-goal.js';
 import { vsLast, pastColumns } from '../js/lift-goal.js';
 import { runProgress } from '../js/progress.js';
 import { roundEst } from '../js/data.js';
@@ -2131,7 +2134,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const set = (w, r) => ({ done: true, weight: w, reps: r, exerciseId: 'x' });
   const full = { sets: [set(100, 10), set(100, 10), set(100, 10)], actualSeconds: 3600 };
   const shortRec = { sets: [set(100, 10), set(100, 10)], actualSeconds: 2400, short: { minutes: 40 } };
-  check('volume: a short day is not compared with a full one, either way round', sessionNumbers(shortRec, full).change === null && sessionNumbers(shortRec, full).shortDay && sessionNumbers(full, shortRec).change === null && sessionNumbers(full, { ...full }).change === 0);
+  check('volume: a short day is compared too, either way round (v1.39.1; v1.28.0 left it out)', sessionNumbers(shortRec, full).change === -33 && sessionNumbers(full, shortRec).change === 50 && sessionNumbers(full, { ...full }).change === 0);
 }
 
 console.log('v1.28.1 Equipment taken everywhere (Cameron, Dec 7: "I dont always see option for (excersise taken) move to next and come back")');
@@ -3320,6 +3323,57 @@ console.log('\nv1.39.0: Trim, he picks what to cut and sees what each part saves
   late.trimTo({ rests: true, stretch: true });
   check('then the stretch too: on time', Math.abs(late.projection().deltaSeconds) <= 1 && late.s.short && late.s.short.when === 'during', late.projection().deltaSeconds);
   check('the week 12 row test can be skipped by him, never by the app', cutChoices({ steps: build('lift2', 12).steps, rules, plan })[0].levels[0].title === 'Skip the 2,000 m row retest' && shortenToFit({ steps: build('lift2', 12).steps, budgetSeconds: 0, rules, plan }).cuts['engine:engine'] === undefined);
+}
+
+// ---- v1.39.1 (Cameron, Dec 23): "I only have incriments of 10lbs for overhead tricept extension. Update plan. I did 100lb
+// today for 10, felt fine" and "Make sure to still compare lbs lifted at end of workout even if its a short day" ----
+console.log('\nv1.39.1: the triceps extension in 10s, and pounds compared on a short day');
+{
+  const T = 'oh_tri_ext', ex = plan.exercises[T];
+  const set = (weight, reps, o = {}) => ({ exerciseId: T, name: ex.name, done: true, weight, reps, rpe: 9, target: { weight: 100, reps: 10 }, repRange: [10, 12], ...o });
+  const day = (sets, o = {}) => ({ id: 's1', sessionId: 'lift1', week: 5, phase: { id: 'build' }, date: '2026-12-14', startedAt: '2026-12-15T01:00:00Z', endedAt: '2026-12-15T02:00:00Z', actualSeconds: 3600, sets, ...o });
+  const run = (target, sets) => applyProgression({ session: day(sets), targets: { [T]: target }, rules, plan, settings }).targets[T];
+
+  check('it steps by 10; other dumbbells keep 5 a hand', incrementFor(rules, T, ex) === 10 && incrementFor(rules, 'curl', plan.exercises.curl) === 10 && incrementFor(rules, 'rope_pushdown', plan.exercises.rope_pushdown) === 5);
+  check('95 is never asked for: 95 reads 90, 96 reads 100, 100 stays', [95, 96, 100, 105, 106].map(w => snapLoad(rules, ex, w)).join() === '90,100,100,100,110');
+  check('the curl and the rope pushdown keep their 5s (30 a hand, 85 on the rope)', snapLoad(rules, plan.exercises.curl, 60) === 60 && snapLoad(rules, plan.exercises.rope_pushdown, 85) === 85);
+  const tl = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 5, targets: { [T]: { weight: 95, reps: 9 } } });
+  check('a stored 95 is not asked for in the workout', tl.steps.filter(s => s.kind === 'set' && s.exerciseId === T).every(s => s.target.weight === 90));
+  let t = run({ weight: 100, reps: 12 }, [1, 2, 3].map(() => set(100, 12, { rpe: 8 })));
+  check('100 x 12 on every set: next 110 x 8, the reps it predicts', t.weight === 110 && t.reps === 8, t);
+  // Lift 2's range starts at 8, Lift 1's at 10: a jump made on Lift 2 is still 8 reps on Lift 1
+  const up = run({ weight: 100, reps: 12 }, [1, 2, 3].map(() => set(100, 12, { rpe: 8, repRange: [8, 12] })));
+  const l1 = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 5, targets: { [T]: up } });
+  check('jumped on Lift 2, Lift 1 asks 110 x 8 as well, not x 10', up.weight === 110 && l1.steps.filter(s => s.kind === 'set' && s.exerciseId === T).every(s => s.target.weight === 110 && s.target.reps === 8), up);
+  t = run(up, [1, 2, 3].map(() => set(110, 8, { rpe: 8 })));
+  check('then the reps build back at 110', t.weight === 110 && t.reps === 10, t);
+  const typed = w => checkTarget({ rules, plan, settings, exerciseId: T, current: { weight: 100, reps: 10 }, weight: w, reps: 10, range: [10, 12] });
+  check('a next target typed as 105 is stopped and says 100 or 110', typed(105).level === 'block' && /10 lb steps at your gym: 100 or 110 lb/.test(typed(105).text) && typed(110).level !== 'block', typed(105));
+
+  // his Dec 23: 95 x 10 logged by the timer, 100 x 10 he typed and rated Solid, 100 x 10 logged by the timer
+  const dec23 = day([set(95, 10, { unconfirmed: true, target: { weight: 95, reps: 10 } }), set(100, 10, { rpe: 8, target: { weight: 95, reps: 10 } }), set(100, 10, { unconfirmed: true })],
+    { id: 'd23', week: 6, date: '2026-12-23', startedAt: '2026-12-24T00:50:05Z', endedAt: '2026-12-24T02:01:32Z', targetsBefore: { [T]: { weight: 95, reps: 9, stall: 0 } }, whatChanged: [] });
+  const saved = { [T]: { weight: 100, reps: 11, stall: 0, source: 'engine', updated: dec23.endedAt, sessionId: 'd23' } };
+  const env = { rules, plan, settings };
+  const u = upgrade1391({ targets: saved, sessions: [dec23], ...env });
+  check('"felt fine": his last set reads Solid, so next is 100 x 12 (was 11)', u.zeroed === 1 && u.targets[T].weight === 100 && u.targets[T].reps === 12 && u.sessions[0].sets[2].rpe === 8 && !u.sessions[0].sets[2].unconfirmed, u.targets[T]);
+  check('... said on the session, and the input is not changed', /last set Solid/.test(u.sessions[0].whatChanged[0].text) && dec23.sets[2].unconfirmed && saved[T].reps === 11);
+  const rated = JSON.parse(JSON.stringify(dec23)); delete rated.sets[2].unconfirmed;
+  check('a set he rated himself since stays', !upgrade1391({ targets: saved, sessions: [rated], ...env }).sessions.length);
+  const own = { [T]: { weight: 110, reps: 8, source: 'you', updated: '2026-12-24T12:00:00Z' } };
+  check('a target he set himself since stays', upgrade1391({ targets: own, sessions: [dec23], ...env }).targets[T].weight === 110);
+  check('nobody else\'s log is touched', !upgrade1391({ targets: {}, sessions: [day([set(100, 10, { unconfirmed: true })])], ...env }).sessions.length);
+
+  // the pounds: only the Engine cut, then a set short, then the same again
+  const sq = (w, r, n) => Array.from({ length: n }, () => ({ exerciseId: 'back_squat', done: true, weight: w, reps: r }));
+  const before = { id: 'a', sessionId: 'lift1', date: '2026-12-14', startedAt: '2026-12-15T01:00:00Z', actualSeconds: 3600, sets: sq(200, 5, 3) };
+  const noEngine = { id: 'b', sessionId: 'lift1', date: '2026-12-23', startedAt: '2026-12-24T01:00:00Z', actualSeconds: 3600, sets: sq(205, 5, 3), short: { minutes: 63 }, cut: [{ kind: 'engine' }] };
+  check('only the Engine cut: compared, in percent and in pounds', sessionNumbers(noEngine, before).change === 3 && volumeLine(noEngine, before) === '75 lb more than last time (3,000 lb on Mon, Dec 14).', volumeLine(noEngine, before));
+  check('a set cut: less, and it says one set fewer', volumeLine({ ...noEngine, sets: sq(205, 5, 2) }, before) === '950 lb less than last time, with 1 fewer set (3,000 lb on Mon, Dec 14).', volumeLine({ ...noEngine, sets: sq(205, 5, 2) }, before));
+  check('the same pounds, and nothing to compare with', volumeLine({ ...noEngine, sets: sq(200, 5, 3) }, before) === 'The same as last time (3,000 lb on Mon, Dec 14).' && volumeLine(noEngine, null) === '');
+  const opened = { ...before, id: 'c', date: '2026-12-20', startedAt: '2026-12-20T01:00:00Z', sets: [{ exerciseId: 'back_squat', done: false, skipped: true, weight: null, reps: null }] };
+  const list = [noEngine, opened, { ...before, id: 'd', sessionId: 'lift2', startedAt: '2026-12-21T01:00:00Z' }, { ...before, id: 'e', catchUp: true, startedAt: '2026-12-22T01:00:00Z' }, before];
+  check('last time is the same lift with weight on it: not one opened and closed, another lift or a catch-up', lastSame(list, noEngine).id === 'a' && lastSame([...list].reverse(), noEngine).id === 'a' && lastSame(list, before) === null);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
