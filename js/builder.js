@@ -568,6 +568,18 @@ export function lastResults(sessions) {
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** Sets whose weight changed part-way, in runs: "165 × 2, 2 / 175 × 2, 3" (one weight: "165 × 2, 2"). */
+export function weightRunsText(sets) {
+  const runs = [];
+  for (const x of sets) {
+    const w = x.weight != null ? fmtWeight(x.weight) : 'bw';
+    const r = x.reps == null ? '?' : x.reps;
+    const lastRun = runs[runs.length - 1];
+    if (lastRun && lastRun.w === w) lastRun.r.push(r); else runs.push({ w, r: [r] });
+  }
+  return runs.map(x => `${x.w} × ${x.r.join(', ')}`).join(' / ');
+}
+
 /**
  * v1.35.0 (Cameron, Dec 14: "I want to see last week lift on the screen (make it small somewhere) to show when I am
  * increasing"): the line under a set that says what he did last time and how today's ask compares. last = one entry
@@ -593,10 +605,7 @@ export function lastWeekLine(last, step, week) {
   else if (ws.every(w => w == null)) text = `${reps.join(', ')} reps`;
   else if (ws.every(w => w === ws[0])) text = `${fw(ws[0])} lb × ${reps.join(', ')}`;
   else {
-    // weights that changed part-way, in runs: "165 × 2, 2 / 175 × 2, 3"
-    const runs = [];
-    sets.forEach(x => { const w = x.weight != null ? fw(x.weight) : 'bw'; const r = x.reps == null ? '?' : x.reps; const lastRun = runs[runs.length - 1]; if (lastRun && lastRun.w === w) lastRun.r.push(r); else runs.push({ w, r: [r] }); });
-    text = runs.map(x => `${x.w} × ${x.r.join(', ')}`).join(' / ');
+    text = weightRunsText(sets);
   }
   const out = { label, text, dir: null, change: '' };
   const say = (a, z, unit) => { if (a == null || z == null) return false; out.dir = a === z ? 'same' : (a > z ? 'up' : 'down'); out.change = a === z ? '' : `${fw(Math.abs(a - z))} ${unit(Math.abs(a - z))}`; return true; };

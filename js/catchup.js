@@ -6,6 +6,7 @@
 // (rules.catchUp.keepDays) or until he does that lift again. Pure functions, no DOM, no storage.
 
 import { emomMinutesFor } from './engine.js';
+import { weekNumber } from './data.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const weekPos = dow => (dow + 6) % 7; // the plan's week starts on Monday
@@ -18,6 +19,47 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export function plannedDay(plan, liftId) {
   const hit = Object.entries(plan.calendar || {}).find(([, id]) => id === liftId);
   return hit ? { dow: Number(hit[0]), name: DAYS[Number(hit[0])] } : null;
+}
+
+// ---- v1.39.4: which lift a day is for when he swaps days ----
+
+/** He did this lift: it is complete, or has a work set done (one opened and closed again does not count). */
+const didLift = s => s.status === 'complete' || (s.sets || []).some(st => isWorkStep(st) && st.done && !st.skipped);
+
+/** Whether a plan lift is done in a week. */
+export const liftDone = (sessions, id, week) => (sessions || []).some(s => s.sessionId === id && s.week === week && didLift(s));
+
+/** The plan lift he did on a date (the newest, `sessions` being newest first), whichever day it was planned for, or null. */
+export function liftDoneOn(plan, sessions, date) {
+  const iso = isoOf(date);
+  return (sessions || []).find(s => s.date === iso && plan.sessions.some(l => l.id === s.sessionId) && didLift(s)) || null;
+}
+
+/**
+ * v1.39.4 (Cameron, Dec 23: Upper on Monday, Legs on Wednesday, and Home still said "Today: Lift 2: Upper"): the lift a
+ * lift day is for. The planned one, or once that is done this week, the first lift of the week still open. Null on a day
+ * with no lift planned and when the week's lifts are all done. { id, from: null | the day it was planned, early: that
+ * day is still to come }
+ */
+export function liftForDay(plan, sessions, date, week) {
+  const planned = (plan.calendar || {})[String(date.getDay())];
+  if (!plan.sessions.some(l => l.id === planned)) return null;
+  if (!liftDone(sessions, planned, week)) return { id: planned, from: null, early: false };
+  const open = plan.sessions.map(l => ({ id: l.id, day: plannedDay(plan, l.id) })).filter(l => l.day && !liftDone(sessions, l.id, week))
+    .sort((a, b) => weekPos(a.day.dow) - weekPos(b.day.dow))[0];
+  return open ? { id: open.id, from: open.day.name, early: weekPos(open.day.dow) > weekPos(date.getDay()) } : null;
+}
+
+/** The next lift to do and its day, from today on (from tomorrow once he has lifted today): { id, iso, from, early } or null. */
+export function nextLift(plan, settings, sessions, today) {
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(today); d.setDate(d.getDate() + i);
+    const week = weekNumber(d, settings.startDate);
+    if (week < 1 || (i === 0 && liftDoneOn(plan, sessions, d))) continue;
+    const lift = liftForDay(plan, sessions, d, week);
+    if (lift) return { ...lift, iso: isoOf(d) };
+  }
+  return null;
 }
 
 /** Days with nothing planned, in week order: the Slack days. */

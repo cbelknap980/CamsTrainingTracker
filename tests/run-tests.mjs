@@ -3400,5 +3400,37 @@ console.log('v1.39.3: set-up time stops at 2:00, the row test shows no minute co
   check('... so both screens that count minutes ask first', (src.match(/`Minute \$\{/g) || []).length === 2 && (src.match(/emom && [xs]\.setCount \? `Minute/g) || []).length === 2);
 }
 
+console.log('v1.39.4: swapped lift days, and the weights of last time');
+{
+  const { liftForDay, liftDoneOn, nextLift, liftDone } = await import('../js/catchup.js');
+  const { weightRunsText, lastWeekLine } = await import('../js/builder.js');
+  const at = iso => new Date(`${iso}T18:00:00`);
+  const did = (sessionId, date, week = 6, more = {}) => ({ id: `${sessionId}-${date}`, sessionId, date, week, startedAt: `${date}T23:00:00Z`, status: 'complete', sets: [{ exerciseId: 'x', done: true, weight: 100, reps: 5 }], ...more });
+  const on = (iso, sessions) => { const l = liftForDay(plan, sessions, at(iso), 6); return l ? `${l.id}${l.from ? ` ${l.early ? 'early' : 'from'} ${l.from}` : ''}` : null; };
+  const next = (iso, sessions) => { const n = nextLift(plan, plan, sessions, at(iso)); return n && `${n.id} ${n.iso}`; };
+  // his week 6: Upper on Monday Dec 21, Legs on Wednesday Dec 23
+  const mon = did('lift2', '2026-12-21'), wed = did('lift1', '2026-12-23');
+  check('an ordinary week: each lift on its own day', on('2026-12-21', []) === 'lift1' && on('2026-12-23', [did('lift1', '2026-12-21')]) === 'lift2' && on('2026-12-25', [did('lift1', '2026-12-21'), did('lift2', '2026-12-23')]) === 'lift3');
+  check('Upper done on Monday: Wednesday is for Legs, moved from Monday (it said Upper again)', on('2026-12-23', [mon]) === 'lift1 from Monday', on('2026-12-23', [mon]));
+  check('... and once Legs is done that evening, that is the lift of the day and Friday is next', liftDoneOn(plan, [wed, mon], at('2026-12-23')) === wed && next('2026-12-23', [wed, mon]) === 'lift3 2026-12-25', next('2026-12-23', [wed, mon]));
+  check('Friday is Full body as planned', on('2026-12-25', [wed, mon]) === 'lift3');
+  // his week 3: Full body on Wednesday, nothing on Monday
+  check('Full body done on Wednesday: Friday is for the first lift still open, Legs', on('2026-12-25', [did('lift3', '2026-12-23')]) === 'lift1 from Monday');
+  check('a day whose own lift is open keeps it, also with an earlier one missed', on('2026-12-23', []) === 'lift2');
+  check('two done early: Wednesday takes Friday\'s, and says it is early', on('2026-12-23', [did('lift1', '2026-12-21'), did('lift2', '2026-12-22')]) === 'lift3 early Friday');
+  const all = [did('lift3', '2026-12-23'), did('lift2', '2026-12-22'), did('lift1', '2026-12-21')];
+  check('all three done: nothing for Friday, next is Monday\'s Legs', on('2026-12-25', all) === null && next('2026-12-25', all) === 'lift1 2026-12-28', next('2026-12-25', all));
+  check('a day without a lift stays one', on('2026-12-22', [mon]) === null && on('2026-12-24', [mon]) === null);
+  check('last week\'s lifts do not count for this one', on('2026-12-23', [did('lift2', '2026-12-16', 5)]) === 'lift2');
+  const opened = did('lift2', '2026-12-21', 6, { status: 'ended_early', sets: [{ exerciseId: 'x', done: false, skipped: true }, { exerciseId: 'x', ramp: true, done: true, weight: 45, reps: 5 }] });
+  check('a lift opened and closed with no work set is still to do; one ended early is done', on('2026-12-23', [opened]) === 'lift2' && !liftDone([opened], 'lift2', 6) && liftDone([did('lift2', '2026-12-21', 6, { status: 'ended_early' })], 'lift2', 6) && liftDoneOn(plan, [opened], at('2026-12-21')) === null);
+  check('a catch-up is not one of the lifts', liftDoneOn(plan, [did('catchup', '2026-12-24')], at('2026-12-24')) === null);
+
+  const w = (weight, reps) => ({ weight, reps });
+  const dec11 = [w(165, 2), w(165, 2), w(175, 2), w(175, 3)];
+  check('last time\'s doubles read 165 × 2, 2 / 175 × 2, 3 (the start page said 175 × 2, 2, 2, 3)', weightRunsText(dec11) === '165 × 2, 2 / 175 × 2, 3', weightRunsText(dec11));
+  check('... the same words as in the workout, and one weight reads once', lastWeekLine({ sets: dec11, week: 4 }, { target: { weight: 165, reps: 2 } }, 6).text === weightRunsText(dec11) && weightRunsText([w(100, 6), w(100, 5)]) === '100 × 6, 5' && weightRunsText([w(null, 8), w(25, 5)]) === 'bw × 8 / 25 × 5');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

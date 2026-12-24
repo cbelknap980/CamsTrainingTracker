@@ -1,7 +1,7 @@
 // app.js - app shell: boot, tabs, Home, Progress (with the log since v1.9), Plan, Runs, Settings, and the start/resume/summary flow.
 
 import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, pairText, weightWithPair, roundEst, snapLoad } from './data.js';
-import { buildTimeline, lastResults, workLeft } from './builder.js';
+import { buildTimeline, lastResults, workLeft, weightRunsText } from './builder.js';
 import { applyCuts, cutChoices, cutsWork, shortOptions } from './trim.js';
 import { openTrimSheet, timePresets } from './trim-view.js';
 import { icon } from './icons.js';
@@ -14,7 +14,7 @@ import { getTargets, setTarget, setTargets, replaceTarget, getSessions, getRuns,
 import { backupNow, downloadBackup, restoreFromFile, exportExcel } from './export.js';
 import { renderArchitecture } from './architecture.js';
 import { renderProgress } from './progress.js';
-import { owedNow, owedSize, buildCatchUpSession, slackDays, engineAddOn, ranIntervals, withOwedEngine, workOf } from './catchup.js';
+import { owedNow, owedSize, buildCatchUpSession, slackDays, engineAddOn, ranIntervals, withOwedEngine, workOf, liftForDay, liftDoneOn, nextLift, shortName } from './catchup.js';
 import { owedList, openLeftOutSheet } from './catchup-view.js';
 import { renderRunsTab, runForm, openRunText, countItBlock } from './runs-view.js';
 import { weekRuns, runLine, openRunDays, runCheckinSay } from './runs.js';
@@ -267,7 +267,7 @@ async function pendingReview() {
 
 /**
  * v1.14: long-press the app icon on Android for shortcuts (manifest.webmanifest): ?go=today opens today's
- * session preview (Home on a day without a lift), ?go=runs and ?go=progress open those tabs.
+ * session preview (Home on a day without a lift, or once it is done), ?go=runs and ?go=progress open those tabs.
  */
 async function openShortcut() {
   const go = new URLSearchParams(location.search).get('go');
@@ -278,7 +278,14 @@ async function openShortcut() {
     const settings = await getSettings();
     const today = new Date();
     const id = todaysSessionId(D.plan, today);
-    if (id && sessionById(D.plan, id)) { currentTab = 'home'; previewSession(id, weekNumber(today, settings.startDate)); return true; }
+    if (id && sessionById(D.plan, id)) {
+      // v1.39.4: the lift Home offers, also on swapped days; Home itself once he has lifted today or the week's lifts are done
+      const sessions = await getSessions();
+      const week = weekNumber(today, settings.startDate);
+      const lift = liftDoneOn(D.plan, sessions, today) ? null : liftForDay(D.plan, sessions, today, week);
+      if (!lift) return false;
+      currentTab = 'home'; previewSession(lift.id, week); return true;
+    }
     if (id && D.plan.runs.some(r => r.id === id)) { showTab('runs'); return true; }
   }
   return false;
@@ -425,13 +432,17 @@ async function renderHome() {
   const targets = await getTargets();
   const phase = phaseForWeek(D.plan, week);
   const todayId = todaysSessionId(D.plan, today);
-  const session = todayId ? sessionById(D.plan, todayId) : null;
   const run = todayId ? D.plan.runs.find(r => r.id === todayId) : null;
+  // v1.39.4 (Cameron, Dec 23: he did Upper on Monday and Legs on Wednesday, and Home still said "Today: Lift 2: Upper"):
+  // the lift he did today, whichever day it was planned for; else the day's lift, or the next one open if that is done
+  const allSessions = await getSessions();
+  const doneToday = liftDoneOn(D.plan, allSessions, today);
+  const lift = doneToday ? null : liftForDay(D.plan, allSessions, today, week);
+  const session = run ? null : (doneToday ? sessionById(D.plan, doneToday.sessionId) : (lift ? sessionById(D.plan, lift.id) : null));
   view.innerHTML = '';
 
   // v1.8 catch-up: sets skipped or not reached, and lifts whose day passed with nothing logged. v1.37.0 (Cameron, Dec 21):
   // what a trim cut and Engine minutes too, for a week from the workout (catchup.js owedNow)
-  const allSessions = await getSessions();
   const allRuns = await getRuns();
   // v1.18.1: Count it writes a run, so the computer (which only views the phone's copy) does not offer it
   const homeSync = await getSync();
@@ -439,6 +450,8 @@ async function renderHome() {
   // v1.18: the minutes shown here use the set and set-up times learned from his pace, like the workout itself
   const pacing = learnPacing({ sessions: allSessions, plan: D.plan, rules: D.rules, settings });
   const owed = week >= 1 && week <= 12 ? owedNow({ plan: D.plan, rules: D.rules, sessions: allSessions, week, today, clearedAt: settings.catchUpClearedAt }) : { lifts: [], totalSets: 0, engineMinutes: 0, missed: [] };
+  // v1.39.4: a lift moved to today is on the today card, not on the catch-up list as well
+  if (lift && lift.from) { owed.lifts = owed.lifts.filter(l => !(l.missed && l.id === lift.id)); owed.missed = owed.missed.filter(id => id !== lift.id); }
   const catchUp = buildCatchUpSession(D.plan, D.rules, owed);
   const engine = engineTargets({ plan: D.plan, rules: D.rules, sessions: allSessions, week });
   const hasOwed = !!(catchUp || owed.missed.length);
@@ -530,11 +543,12 @@ async function renderHome() {
       week, onOpen: (k, r) => (k === 'runs' ? showTab('runs') : k === 'hard' ? openVo2Sheet(r) : k === 'core' ? getCoreInProgress().then(p => openCore(coreCtx(canCount), p ? { resume: p } : {})) : k === 'protein' ? showTab('nutrition') : showTab('progress'))
     }));
   }
+  const nextLiftLine = () => { const n = nextLift(D.plan, settings, allSessions, today); return n ? el('p', { class: 'muted', id: 'today-next' }, `Next: ${shortName(sessionById(D.plan, n.id))}, ${fmtDate(n.iso)}`) : ''; };
   const todayCard = el('div', { class: 'card accent', id: 'today-card' });
   todayCard.appendChild(el('h3', {}, `Today, ${fmtDate(toISODate(today))}${week >= 1 && week <= 12 ? ` · week ${week}` : ''}${phase.note ? ' · ' + phase.name : ''}`));
   if (session) {
-    // v1.15.1: once today's lift is saved the card says so (it kept offering Start as if nothing was done)
-    const doneToday = allSessions.find(x => x.sessionId === session.id && x.date === toISODate(today));
+    // v1.15.1: once today's lift is saved the card says so (it kept offering Start as if nothing was done). v1.39.4: any
+    // lift he did today, with the next one; the minutes and the finish time are only for a lift still to do
     // v1.37.0: an owed Engine goes on the end of this lift, so the time here is the time the start page shows
     const addOn = doneToday ? null : engineAddOn({ plan: D.plan, session, owed, runs: allRuns, today });
     engineToday = !!(addOn && addOn.on);
@@ -542,14 +556,18 @@ async function renderHome() {
     todayCard.appendChild(el('h1', {}, session.name));
     // polish: the facts as chips, a strip with one bar per block (sized by its minutes), the phase note small
     const blocks = session.blocks.filter(b => b.type !== 'iftime');
-    todayCard.appendChild(el('ul', { class: 'hero-facts' }, [
-      el('li', {}, [el('b', {}, fmtMinutes(tl.plannedSeconds))]),
-      el('li', {}, ['done by', el('b', {}, fmtTime(Date.now() + tl.plannedSeconds * 1000))])
-    ]));
-    todayCard.appendChild(el('div', { class: 'hero-blocks', 'aria-hidden': 'true' }, blocks.map(b => el('span', { class: b.type === 'warmup' || b.type === 'stretch' ? 'soft' : '', style: `flex:${b.minutes || 1}` }))));
-    if (phase.note) todayCard.appendChild(el('p', { class: 'hero-note' }, phase.note));
+    if (!doneToday) {
+      todayCard.appendChild(el('ul', { class: 'hero-facts' }, [
+        el('li', {}, [el('b', {}, fmtMinutes(tl.plannedSeconds))]),
+        el('li', {}, ['done by', el('b', {}, fmtTime(Date.now() + tl.plannedSeconds * 1000))])
+      ]));
+      todayCard.appendChild(el('div', { class: 'hero-blocks', 'aria-hidden': 'true' }, blocks.map(b => el('span', { class: b.type === 'warmup' || b.type === 'stretch' ? 'soft' : '', style: `flex:${b.minutes || 1}` }))));
+      if (lift.from) todayCard.appendChild(el('p', { class: 'hero-note', id: 'today-moved' }, lift.early ? `Planned for ${lift.from}.` : `Moved here from ${lift.from}.`));
+    }
+    if (phase.note && !doneToday) todayCard.appendChild(el('p', { class: 'hero-note' }, phase.note));
     if (engineToday) todayCard.appendChild(el('p', { class: 'hero-note', id: 'today-addon' }, `With ${addOnName(addOn)} at the end, ${addOn.minutes} min.`));
     if (doneToday) todayCard.appendChild(el('p', { id: 'today-done', style: `font-weight:700;color:${doneToday.status === 'complete' ? 'var(--good)' : 'inherit'}` }, doneToday.status === 'complete' ? `✓ Done at ${fmtTime(doneToday.endedAt || doneToday.startedAt)}` : `Ended early at ${fmtTime(doneToday.endedAt || doneToday.startedAt)}. Anything left is on the catch-up list.`));
+    if (doneToday) todayCard.append(nextLiftLine());
     todayCard.appendChild(el('button', { class: 'btn ' + (doneToday ? '' : 'primary'), onclick: () => previewSession(session.id, week) }, doneToday ? 'Start it again' : 'Start'));
   } else if (run) {
     // v1.10: what the run asks for this week, and its numbers once it is logged (by hand or from Garmin;
@@ -561,6 +579,7 @@ async function renderHome() {
       todayCard.appendChild(el('p', { class: 'muted' }, run.note));
       todayCard.appendChild(el('button', { class: 'btn primary', onclick: () => runForm(D.plan, settings, null, () => renderHome(), { type: run.type }) }, 'Log this run'));
     }
+    if (doneToday) todayCard.appendChild(el('p', { id: 'today-lifted', style: 'margin:12px 0 0;color:var(--good);font-weight:700' }, `✓ ${sessionById(D.plan, doneToday.sessionId).name} done at ${fmtTime(doneToday.endedAt || doneToday.startedAt)}`));
   } else if (movedRun && !hasOwed) {
     // v1.12: a free day that suits a run still open this week
     todayCard.id = 'moved-run-card';
@@ -574,7 +593,10 @@ async function renderHome() {
     catchUpBody(todayCard, true);
   } else {
     todayCard.appendChild(el('h1', {}, 'Slack day'));
-    todayCard.appendChild(el('p', { class: 'muted' }, 'Nothing to catch up on. Rest, or pick a session below.'));
+    // v1.39.4: a lift day with nothing left to lift, because he did its lift and the others earlier in the week
+    const freed = todayId && !run;
+    todayCard.appendChild(el('p', { class: 'muted' }, freed ? 'This week\'s lifts are done. Rest, or pick a session below.' : 'Nothing to catch up on. Rest, or pick a session below.'));
+    if (freed) todayCard.append(nextLiftLine());
   }
   view.appendChild(todayCard);
   // v1.31.0: the home core session. Planned for Thursday and free to float, so it has its own card on every day of
@@ -1061,9 +1083,11 @@ function targetsToday(tl, weights, estimated, lastTime) {
     const w = weights[id];
     const last = lastTime[id];
     const lastSets = last ? (last.sets.length ? last.sets : (last.topSet ? [last.topSet] : [])) : [];
-    const sameReps = lastSets.length > 1 && lastSets.every(x => x.reps === lastSets[0].reps);
+    const same = k => lastSets.every(x => x[k] === lastSets[0][k]);
+    // v1.39.4: weights that changed part-way show as they were, as in the workout: "last 165 × 2, 2 / 175 × 2, 3"
+    // (it said 175 × 2, 2, 2, 3)
     const lastText = lastSets.length && lastSets[0].weight != null
-      ? `last ${fmtWeight(Math.max(...lastSets.map(x => x.weight || 0)))} × ${sameReps ? `${lastSets[0].reps} (${lastSets.length} sets)` : lastSets.map(x => x.reps).join(', ')}` : null;
+      ? `last ${lastSets.length > 1 && same('reps') && same('weight') ? `${fmtWeight(lastSets[0].weight)} × ${lastSets[0].reps} (${lastSets.length} sets)` : weightRunsText(lastSets)}` : null;
     let value, sub;
     if (w == null && st.baseline) { value = 'Work up'; sub = 'baseline set today'; }
     else if (w == null) { value = 'Your pick'; sub = lastText || 'first time, log what you use'; }
