@@ -10,9 +10,9 @@
 // shows the phases on the week strip, and keeps goals, check-ins and an "About this plan" fold in a right column.
 
 import { el, infoBtn } from './ui.js';
-import { nextNumbers, nextWeekOf, vsLast } from './lift-goal.js';
+import { nextNumbers, nextWeekOf, vsLast, liftTime } from './lift-goal.js';
 import { openLiftDetail } from './lift-detail.js';
-import { fmtWeight, fmtDate, repsText, weekNumber, phaseForWeek, parseISODate, toISODate, heightOf } from './data.js';
+import { fmtWeight, fmtDate, fmtMinutes, repsText, weekNumber, phaseForWeek, parseISODate, toISODate, heightOf } from './data.js';
 import { TAGS, thread } from './coach.js';
 import { nextLift, liftDone, liftDoneOn } from './catchup.js';
 import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun } from './runs.js';
@@ -125,10 +125,11 @@ function sessionCard(data, s, onEx) {
   const { plan, settings, targets, sessions } = data;
   const week = nextWeekOf(plan, settings, sessions, s.id, data.today || new Date());
   const phaseId = phaseForWeek(plan, week).id;
+  const time = liftTime(data, s, week, data.today || new Date());   // v1.39.5: the start page's minutes
   const rows = [];
   for (const b of s.blocks) {
     if (b.type === 'warmup' || b.type === 'stretch') {
-      rows.push(el('div', { class: 'ex-blk ex-blk-quiet' }, `${b.name} · ${b.minutes} min`));
+      rows.push(el('div', { class: 'ex-blk ex-blk-quiet' }, `${b.name} · ${fmtMinutes(time.blocks[b.id])}`));
       continue;
     }
     if (b.type === 'emom') {
@@ -192,7 +193,8 @@ function sessionCard(data, s, onEx) {
       el('h2', {}, s.name),
       s.goal ? infoBtn(s.name, s.goal, `What ${s.name} is for`) : null
     ]),
-    el('div', { class: 'muted ps-sub' }, `${s.day} · about ${s.plannedMinutes} min · week ${week}${ph.id !== 'build' && ph.id !== 'baseline' ? `, ${ph.name.toLowerCase()}` : ''}`),
+    el('div', { class: 'muted ps-sub' }, `${s.day} · about ${fmtMinutes(time.seconds)} · week ${week}${ph.id !== 'build' && ph.id !== 'baseline' ? `, ${ph.name.toLowerCase()}` : ''}`),
+    time.addOn ? el('div', { class: 'muted ps-sub', id: 'plan-owed-in' }, `${time.addOn.from}'s ${time.addOn.name} is added at the end: ${time.addOn.minutes} of these minutes.`) : null,
     onEx ? el('div', { class: 'ps-hint' }, ['Next time. Tap a lift for its plan and chart ', el('span', { class: 'ex-go mini' }, chevron())]) : null,
     el('div', { class: 'ex-list' }, rows)
   ]);
@@ -487,13 +489,13 @@ function todayCard(data, up, onEx) {
 }
 
 /** Change 3: the other days of the week, one line each; a click opens the session (or run) under its line. */
-function restOfWeek(data, items, skip, onEx, onCore) {
+function restOfWeek(data, items, skip, onEx, onCore, today) {
   const { plan, settings, rules } = data;
   const rows = items.filter(x => x !== skip).map(x => {
     let detail;
     let panel;
     if (x.kind === 'lift') {
-      detail = x.rec ? `${workSets(x.rec)} sets${x.rec.status !== 'complete' ? ' · ended early' : ''}` : `${liftCount(x.lift)} lifts · about ${x.lift.plannedMinutes} min`;
+      detail = x.rec ? `${workSets(x.rec)} sets${x.rec.status !== 'complete' ? ' · ended early' : ''}` : `${liftCount(x.lift)} lifts · about ${fmtMinutes(liftTime(data, x.lift, weekNumber(parseISODate(x.iso), settings.startDate), today).seconds)}`;
       panel = () => sessionCard(data, x.lift, onEx);
     } else {
       detail = x.row.run ? runLine(x.row.run, rules, true) : x.row.plan.text;
@@ -587,7 +589,7 @@ export function renderPlan(view, data, opts = {}) {
   const left = el('div', { class: 'plan-left' }, [
     missedCard(data, items, week, today, opts),
     up ? todayCard(data, up, onEx) : null,
-    restOfWeek(data, items, up && up.item, onEx, opts.onCore)
+    restOfWeek(data, items, up && up.item, onEx, opts.onCore, today)
   ]);
   const rail = el('div', { class: 'plan-rail' }, [checkinCard(data, opts), runsCard(data, (id, week) => openRunDetail(data, id, { ...opts, week })), goalsCard(goals, false), aboutCard(plan, goals, raw)]);
   view.appendChild(el('div', { class: 'plan-cols' }, [left, rail]));
