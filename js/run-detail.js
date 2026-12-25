@@ -8,7 +8,7 @@
 
 import { el, showModal, closeModal, haptic } from './ui.js';
 import { fmtDate, toISODate, parseISODate, weekNumber } from './data.js';
-import { intervalPlan, longRunPlan, checkIns, fiveKProjection, fmtSeconds, parseMinutes, runLine, weekRange, fiveKTests } from './runs.js';
+import { intervalPlan, longRunPlan, prescription, runDayLine, checkIns, fiveKProjection, fmtSeconds, parseMinutes, runLine, weekRange, fiveKTests } from './runs.js';
 
 // the three cases, as on the lift page
 const CASE = {
@@ -60,17 +60,18 @@ function build(root, st, runId, draw) {
   const run = plan.runs.find(r => r.id === runId);
   if (!run) return;
   const today = d.today || new Date();
+  const rows = run.intervals ? intervalPlan(plan, settings, d.runs, run, today) : (run.distance ? longRunPlan(plan, settings, d.runs, run, today) : []);
+  // v1.39.6: the minutes of the run under Next time, as on the Runs tab (they were fixed at 35 and 55)
+  const next = nextRow(rows, settings, today);
   put(root, el('div', { class: 'lift-head' }, [
     el('button', { type: 'button', class: 'lift-back', 'aria-label': 'Back to the plan', onclick: () => closeModal() }, '‹'),
-    el('div', { class: 'lift-title' }, [el('h2', {}, run.name), el('div', { class: 'muted small' }, `${run.day} · about ${run.plannedMinutes} min`)])
+    el('div', { class: 'lift-title' }, [el('h2', {}, run.name), el('div', { class: 'muted small', id: 'run-day-line' }, runDayLine(run, next && prescription(run, next.week)))])
   ]));
   if (run.intervals) {
-    const rows = intervalPlan(plan, settings, d.runs, run, today);
     const proj = fiveKProjection(run, d.runs, settings);
     const checks = checkIns(plan, settings, d.runs, run);
     put(root, nextIntervals(d, run, rows, today), intervalWeeks(st, { run, rows, proj, checks, today, draw }), checkInsCard(run, checks, proj, today), howIntervals(run, proj));
   } else if (run.distance) {
-    const rows = longRunPlan(plan, settings, d.runs, run, today);
     put(root, nextLong(d, run, rows, today), longWeeks(st, { run, rows, today }), howLong(run, rows));
   }
 }
@@ -100,7 +101,8 @@ function nextIntervals(d, run, rows, today) {
     return nextCard(whenText(r, today), [el('b', { class: 'ln-w' }, '5K'), el('span', { class: 'ln-sr' }, 'check-in')],
       `In place of the intervals. Your time sets the fast pace for weeks ${r.week + 1} to ${after ? after - 1 : 12}.`);
   }
-  const from = r.paceFrom ? `from your ${monthDay(r.paceFrom.date)} 5K, ${fmtSeconds(r.paceFrom.seconds)}` : (r.waitsFor ? `your week ${r.waitsFor} check-in sets the pace` : 'the plan\'s pace until your first check-in');
+  // v1.39.6: a range his last interval run set says so, as on the Runs tab (it read "the plan's pace")
+  const from = r.paceFrom ? `from your ${monthDay(r.paceFrom.date)} 5K, ${fmtSeconds(r.paceFrom.seconds)}` : r.paceRun ? `from your ${monthDay(r.paceRun.date)} intervals, ${fmtSeconds(r.paceRun.fast)}` : (r.waitsFor ? `your week ${r.waitsFor} check-in sets the pace` : 'the plan\'s pace until your first check-in');
   return nextCard(whenText(r, today), [
     el('b', { class: 'ln-w' }, [`${r.reps} × ${r.hardMin}`, el('small', {}, ' min')]),
     r.pace ? el('span', { class: 'ln-sr' }, [r.pace, el('small', { class: 'muted' }, ' /mi')]) : null
@@ -249,7 +251,15 @@ function intervalWeeks(st, { run, rows, proj, checks, today, draw }) {
   }
   const extra = el('div', { class: 'muted small lc-extra', id: 'run-extra' });
 
+  // v1.39.6: before any 5K time, the check-in that will be the first: a missed one (his week 3) is over
+  const todayIso = toISODate(today);
+  const first = checks.find(c => c.result || weekRange(settings, c.week).end >= todayIso) || null;
+  const later = first ? marks.filter(w => w > first.week) : [];
+  const waitSays = !first ? 'No 5K check-in was logged in these 12 weeks, so there is no chart of your 5K here.'
+    : `Your first check-in, ${fmtDate(first.date)}, is the starting point.${later.length ? ` After it, a chart here shows where your ${later.map(w => `week ${w}`).join(' and ')} ${later.length > 1 ? 'check-ins' : 'check-in'} should land if you're doing well, steady or struggling.` : ''}`;
+
   // the table
+  const waits = rows.find(r => r.waitsFor);
   const table = el('table', { class: 'lc-table rc-table', id: 'run-weeks' }, [
     el('tr', {}, [el('th', {}, 'Week'), el('th', {}, 'Day'), el('th', {}, 'Run'), el('th', {}, 'Fast pace')]),
     ...rows.map(r => el('tr', { 'data-week': r.week, class: r.kind === 'test' ? 'rc-test' : '', onclick: () => select(r.week, true) }, [
@@ -260,7 +270,7 @@ function intervalWeeks(st, { run, rows, proj, checks, today, draw }) {
     ]))
   ]);
   const det = el('details', { class: 'lc-more', ...(view.table ? { open: true } : {}) }, [el('summary', {}, 'Every week'), table,
-    el('p', { class: 'muted small', style: 'margin:6px 0 0' }, `Fast pace is per mile. "From wk ${marks[0]}": that week's check-in sets it.${proj ? ` A check-in still to come shows the ${CASE[view.pick].label.toLowerCase()} case.` : ''}`)]);
+    el('p', { class: 'muted small', style: 'margin:6px 0 0' }, `Fast pace is per mile.${waits ? ` "From wk ${waits.waitsFor}": that week's check-in sets it.` : ''}${proj ? ` A check-in still to come shows the ${CASE[view.pick].label.toLowerCase()} case.` : ''}`)]);
   det.addEventListener('toggle', () => { view.table = det.open; });
 
   let sel = startWeek(st, rows, settings, today);
@@ -277,7 +287,7 @@ function intervalWeeks(st, { run, rows, proj, checks, today, draw }) {
     const res = r.kind === 'test' ? (checks.find(c => c.week === w) || {}).result : null;
     sub.textContent = r.done
       ? (res ? `Done: ${fmtSeconds(res.seconds)}${res.flagged ? ', waiting for your OK' : ''}.` : `Done: ${runLine(r.done, rules, true) || 'logged'}.`)
-      : (r.kind === 'test' ? (r.week === marks[0] ? 'Your first time sets the interval paces.' : 'In place of the intervals. Your time moves the paces.') : (r.waitsFor ? `The pace comes from your week ${r.waitsFor} check-in.` : (r.paceFrom ? `Pace from your ${monthDay(r.paceFrom.date)} 5K.` : 'The plan\'s pace until your first check-in.')));
+      : (r.kind === 'test' ? (r.week === marks[0] ? 'Your first time sets the interval paces.' : 'In place of the intervals. Your time moves the paces.') : (r.waitsFor ? `The pace comes from your week ${r.waitsFor} check-in.` : (r.paceFrom ? `Pace from your ${monthDay(r.paceFrom.date)} 5K.` : r.paceRun ? `Pace from your ${monthDay(r.paceRun.date)} intervals, ${fmtSeconds(r.paceRun.fast)}.` : 'The plan\'s pace until your first check-in.')));
     if (picks) picks.querySelectorAll('.lc-case').forEach(b => { const v = caseAt(b.dataset.case, w); b.querySelector('.lcc-v').textContent = v ? fmtSeconds(v) : '–'; });
     if (proj) {
       const v = caseAt(view.pick, w);
@@ -289,7 +299,7 @@ function intervalWeeks(st, { run, rows, proj, checks, today, draw }) {
   put(card,
     el('div', { class: 'row lc-top' }, [el('h3', {}, 'The 12 weeks'), el('span', { class: 'rc-key muted small' }, [el('i', { class: 'rc-key-5k' }, '5K'), ' check-in'])]),
     readout, sub, strip,
-    proj ? null : el('p', { class: 'muted small rc-wait', id: 'run-chart-wait' }, `Your first check-in, ${fmtDate((checks[0] || {}).date || rows[0].date)}, is the starting point. After it, a chart here shows where your week ${marks[1] || 7} and week ${marks[2] || 12} check-ins should land if you're doing well, steady or struggling.`),
+    proj ? null : el('p', { class: 'muted small rc-wait', id: 'run-chart-wait' }, waitSays),
     picks, chart ? chart.node : null, proj ? extra : null,
     el('p', { class: 'muted small lc-hint' }, proj ? 'Rings are the check-ins still to come; white dots are your times. Tap a week, or drag across the chart.' : 'Tap a week to read it.'),
     det);
@@ -346,7 +356,7 @@ function howIntervals(run, proj) {
   put(card,
     el('h3', {}, 'How it moves'),
     el('p', { class: 'small', style: 'margin:0 0 8px' }, `Plan: ${stages}, each fast part followed by easy jogging until your heart rate is under ${(run.hr || {}).easyUnder || 160}. Weeks ${tw.slice(0, -1).join(', ')} and ${tw[tw.length - 1]} are a 5K check-in instead.`),
-    el('p', { class: 'small', style: 'margin:0 0 8px' }, 'Each good check-in sets the fast pace for the weeks after it (Daniels\' interval pace for that 5K). A time more than 5% off the last one waits for your OK on the Runs tab.'),
+    el('p', { class: 'small', style: 'margin:0 0 8px' }, 'Each good check-in sets the fast pace for the weeks after it (Daniels\' interval pace for that 5K).' + ((run.paceFromRuns || {}).on ? ' Between check-ins, the fast parts of your latest interval run on the watch move it.' : '') + ' A time more than 5% off the last one waits for your OK on the Runs tab.'),
     proj || per.well ? el('ul', { class: 'lift-rules' }, CASES.filter(k => per[k] != null).map(k => el('li', {}, [el('i', { style: `background:${CASE[k].color}` }), el('b', {}, `${CASE[k].label}: `),
       per[k] ? `about ${Math.round(per[k] * 1000) / 10}% faster a week${s(k)}.` : 'no faster from one check-in to the next.']))) : null,
     run.projection && run.projection.say ? el('p', { class: 'muted small', id: 'run-sources', style: 'margin:8px 0 0' }, run.projection.say) : null

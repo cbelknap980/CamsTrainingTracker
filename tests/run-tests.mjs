@@ -3474,5 +3474,22 @@ console.log('v1.39.5: the Plan tab\'s minutes are the start page\'s, and week 12
   check('a retested barbell lift still has its weight, and an unknown old exercise too', !isBodyweight(plan.exercises.back_squat, { retest: true }) && !isBodyweight(undefined, { exerciseId: 'gone' }) && isBodyweight(plan.exercises.ab_wheel, {}));
 }
 
+console.log('v1.39.6: a run has the same minutes everywhere');
+{
+  const { runDayLine, runMinutesRange } = await import('../js/runs.js');
+  const [run1, run2] = ['run1', 'run2'].map(id => plan.runs.find(r => r.id === id));
+  const line = (run, w) => runDayLine(run, prescription(run, w, [], '2026-11-16'));
+  const off = [];
+  for (let w = 1; w <= 12; w++) {
+    const blocks = workoutBlocks(run1, prescription(run1, w, []));   // what the Runs tab adds up
+    const want = blocks ? `Tuesday · about ${Math.round(blocks.reduce((m, b) => m + b.min, 0))} min` : 'Tuesday';
+    if (line(run1, w) !== want) off.push([w, line(run1, w), want]);
+  }
+  check('the intervals\' line has the Runs tab\'s minutes in every week, none in a check-in week', off.length === 0, off);
+  check('week 6 is 33 min (its page said 35), week 7 is the check-in', line(run1, 6) === 'Tuesday · about 33 min' && line(run1, 7) === 'Tuesday', [line(run1, 6), line(run1, 7)]);
+  check('a long run goes by miles, so its line is the day alone; so is a run with nothing left to ask', line(run2, 6) === 'Weekend' && runDayLine(run1, null) === 'Tuesday', line(run2, 6));
+  check('over the 12 weeks the intervals take 28 to 34 min', runMinutesRange(run1) === '28 to 34 min' && runMinutesRange(run2) === '', runMinutesRange(run1));
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

@@ -52,6 +52,19 @@ try:
     browser = p.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox'])
     errors = []
 
+    print('v1.39.6: the first check-in missed, the pace from an interval run (Thu Dec 24, week 6)')
+    paced = {'id': 'r-iv5', 'date': '2026-12-17', 'type': 'Intervals', 'planId': 'run1', 'distance': 2.9, 'minutes': 29, 'week': 5, 'source': 'garmin', 'garminId': 'x5', 'fastReps': 5, 'fastSeconds': 900, 'fastPace': 7.75, 'hr': 163, 'maxHr': 179}
+    ctx, pg = open_at(browser, '2026-12-24T13:00:00-07:00', errors, RUNS + [paced])
+    to_runs(pg); pg.click('#plan-runs .run-row[data-run="run1"]'); pg.wait_for_selector('#run-next')
+    nxt = pg.locator('#run-next').inner_text().replace('\n', ' ')
+    check('Next time says the range comes from his Dec 17 intervals, not the plan', 'from your Dec 17 intervals, 7:45' in nxt and "plan's pace" not in nxt, nxt)
+    check('... and so does the week under The 12 weeks', pg.inner_text('#run-read-sub') == 'Pace from your Dec 17 intervals, 7:45.', pg.inner_text('#run-read-sub'))
+    wait = pg.inner_text('#run-chart-wait')
+    check('the first check-in is the next one, Dec 29, not the missed Dec 1', 'Tue, Dec 29' in wait and 'week 12 check-in should' in wait and 'Dec 1,' not in wait, wait)
+    pg.locator('#run-chart summary').click()
+    check('the table and its note name the same week', 'from wk 7' in pg.locator('#run-weeks').inner_text() and '"From wk 7"' in pg.locator('#run-chart details').inner_text())
+    ctx.close()
+
     print('Before the first check-in (Thu Nov 26, week 2)')
     ctx, pg = open_at(browser, '2026-11-26T13:00:00-07:00', errors, RUNS)
     pg.click('button[data-view="plan"]'); pg.wait_for_timeout(200)

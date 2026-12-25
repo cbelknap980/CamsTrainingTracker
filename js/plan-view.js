@@ -15,7 +15,7 @@ import { openLiftDetail } from './lift-detail.js';
 import { fmtWeight, fmtDate, fmtMinutes, repsText, weekNumber, phaseForWeek, parseISODate, toISODate, heightOf } from './data.js';
 import { TAGS, thread } from './coach.js';
 import { nextLift, liftDone, liftDoneOn } from './catchup.js';
-import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun } from './runs.js';
+import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun, runDayLine, runMinutesRange } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
 import { stationFor, emomMinutesFor, extraFor } from './builder.js';
 import { engineTargets, stationLabel, targetFor, altsOf } from './engine.js';
@@ -477,7 +477,7 @@ function todayCard(data, up, onEx) {
     return el('div', { class: 'card plan-today', id: 'plan-today', 'data-run': x.id }, [
       tag,
       el('div', { class: 'ps-head' }, [el('h2', {}, x.name)]),
-      el('div', { class: 'muted ps-sub' }, `${run.day} · about ${run.plannedMinutes} min`),
+      el('div', { class: 'muted ps-sub' }, runDayLine(run, x.row.plan)),
       runPanel(data, x.row)
     ]);
   }
@@ -554,7 +554,7 @@ function aboutCard(plan, goals, week) {
       el('h3', {}, 'What each session is for'),
       ...plan.sessions.map(s => el('p', {}, [el('b', {}, `${s.name}. `), el('span', { class: 'muted' }, s.goal || '')])),
       el('h3', {}, 'Runs'),
-      ...plan.runs.map(r => el('p', {}, [el('b', {}, `${r.name}. `), el('span', { class: 'muted' }, `${r.day} · ${r.plannedMinutes} min. ${r.note}`)]))
+      ...plan.runs.map(r => el('p', {}, [el('b', {}, `${r.name}. `), el('span', { class: 'muted' }, `${[r.day, runMinutesRange(r)].filter(Boolean).join(' · ')}. ${r.note}`)]))
     ])
   ]);
   d.addEventListener('toggle', () => { ui.aboutOpen = d.open; });
