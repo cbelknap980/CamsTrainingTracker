@@ -1,7 +1,8 @@
 # plan-minutes-test.py - v1.39.5, the Plan tab's minutes (from the daily check, Dec 24: Plan said Friday's Lift 3 takes
 # about 56 min, its start page 83). Reads the minutes on Plan, Home and the start page for each lift in an ordinary week,
 # with the Engine owed, on swapped days, in the lighter week, a heavier week and week 12, and week 12's max tests on the
-# start page. Phone (360 x 698) and computer, Denver time, made-up numbers.
+# start page. v1.39.6: the intervals' minutes on the Runs tab, the run page and the computer's Plan page.
+# Phone (360 x 698) and computer, Denver time, made-up numbers.
 # Run: python3 tests/plan-minutes-test.py   (serves the repo on :8113; SHOTS=1 keeps screenshots in tests/shots)
 import os, re, subprocess, sys, time
 from playwright.sync_api import sync_playwright
@@ -133,6 +134,38 @@ try:
             done.append(lift(sid, iso, week))
         check(f'week {week}: Plan, Home and the start page agree on every lift', all(a == b == c and w for _, a, b, c, w in seen), seen)
         if week == 6: check('the computer\'s line for Friday has its minutes without the Engine, which goes on Legs first', friday == seen[2][1], [friday, seen])
+    print('The runs (v1.39.6)')
+    def run_page(pg, rid):
+        """Plan > Sessions > Runs on the phone, one run opened: (the line under its name, its Next time card)"""
+        pg.click('#tabs .tab[data-view="plan"]'); pg.wait_for_selector('#plan-seg'); pg.click('#plan-seg [data-pane="sessions"]'); pg.wait_for_timeout(80)
+        pg.click('.plan-chip[data-pick="runs"]'); pg.click(f'#plan-runs .run-row[data-run="{rid}"]'); pg.wait_for_selector('#run-day-line')
+        r = pg.inner_text('#run-day-line'), pg.inner_text('#run-next').replace('\n', ' ')
+        shot(pg, f'{rid}-page'); pg.click('.lift-back'); pg.wait_for_timeout(80)
+        return r
+    for iso, want in (('2026-11-24', 28), ('2026-12-22', 33), ('2027-01-19', 34)):
+        ctx, pg = open_at(f'{iso}T09:00:00-07:00', [])
+        line, _ = run_page(pg, 'run1')
+        pg.click('#tabs .tab[data-view="runs"]'); pg.wait_for_selector('.wo-total')
+        tab = pg.locator('.wo-total').first.inner_text()
+        check(f'{iso}: the run page and the Runs tab both say {want} min', line == f'Tuesday · about {want} min' and tab == f'about {want} min', [line, tab])
+        if want == 33:
+            line, nxt = run_page(pg, 'run2')
+            check('the long run goes by miles, with no made-up minutes', line == 'Weekend' and ' mi' in nxt and 'min' not in line, [line, nxt])
+        ctx.close()
+        ctx, pg = open_at(f'{iso}T09:00:00-07:00', [], phone=False)
+        pg.click('button[data-view="plan"]:visible'); pg.wait_for_selector('#plan-today')
+        c = pg.inner_text('#plan-today .ps-sub')
+        check('... and so does the computer\'s card for the day', pg.get_attribute('#plan-today', 'data-run') == 'run1' and c == f'Tuesday · about {want} min', c)
+        if want == 33:
+            shot(pg, 'run-computer')
+            about = pg.locator('#plan-about').text_content()
+            check('About this plan gives the range, and no minutes for the long run', 'Tuesday · 28 to 34 min. ' in about and '35 min' not in about and '55 min' not in about, about[-1500:])
+        ctx.close()
+    ctx, pg = open_at('2026-12-29T09:00:00-07:00', [])
+    line, nxt = run_page(pg, 'run1')
+    check('in a check-in week the page says the day alone, over the 5K', line == 'Tuesday' and '5K' in nxt, [line, nxt])
+    ctx.close()
+
     check('no page errors', not errors, errors)
     browser.close()
 finally:

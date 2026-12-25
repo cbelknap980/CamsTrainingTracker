@@ -877,6 +877,25 @@ export function intervalMinutes(run, iv) {
 }
 
 /**
+ * v1.39.6: the line under a planned run's name on its own page and on the computer's Plan page: its day, and the
+ * minutes that week's intervals take, the same number as on the Runs tab ("Tuesday · about 33 min"). A long run goes by
+ * miles and a 5K check-in by his own time, so those say the day alone. (plan.json's plannedMinutes, 35 and 55, stood
+ * here in every week and matched none.)
+ */
+export function runDayLine(run, ask) {
+  const min = ask && ask.kind === 'intervals' ? intervalMinutes(run, ask) : null;
+  return min ? `${run.day} · about ${Math.round(min)} min` : run.day;
+}
+
+/** v1.39.6: the shortest and longest a run's intervals get over the 12 weeks, "28 to 34 min"; '' for a long run. */
+export function runMinutesRange(run) {
+  const all = (run.intervals || []).map(iv => Math.round(intervalMinutes(run, iv)));
+  if (!all.length) return '';
+  const lo = Math.min(...all), hi = Math.max(...all);
+  return lo === hi ? `${lo} min` : `${lo} to ${hi} min`;
+}
+
+/**
  * The intervals as blocks, the way TrainingPeaks, Runna and Garmin lay out a workout's steps:
  * [{ kind: 'warm' | 'fast' | 'easy' | 'cool', min }], or null for anything but intervals.
  */
