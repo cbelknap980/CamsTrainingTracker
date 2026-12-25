@@ -1,9 +1,9 @@
 // logger.js - Logger: turns a finished timeline into a session record, runs the Progression Engine,
 // saves everything, and renders the summary.
 
-import { applyProgression, incrementFor } from './progression.js';
+import { applyProgression, incrementFor, progressBias } from './progression.js';
 import { getTargets, setTargets, putSession, putRun, newId, getSettings } from './store.js';
-import { APP_VERSION, toISODate, fmtWeight, fmtMinutes, fmtDate, weekNumber, effortLabel, getData, weightWithPair, isPair, isBodyweight, roundEst } from './data.js';
+import { APP_VERSION, toISODate, fmtWeight, fmtMinutes, fmtDate, weekNumber, effortLabel, getData, isPair, isBodyweight, roundEst, setText } from './data.js';
 import { el, toast, closeModal, showModal, effortChips, countUp } from './ui.js';
 import { ringsCard } from './rings.js';
 import { sessionNumbers, volumeLine, drawShareCard, shareOrSave } from './share-card.js';
@@ -95,6 +95,16 @@ export const gymSecondsOf = r => (r && r.gymSeconds != null ? r.gymSeconds : ((r
 /** v1.18: seconds paused while in the gym (a long gap with the app closed is neither gym time nor a pause in it). */
 export const pausedInGym = r => Math.max(0, gymSecondsOf(r) - ((r && r.actualSeconds) || 0));
 /** v1.18: a set the timer logged as planned that nobody has checked since (the player sets `unconfirmed`). */
+/**
+ * v1.39.7: what the rating of a lift's last set does and what happens without one, in words (rules.progressBias;
+ * without it the lift holds). In the lighter week nothing moves either way.
+ */
+export function unratedText(rules, light) {
+  if (light) return 'In the lighter week every target stays the same either way.';
+  const b = progressBias(rules), rule = 'The rating on a lift\'s last set decides its next target. ';
+  if (!b) return `${rule}Left unrated, the lift keeps its target next time.`;
+  return `${rule}Left unrated it counts as ${effortLabel(rules, b.unratedAs)}, the smaller step${b.unratedInARow ? `; after ${b.unratedInARow} times in a row the lift waits for a rating` : ''}.`;
+}
 export const isUnchecked = st => !!(st && st.unconfirmed && st.done && !st.skipped && !st.ramp);
 /** "1 h 33 min" past the hour, "47 min" under it. */
 export function fmtLong(seconds) {
@@ -171,20 +181,21 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
     }
 
     // v1.18: sets whose timer ran out before an effort was picked. Nobody confirmed them, so they are listed here.
-    // Saving does not wait for them, but a lift saved with one unrated keeps its target for the next session (rules R4,
-    // rule 1). v1.18.1: they can be rated after Save too, on the summary or the session in Progress.
+    // Saving does not wait for them. v1.18.1: they can be rated after Save too, on the summary or the session in
+    // Progress. v1.28.5 (rules.progressBias): a last set left unrated counts as Hard, and after unratedInARow steps like
+    // that the lift waits for a rating; until v1.39.7 the card still said it keeps its target.
     const unchecked = record.sets.filter(st => isUnchecked(st) && !open.some(x => x.st === st));
     if (unchecked.length) {
       const one = unchecked.length === 1;
       const oneLift = new Set(unchecked.map(st => st.exerciseId)).size === 1;
       container.appendChild(el('div', { class: 'card review-unchecked', id: 'review-unchecked' }, [
         el('h2', {}, `${unchecked.length} ${one ? 'set was' : 'sets were'} logged by the timer`),
-        el('p', { class: 'muted', style: 'margin:0 0 6px' }, `The clock ran out before an effort was picked. The rating on a lift's last set decides its next target; a lift whose last set has no rating keeps its target next time. Tap one to rate it or correct it.`),
+        el('p', { class: 'muted', style: 'margin:0 0 6px' }, `The clock ran out before an effort was picked. ${unratedText(rules, !!record.phase && record.phase.id === 'light')} Tap one to rate it or correct it.`),
         ...unchecked.map(st => {
           const ex = plan.exercises[st.exerciseId];
           return el('div', { class: 'open-item unchecked', onclick: () => editSet(st, ex) }, [
             el('span', {}, `${ex ? ex.name : st.name}${st.round ? ', round ' + st.round : (st.setIndex ? ', set ' + st.setIndex : '')}`),
-            el('span', { class: 'why' }, `${st.weight != null ? weightWithPair(ex, st.weight) + ' × ' : ''}${st.reps != null ? st.reps : '?'} ›`)
+            el('span', { class: 'why' }, `${st.height != null || st.weight != null || st.holdSeconds ? setText(ex, st) : (st.reps != null ? st.reps : '?')} ›`)
           ]);
         }),
         el('button', { class: 'btn', id: 'confirm-unchecked', style: 'margin-top:10px', onclick: () => { unchecked.forEach(st => { delete st.unconfirmed; }); paint(); } }, unchecked.length === 1 ? 'It went as planned' : 'They all went as planned')
@@ -211,7 +222,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       ]));
       const rows = sets.map((st, i) => el('div', { class: 'review-set' + (st.skipped ? ' skipped' : '') + (setIssue(st, ex) || (st.done && numberFlag(st, ex, rules)) ? ' flag' : ''), onclick: () => editSet(st, ex) }, [
         el('span', { class: 'muted' }, st.baseline ? 'Base' : (st.retest ? 'Test' : (st.round ? `R${st.round}` : `${st.setIndex || i + 1}`))),
-        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.height != null ? `${st.height} in` : st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (isBodyweight(ex, st) ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
+        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : setText(ex, st)),
         el('span', { class: 'muted' + (isUnchecked(st) ? ' not-rated' : '') }, isUnchecked(st) ? 'not rated' : (st.rpe != null && !st.skipped ? effortLabel(rules, st.rpe) : '')),
         st.pr && st.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : el('span', { class: 'muted' }, '›')
       ]));
@@ -374,14 +385,14 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
  */
 export function setsTable(sets, { onRate } = {}) {
   const rows = sets.map((s, i) => [s, i]).filter(([s]) => !s.ramp).map(([s, i]) => el('tr', {}, [
-    el('td', {}, [`${s.name}${s.baseline ? ' (baseline)' : ''}${s.retest ? ' (retest)' : ''}`, s.pr && s.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : null]),
+    el('td', {}, [`${s.name}${s.baseline ? ' (baseline)' : ''}${s.retest ? ' (retest)' : ''} `, s.pr && s.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : null]),
     el('td', { class: 'num' }, s.setIndex != null ? (s.round ? `R${s.round}` : `${s.setIndex || ''}`) : ''),
-    el('td', { class: 'num' }, s.skipped ? 'skipped' : `${s.weight != null ? weightWithPair(getData().plan.exercises[s.exerciseId], s.weight) : (s.holdSeconds ? '' : 'bw')} × ${s.reps != null ? s.reps : '?'}${s.holdSeconds ? ' s' : ''}`),
+    el('td', { class: 'num' }, s.skipped ? 'skipped' : setText(getData().plan.exercises[s.exerciseId], s)),
     isUnchecked(s) && onRate
       ? el('td', { class: 'num' }, el('button', { type: 'button', class: 'rate-btn', 'data-i': String(i), 'aria-label': `Rate ${s.name}${s.setIndex ? ', set ' + s.setIndex : ''}`, onclick: () => onRate(i) }, 'Rate'))
       : el('td', { class: 'num' + (isUnchecked(s) ? ' muted' : '') }, isUnchecked(s) ? 'not rated' : (s.rpe != null && !s.skipped ? effortLabel(getData().rules, s.rpe) : ''))
   ]));
-  return el('table', {}, [el('tr', {}, [el('th', {}, 'Exercise'), el('th', { class: 'num' }, 'Set'), el('th', { class: 'num' }, 'Weight × reps'), el('th', { class: 'num' }, 'Effort')]), ...rows]);
+  return el('table', { class: 'sets-table' }, [el('tr', {}, [el('th', {}, 'Exercise'), el('th', { class: 'num' }, 'Set'), el('th', { class: 'num' }, 'Weight × reps'), el('th', { class: 'num' }, 'Effort')]), ...rows]);
 }
 
 /**

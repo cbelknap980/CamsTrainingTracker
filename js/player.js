@@ -1936,7 +1936,7 @@ export class Player {
     const ex = this.plan.exercises[o.exerciseId];
     const where = o.round ? `round ${o.round}` : (o.setIndex ? `set ${o.setIndex}` : '');
     const r = o.record;
-    const nums = `${r.weight != null ? `${fmtWeight(r.weight)} lb${isPair(ex) ? ` (${pairText(ex, r.weight)})` : ''} × ` : ''}${r.reps != null ? r.reps : '?'}${o.perSide ? ' / side' : ' reps'}`;
+    const nums = `${r.height != null ? `${r.height} in × ` : ''}${r.weight != null ? `${fmtWeight(r.weight)} lb${isPair(ex) ? ` (${pairText(ex, r.weight)})` : ''} × ` : ''}${r.reps != null ? r.reps : '?'}${o.perSide ? ' / side' : ' reps'}`;
     showModal(el('div', { class: 'rate-missed', id: 'rate-missed' }, [
       el('h2', {}, `${o.name}${where ? ', ' + where : ''}`),
       el('p', { class: 'muted', style: 'margin:2px 0 10px' }, `${nums}. The timer logged it before you picked how hard it was; the rating on this lift's last set decides its next target.`),

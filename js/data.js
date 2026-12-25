@@ -1,6 +1,6 @@
 // data.js - loads the data files and provides plan helpers (week number, phase, today's session).
 
-export const APP_VERSION = '1.39.6';
+export const APP_VERSION = '1.39.7';
 
 let cache = null;
 
@@ -176,6 +176,22 @@ export function weightWithPair(ex, w) {
   const p = pairText(ex, w);
   return `${fmtWeight(w)} lb${p ? ' (' + p + ')' : ''}`;
 }
+
+/**
+ * v1.39.7: a logged set as every page after the workout shows it: "135 lb × 5", "50 lb (2 × 25) × 12", "bw × 13",
+ * "36 in × 5" (a box jump; the Sets list and Progress said "bw × 5") and "30 s" (a hold). pair false leaves out the
+ * two dumbbells.
+ */
+export function setText(ex, st, { pair = true } = {}) {
+  const reps = st.reps != null ? st.reps : '?';
+  if (st.holdSeconds) return `${reps} s`;
+  const load = st.height != null ? `${st.height} in`
+    : st.weight != null ? (pair ? weightWithPair(ex, st.weight) : `${fmtWeight(st.weight)} lb`)
+      : (ex && !isBodyweight(ex, st) ? '? lb' : 'bw');
+  return `${load} × ${reps}`;
+}
+/** What a set is ranked by within a lift: its weight, or the height of the box. */
+export const loadOf = st => st.weight || st.height || 0;
 
 // ---- v1.18.5: weights he can load (Cameron, Nov 24) ----
 

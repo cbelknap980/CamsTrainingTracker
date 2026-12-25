@@ -4,7 +4,7 @@
 
 import { epley } from './progression.js';
 import { el, infoBtn } from './ui.js';
-import { fmtWeight, fmtDate, weekNumber, phaseForWeek, parseISODate, roundEst } from './data.js';
+import { fmtWeight, fmtDate, weekNumber, phaseForWeek, parseISODate, roundEst, loadOf } from './data.js';
 import { owedSetsFor, sourceWeek, CATCHUP_ID } from './catchup.js';
 import { leftOutCard } from './catchup-view.js';
 import { weekRuns, weeklyMiles, countsMiles, fmtDuration, paceOf, fiveKTests, countsFor } from './runs.js';
@@ -124,8 +124,8 @@ export function accessoryRows(sessions, plan) {
       let top = null;
       for (const st of s.sets || []) {
         if (st.exerciseId !== id || !isWork(st) || st.reps == null) continue;
-        const better = !top || (st.weight || 0) > (top.weight || 0) || ((st.weight || 0) === (top.weight || 0) && st.reps > top.reps);
-        if (better) top = { weight: st.weight, reps: st.reps, holdSeconds: st.holdSeconds || null };
+        const better = !top || loadOf(st) > loadOf(top) || (loadOf(st) === loadOf(top) && st.reps > top.reps);
+        if (better) top = { weight: st.weight, reps: st.reps, holdSeconds: st.holdSeconds || null, ...(st.height != null ? { height: st.height } : {}) };
       }
       if (top) tops.push({ date: s.date, ...top });
     }
@@ -545,9 +545,9 @@ export function renderProgress(view, data, opts = {}) {
     ]))) : el('p', { class: 'muted', style: 'margin:0' }, 'None yet. A record shows up when you beat a number from an earlier session.')
   ]));
   if (acc.length) {
-    const cell = t => (t.holdSeconds ? `${t.reps} s` : `${t.weight != null ? fmtWeight(t.weight) + ' × ' : ''}${t.reps}`);
+    const cell = t => (t.holdSeconds ? `${t.reps} s` : `${t.height != null ? `${t.height} in × ` : (t.weight != null ? fmtWeight(t.weight) + ' × ' : '')}${t.reps}`);
     lower.appendChild(el('div', { class: 'card', id: 'accessories' }, [
-      el('h3', {}, ['Accessories: first session to latest', infoBtn('Accessories', 'Top set each time, as lb × reps. Two-dumbbell lifts show the total.')]),
+      el('h3', {}, ['Accessories: first session to latest', infoBtn('Accessories', 'Top set each time, as lb × reps. Two-dumbbell lifts show the total, box jumps the height of the box.')]),
       el('table', { class: 'acc-table' }, [
         el('tr', {}, [el('th', {}, 'Exercise'), el('th', { class: 'num' }, 'First'), el('th', { class: 'num' }, 'Latest')]),
         ...acc.map(r => el('tr', {}, [el('td', {}, r.name), el('td', { class: 'num muted' }, cell(r.first)), el('td', { class: 'num' }, r.sessions > 1 ? cell(r.last) : '–')]))
