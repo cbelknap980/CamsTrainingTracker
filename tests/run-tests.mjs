@@ -3491,5 +3491,27 @@ console.log('v1.39.6: a run has the same minutes everywhere');
   check('over the 12 weeks the intervals take 28 to 34 min', runMinutesRange(run1) === '28 to 34 min' && runMinutesRange(run2) === '', runMinutesRange(run1));
 }
 
+console.log('v1.39.7: the pages after a workout');
+{
+  const { setText, loadOf } = await import('../js/data.js');
+  const { unratedText } = await import('../js/logger.js');
+  const ex = id => plan.exercises[id];
+  check('a box jump shows its box, not "bw"', setText(ex('box_jump'), { height: 36, weight: null, reps: 5 }) === '36 in × 5', setText(ex('box_jump'), { height: 36, reps: 5 }));
+  check('the other sets read as before: a barbell, two dumbbells, bodyweight, a hold', setText(ex('back_squat'), { weight: 205, reps: 5 }) === '205 lb × 5' && setText(ex('bss'), { weight: 50, reps: 12 }) === '50 lb (2 × 25) × 12'
+    && setText(ex('bss'), { weight: 50, reps: 12 }, { pair: false }) === '50 lb × 12' && setText(ex('ab_wheel'), { weight: null, reps: 13 }) === 'bw × 13' && setText(ex('side_plank'), { weight: null, reps: 30, holdSeconds: 30 }) === '30 s');
+  check('a set with something missing, and an exercise the plan no longer has', setText(ex('back_squat'), { weight: null, reps: null }) === '? lb × ?' && setText(undefined, { weight: null, reps: 8 }) === 'bw × 8');
+  check('a higher box is the bigger set', loadOf({ height: 38 }) > loadOf({ height: 36 }) && loadOf({ weight: 95 }) === 95 && loadOf({}) === 0);
+  const jump = (date, height) => ({ id: date, date, sets: [36, height].map((h, i) => ({ exerciseId: 'box_jump', setIndex: i + 1, done: true, weight: null, height: h, reps: 5 })) });
+  const row = accessoryRows([jump('2027-01-08', 40), jump('2026-12-25', 38)], plan).find(r => r.id === 'box_jump');
+  check('Progress keeps the highest box of the first and the latest day', row.first.height === 38 && row.last.height === 40, row);
+  // what Review says about an unrated last set is what the engine does (it said the target stays, wrong since v1.28.5)
+  const said = unratedText(rules);
+  check('Review: unrated counts as Hard, and waits after 3 in a row', /counts as Hard, the smaller step; after 3 times in a row/.test(said) && !/keeps its target/.test(said), said);
+  const done = (assumed, phase = 'build', week = 6) => applyProgression({ plan, rules, settings, sessions: [], targets: { rdl: { weight: 200, reps: 6, stall: 0, ...(assumed ? { assumed } : {}) } },
+    session: { id: 's', sessionId: 'lift1', week, phase: { id: phase }, endedAt: '2026-12-23T01:00:00Z', sets: [1, 2, 3].map(i => ({ exerciseId: 'rdl', name: 'Romanian deadlift', setIndex: i, repRange: [6, 8], target: { weight: 200, reps: 6 }, weight: 200, reps: 6, rpe: 8, done: true, unconfirmed: true })) } }).targets.rdl;
+  check('... and so it is: a rep more, held after the third', done(0).reps === 7 && done(3).reps === 6, [done(0), done(3)]);
+  check('without that rule it says the lift keeps its target; the lighter week holds either way', /keeps its target/.test(unratedText({ ...rules, progressBias: null })) && /lighter week every target stays/.test(unratedText(rules, true)) && done(0, 'light', 7).reps === 6, done(0, 'light', 7));
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

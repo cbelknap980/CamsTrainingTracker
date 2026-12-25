@@ -1569,3 +1569,16 @@ body.computer .modal .sheet.core-sheet { max-width: 620px; height: 92vh; }
 .rr-hr b.over { color: var(--bad); }
 .rp-reps #run-reps-say { margin: 10px 0 0; line-height: 1.45; }
 .rp-reps .count-it { margin-top: 10px; }
+
+/* ---- v1.39.7: the pages after a workout at 360 px ----
+   Review: the last column was 24 px, so the PR tag ran out of its own pill. The Sets list (Session done, a session in
+   Progress): a name wraps between words only; it broke inside them ("Overhea d"), as every table cell may. */
+.review-set { grid-template-columns: 36px 1fr auto 36px; }
+.review-set > :last-child { justify-self: end; }
+.review-set .pr-badge { margin-left: 0; padding: 2px 7px; }
+.sets-table td, .sets-table th { overflow-wrap: break-word; }
+body:not(.in-session) .sets-table td, body:not(.in-session) .sets-table th { padding-left: 4px; padding-right: 4px; }
+body:not(.in-session) .sets-table tr > :first-child { padding-left: 0; }
+body:not(.in-session) .sets-table tr > :last-child { padding-right: 0; }
+.sets-table .pr-badge { margin-left: 0; }
+.sets-table .rate-btn { padding: 4px 12px; }

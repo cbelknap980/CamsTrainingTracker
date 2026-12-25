@@ -1,6 +1,6 @@
 // app.js - app shell: boot, tabs, Home, Progress (with the log since v1.9), Plan, Runs, Settings, and the start/resume/summary flow.
 
-import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, exerciseName, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, isBodyweight, pairText, weightWithPair, roundEst, snapLoad } from './data.js';
+import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, exerciseName, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, isBodyweight, pairText, weightWithPair, roundEst, snapLoad, setText, loadOf } from './data.js';
 import { buildTimeline, lastResults, workLeft, weightRunsText } from './builder.js';
 import { applyCuts, cutChoices, cutsWork, shortOptions } from './trim.js';
 import { openTrimSheet, timePresets } from './trim-view.js';
@@ -813,7 +813,7 @@ function rateSetSheet(record, index, { onSaved, onCancel } = {}) {
     closeModal();
     const name = ex.name || st.name;
     const t = r.target || {};
-    const nextText = t.weight != null ? `${weightWithPair(ex, t.weight)} × ${t.reps}` : `${t.reps} reps`;
+    const nextText = t.weight != null || t.height != null || st.holdSeconds ? setText(ex, { ...t, holdSeconds: st.holdSeconds }) : `${t.reps} reps`;
     toast(r.why === 'latest'
       ? (r.stillUnrated ? (progressBias(D.rules) ? `Rated. Next time ${nextText}; the last ${name} set is still not rated, so it counts as Hard` : `Rated. ${r.stillUnrated} more ${name} ${r.stillUnrated === 1 ? 'set' : 'sets'} to rate before its target moves`) : `${name} rated. Next time ${nextText}`)
       : (r.why === 'hand' ? `Rated. You set ${name}'s next target yourself, so it stays`
@@ -825,7 +825,7 @@ function rateSetSheet(record, index, { onSaved, onCancel } = {}) {
     chips.querySelectorAll('.effort-chip').forEach(b => b.classList.toggle('on', b.dataset.key === lvl.key));
     save.disabled = false;
   });
-  const what = `${st.weight != null ? weightWithPair(ex, st.weight) + ' × ' : ''}${st.reps != null ? st.reps : '?'}${st.weight != null ? '' : ' reps'}`;
+  const what = st.weight != null || st.height != null || st.holdSeconds ? setText(ex, st) : `${st.reps != null ? st.reps : '?'} reps`;
   showModal(el('div', { class: 'rate-sheet', id: 'rate-sheet' }, [
     el('h2', {}, `${ex.name || st.name}${st.round ? ', round ' + st.round : (st.setIndex ? ', set ' + st.setIndex : '')}`),
     el('p', { class: 'muted' }, `${record.sessionName}, ${fmtDate(record.date)}: ${what}. The timer logged it before an effort was picked. How did it feel?`),
@@ -1291,10 +1291,10 @@ function renderExerciseLog(sessions, settings) {
     const rows = exerciseRows(sessions, id);
     const best = rows.reduce((m, r) => Math.max(m, r.weight != null && r.reps && !r.holdSeconds ? epley(r.weight + (ex && ex.equipment === 'weighted_bw' ? (settings.bodyweightLb || 0) : 0), r.reps) : 0), 0);
     // v1.15.1: the newest session's top set (it showed that session's first set, often a lighter warm-up weight)
-    const last = rows.filter(r => r.sessionId === rows[0].sessionId).reduce((m, r) => ((r.weight || 0) > (m.weight || 0) || ((r.weight || 0) === (m.weight || 0) && (r.reps || 0) > (m.reps || 0)) ? r : m));
+    const last = rows.filter(r => r.sessionId === rows[0].sessionId).reduce((m, r) => (loadOf(r) > loadOf(m) || (loadOf(r) === loadOf(m) && (r.reps || 0) > (m.reps || 0)) ? r : m));
     card.appendChild(el('div', { class: 'list-item', onclick: () => showExercise(id, sessions, settings) }, [
       el('div', { class: 'row' }, [el('b', {}, exerciseName(D.plan, id)), el('span', { class: 'muted' }, best ? `best e1RM ${best}` : '')]),
-      el('div', { class: 'muted' }, `${rows.length} ${rows.length === 1 ? 'set' : 'sets'} · last ${fmtDate(last.date)}: ${last.weight != null ? fmtWeight(last.weight) + ' lb' : 'bw'} × ${last.reps}`)
+      el('div', { class: 'muted' }, `${rows.length} ${rows.length === 1 ? 'set' : 'sets'} · last ${fmtDate(last.date)}: ${setText(ex, last, { pair: false })}`)
     ]));
   });
   view.appendChild(card);
@@ -1326,7 +1326,7 @@ function showExercise(id, sessions, settings) {
     ...rows.map(r => el('tr', {}, [
       el('td', {}, fmtDate(r.date)),
       el('td', { class: 'num' }, r.baseline ? 'Base' : (r.round ? `R${r.round}` : `${r.setIndex || ''}`)),
-      el('td', { class: 'num' }, `${r.weight != null ? fmtWeight(r.weight) + ' lb' : 'bw'} × ${r.reps}${r.holdSeconds ? ' s' : ''}`),
+      el('td', { class: 'num' }, setText(ex, r, { pair: false })),
       el('td', { class: 'num' + (isUnchecked(r) ? ' muted' : '') }, isUnchecked(r) ? 'not rated' : (r.rpe != null ? effortLabel(D.rules, r.rpe) : '')),
       el('td', { class: 'num' }, [r.weight != null && r.reps && !r.holdSeconds ? `${epley(r.weight + bw, r.reps)}` : '', r.pr && r.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : null])
     ]))

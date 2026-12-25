@@ -74,7 +74,7 @@ export async function exportExcel(settings, plan) {
       const isBw = ex && ex.equipment === 'weighted_bw';
       const load = set.weight != null ? set.weight + (isBw ? bw : 0) : null;
       const e1 = load && set.reps && !set.holdSeconds ? epley(load, set.reps) : '';   // v1.18.10: to 5 lb, as the app shows it
-      const notes = [set.baseline ? 'baseline top set' : '', set.retest ? 'retest' : '', set.holdSeconds ? 'seconds in Reps' : '', isBw ? `bodyweight ${bw} + added` : ''].filter(Boolean).join('; ');
+      const notes = [set.baseline ? 'baseline top set' : '', set.retest ? 'retest' : '', set.holdSeconds ? 'seconds in Reps' : '', set.height != null ? `${set.height} in box` : '', isBw ? `bodyweight ${bw} + added` : ''].filter(Boolean).join('; ');
       logRows.push([s.date, s.week, s.logName, set.logName || set.name, set.round || set.setIndex || '', isBw ? load : (set.weight == null ? '' : set.weight), set.reps == null ? '' : set.reps, set.rpe == null ? '' : set.rpe, e1, notes]);
     }
   }
