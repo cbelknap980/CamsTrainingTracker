@@ -1,0 +1,141 @@
+# plan-minutes-test.py - v1.39.5, the Plan tab's minutes (from the daily check, Dec 24: Plan said Friday's Lift 3 takes
+# about 56 min, its start page 83). Reads the minutes on Plan, Home and the start page for each lift in an ordinary week,
+# with the Engine owed, on swapped days, in the lighter week, a heavier week and week 12, and week 12's max tests on the
+# start page. Phone (360 x 698) and computer, Denver time, made-up numbers.
+# Run: python3 tests/plan-minutes-test.py   (serves the repo on :8113; SHOTS=1 keeps screenshots in tests/shots)
+import os, re, subprocess, sys, time
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHOTS = os.path.join(ROOT, 'tests', 'shots'); os.makedirs(SHOTS, exist_ok=True)
+KEEP = os.environ.get('SHOTS') == '1'
+PORT = 8113
+server = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)
+fails = []
+def check(name, cond, info=''):
+    print(('  ok   ' if cond else '  FAIL ') + name + ('' if cond else f'  -> {info}'))
+    if not cond: fails.append(name)
+
+NAMES = {'lift1': 'Lift 1: Legs', 'lift2': 'Lift 2: Upper', 'lift3': 'Lift 3: Full body'}
+MAIN = {'lift1': ('back_squat', 'Back squat', 200), 'lift2': ('strict_press', 'Strict press', 95), 'lift3': ('front_squat', 'Front squat', 150)}
+def lift(sid, date, week, engine=True):
+    y, m, d = map(int, date.split('-')); x, n, w = MAIN[sid]
+    cut = [] if engine or sid != 'lift2' else [{'kind': 'engine', 'blockId': 'engine', 'name': 'Engine', 'minutes': 12, 'of': 12, 'why': 'trim'}]
+    return {'id': f'{sid}-{date}', 'sessionId': sid, 'sessionName': NAMES[sid], 'week': week, 'date': date, 'startedAt': f'{date}T18:00:00Z', 'endedAt': f'{date}T19:00:00Z', 'status': 'complete',
+            'actualSeconds': 3600, 'plannedSeconds': 3600, 'engineMinutes': 12 if sid == 'lift2' and engine else 0, 'trims': [], 'cut': cut, 'whatChanged': [], 'prs': [],
+            'sets': [{'exerciseId': x, 'name': n, 'blockId': 'B' if sid == 'lift3' else 'A', 'setIndex': k + 1, 'weight': w, 'reps': 5, 'rpe': 8, 'done': True, 'skipped': False} for k in range(3)]}
+UPPER = lift('lift2', '2026-12-21', 6, engine=False)
+LEGS = lift('lift1', '2026-12-23', 6)
+def data(sessions, runs):
+    return {'app': 'CamsTrainingTracker', 'appVersion': '1.39.4', 'pairTotals': 'none', 'settings': {'startDate': '2026-11-16', 'bodyweightLb': 165},
+            'targets': {'back_squat': {'weight': 205, 'reps': 5}, 'rdl': {'weight': 200, 'reps': 6}, 'strict_press': {'weight': 95, 'reps': 6}, 'weighted_pullup': {'weight': 35, 'reps': 5}, 'power_clean': {'weight': 155, 'reps': 2}, 'front_squat': {'weight': 155, 'reps': 5}, 'push_press': {'weight': 110, 'reps': 5}},
+            'sessions': sessions, 'runs': list(runs)}
+STUB = """window.SpeechSynthesisUtterance = function (t) { this.text = t; }; Object.defineProperty(window, 'speechSynthesis', { value: { cancel() {}, speak() {} }, configurable: true });"""
+HOME = '#today-card, #catchup-card, #moved-run-card'
+INTERVALS = {'id': 'r1', 'date': '2026-12-24', 'type': 'Intervals', 'distance': 3, 'minutes': 33}
+
+try:
+  with sync_playwright() as p:
+    chrome = os.environ.get('CHROME_PATH') or next((c for c in ('/usr/bin/google-chrome', '/opt/pw-browsers/chromium') if os.path.exists(c)), None)
+    browser = p.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox'])
+    errors = []
+    def open_at(iso, sessions, phone=True, runs=()):
+        size = {'viewport': {'width': 360, 'height': 698}, 'is_mobile': True, 'has_touch': True, 'device_scale_factor': 2} if phone else {'viewport': {'width': 1366, 'height': 768}}
+        ctx = browser.new_context(reduced_motion='reduce', timezone_id='America/Denver', locale='en-US', service_workers='block', **size)
+        pg = ctx.new_page(); pg.on('pageerror', lambda e: errors.append(str(e))); pg.add_init_script(STUB)
+        pg.clock.install(time=iso)
+        pg.goto(f'http://localhost:{PORT}/'); pg.wait_for_selector(HOME)
+        pg.evaluate("b => import('./js/store.js').then(m => m.importAll(b))", data(sessions, runs))
+        pg.reload(); pg.wait_for_selector(HOME); pg.wait_for_timeout(200)
+        return ctx, pg
+    shot = lambda pg, n: pg.screenshot(path=f'{SHOTS}/plan-minutes-{n}.png') if KEEP else None
+    mins = lambda t: int(re.search(r'(\d+) min', t).group(1))
+    def plan_on(pg, sid):
+        """Plan > Sessions on the phone, on one lift: (minutes, its lines under the name)"""
+        pg.click('#tabs .tab[data-view="plan"]'); pg.wait_for_selector('#plan-seg'); pg.click('#plan-seg [data-pane="sessions"]'); pg.wait_for_timeout(80)
+        pg.locator('.plan-chip', has_text=NAMES[sid].split(':')[0]).click(); pg.wait_for_timeout(80)
+        assert pg.locator('.plan-session').get_attribute('data-session') == sid
+        t = ' | '.join(pg.locator('.plan-session .ps-sub').all_inner_texts())
+        return mins(t), t
+    def start_page(pg, sid):
+        """the start page of one lift, from Home's own card or Start a different session: (minutes, hero text)"""
+        pg.goto(f'http://localhost:{PORT}/'); pg.wait_for_selector(HOME)
+        today = pg.locator('#today-card')
+        if today.count() and NAMES[sid] in today.inner_text(): today.locator('.btn').first.click()
+        else: pg.locator('button:visible', has_text=NAMES[sid].split(':')[0]).last.click()
+        pg.wait_for_selector('#start-workout'); assert pg.locator('#preview-hero h1').inner_text() == NAMES[sid]
+        t = pg.locator('#preview-hero').inner_text().replace('\n', ' ')
+        return mins(t), t
+
+    print('Thursday, Upper done on Monday without its Engine, Legs on Wednesday')
+    ctx, pg = open_at('2026-12-24T09:00:00-07:00', [LEGS, UPPER])
+    m, t = plan_on(pg, 'lift3')
+    shot(pg, 'thu-plan')
+    check('Plan names the Engine in Friday\'s minutes', "Monday's Engine is added at the end: 12 of these minutes." in t, t)
+    next1, t1 = plan_on(pg, 'lift1')
+    check('next week\'s Legs is the lighter week and does not count it', 'week 7' in t1 and 'Engine' not in t1 and next1 < 50, t1)
+    s, st = start_page(pg, 'lift3')
+    check('the start page has the same minutes', m == s and "Monday's Engine is added at the end: 12 of these minutes." in st, [m, s])
+    ctx.close()
+    ctx, pg = open_at('2026-12-24T19:00:00-07:00', [LEGS, UPPER], runs=[INTERVALS])
+    m2, t2 = plan_on(pg, 'lift3')
+    check('with the intervals run on Thursday, Friday still counts the Engine', m2 == m, t2)
+    ctx.close()
+    ctx, pg = open_at('2026-12-25T09:00:00-07:00', [LEGS, UPPER], runs=[INTERVALS])
+    home = mins(pg.locator('#today-card .hero-facts').inner_text())
+    check('... and so do Home, the start page and Plan on Friday', home == m and start_page(pg, 'lift3')[0] == m and (pg.goto(f'http://localhost:{PORT}/'), pg.wait_for_selector(HOME), plan_on(pg, 'lift3')[0])[2] == m, [home, m])
+    ctx.close()
+    ctx, pg = open_at('2026-12-24T09:00:00-07:00', [LEGS, UPPER], phone=False)
+    pg.click('button[data-view="plan"]:visible'); pg.wait_for_selector('#plan-today')
+    c = pg.inner_text('#plan-today')
+    check('the computer\'s Plan page says the same', f'about {m} min' in c and '12 of these minutes' in c, c[:200])
+    shot(pg, 'thu-computer')
+    ctx.close()
+
+    print('Wednesday, Legs moved here from Monday')
+    ctx, pg = open_at('2026-12-23T09:00:00-07:00', [UPPER])
+    home = mins(pg.locator('#today-card .hero-facts').inner_text())
+    m, t = plan_on(pg, 'lift1')
+    sets = pg.locator('.plan-session [data-ex="back_squat"] .ex-sets').inner_text()
+    check('Plan shows this week\'s Legs, three sets of squats (it showed the lighter week\'s two)', 'week 6' in t and sets.startswith('3 ×'), [t, sets])
+    check('Plan, Home and the start page agree', m == home == start_page(pg, 'lift1')[0], [m, home])
+    ctx.close()
+    ctx, pg = open_at('2026-12-23T09:00:00-07:00', [UPPER], phone=False)
+    pg.click('button[data-view="plan"]:visible'); pg.wait_for_selector('#plan-today')
+    row = pg.inner_text('#plan-rest [data-item="lift3"]')
+    check('on the computer Legs has the same minutes', f'about {m} min' in pg.inner_text('#plan-today'), pg.inner_text('#plan-today')[:200])
+    friday = mins(row.split('about')[1])   # its line, checked below against an ordinary Friday
+    ctx.close()
+
+    # each lift on its own day: an ordinary week, the lighter week, a heavier week, week 12
+    past = [lift(s, d, w) for s, d, w in (('lift3', '2026-12-18', 5), ('lift2', '2026-12-16', 5), ('lift1', '2026-12-14', 5))]
+    for week, days in ((6, ('21', '23', '25')), (7, ('28', '30', '01')), (8, ('04', '06', '08')), (12, ('01', '03', '05'))):
+        month = '2026-12' if week in (6, 7) else ('2027-01' if week == 8 else '2027-02')
+        seen = []
+        done = []
+        for sid, d in zip(('lift1', 'lift2', 'lift3'), days):
+            iso = f'2027-01-{d}' if week == 7 and d == '01' else f'{month}-{d}'
+            ctx, pg = open_at(f'{iso}T09:00:00-07:00', list(reversed(done)) + past)
+            m, t = plan_on(pg, sid)
+            pg.goto(f'http://localhost:{PORT}/'); pg.wait_for_selector(HOME)
+            home = mins(pg.locator('#today-card .hero-facts').inner_text())
+            s, _ = start_page(pg, sid)
+            seen.append((sid, m, home, s, f'week {week}' in t))
+            if week == 12 and sid == 'lift2':
+                body = pg.locator('#view').inner_text()
+                rows = pg.locator('.pre-ex', has_text='Max ')
+                check('week 12\'s two max tests say max reps and Bodyweight, with no weight box', rows.count() == 2 and all('1 set × max reps' in rows.nth(i).inner_text() and 'Bodyweight' in rows.nth(i).inner_text() and rows.nth(i).locator('input').count() == 0 for i in range(2)), rows.all_inner_texts())
+                heads = [h.replace('\n', ' ') for h in pg.locator('.pre-head').all_inner_texts()]
+                check('... and Block B is listed once', sum('Block B' in h for h in heads) == 1, heads)
+                rows.first.scroll_into_view_if_needed(); shot(pg, 'week12-tests')
+            ctx.close()
+            done.append(lift(sid, iso, week))
+        check(f'week {week}: Plan, Home and the start page agree on every lift', all(a == b == c and w for _, a, b, c, w in seen), seen)
+        if week == 6: check('the computer\'s line for Friday has its minutes without the Engine, which goes on Legs first', friday == seen[2][1], [friday, seen])
+    check('no page errors', not errors, errors)
+    browser.close()
+finally:
+    server.terminate()
+print(f'\n{len(fails)} FAILED: {fails}' if fails else '\nAll Plan minutes checks passed')
+sys.exit(1 if fails else 0)

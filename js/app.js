@@ -1,6 +1,6 @@
 // app.js - app shell: boot, tabs, Home, Progress (with the log since v1.9), Plan, Runs, Settings, and the start/resume/summary flow.
 
-import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, pairText, weightWithPair, roundEst, snapLoad } from './data.js';
+import { loadData, APP_VERSION, weekNumber, phaseForWeek, todaysSessionId, sessionById, exerciseName, fmtWeight, fmtDate, fmtMinutes, fmtTime, toISODate, repsText, effortPlain, effortLabel, equipmentFor, isPair, isBodyweight, pairText, weightWithPair, roundEst, snapLoad } from './data.js';
 import { buildTimeline, lastResults, workLeft, weightRunsText } from './builder.js';
 import { applyCuts, cutChoices, cutsWork, shortOptions } from './trim.js';
 import { openTrimSheet, timePresets } from './trim-view.js';
@@ -997,11 +997,11 @@ async function previewSession(sessionRef, week) {
       const rows = b.ex.map(e => {
         const ex = D.plan.exercises[e.id] || {};
         const st = e.step;
-        const reps = st.holdSeconds ? `${st.holdSeconds} s${st.perSide ? '/side' : ''}` : `${st.repRange ? repsText(st.repRange) : (st.target && st.target.reps) || ''}${st.perSide ? '/side' : ''}`;
+        const reps = st.holdSeconds ? `${st.holdSeconds} s${st.perSide ? '/side' : ''}` : `${st.repRange ? repsText(st.repRange) : (st.target && st.target.reps) || 'max reps'}${st.perSide ? '/side' : ''}`;   // v1.39.5: week 12's max tests said "1 set ×" and nothing
         const unit = b.type === 'finisher' ? (e.sets === 1 ? 'round' : 'rounds') : (e.sets === 1 ? 'set' : 'sets');
         const sub = [equipmentFor(ex), `${e.sets} ${unit} × ${reps}`, st.effort ? effortPlain(st.effort) : ''].filter(Boolean).join(' · ');
         let right;
-        if (ex.equipment === 'bodyweight' || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : (st.target && st.target.height != null ? `${st.target.height} in` : 'Bodyweight'));
+        if (isBodyweight(D.plan.exercises[e.id], st) || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : (st.target && st.target.height != null ? `${st.target.height} in` : 'Bodyweight'));
         else if (e.baseline && weights[e.id] == null) right = el('div', { class: 'pre-fixed' }, 'Work up today');
         else {
           const input = el('input', { type: 'number', step: String(incrementFor(D.rules, e.id, ex) || 2.5), inputmode: 'decimal', placeholder: 'lb', 'data-ex': e.id, 'aria-label': `${e.name} weight`, value: weights[e.id] == null ? '' : weights[e.id],
@@ -1284,7 +1284,7 @@ function exerciseRows(sessions, id) {
 function renderExerciseLog(sessions, settings) {
   const ids = [];
   for (const s of sessions) for (const st of s.sets) if (st.exerciseId && !st.ramp && st.done && !ids.includes(st.exerciseId)) ids.push(st.exerciseId);
-  ids.sort((a, b) => (D.plan.exercises[a] ? D.plan.exercises[a].name : a).localeCompare(D.plan.exercises[b] ? D.plan.exercises[b].name : b));
+  ids.sort((a, b) => exerciseName(D.plan, a).localeCompare(exerciseName(D.plan, b)));
   const card = el('div', { class: 'card' });
   ids.forEach(id => {
     const ex = D.plan.exercises[id];
@@ -1293,7 +1293,7 @@ function renderExerciseLog(sessions, settings) {
     // v1.15.1: the newest session's top set (it showed that session's first set, often a lighter warm-up weight)
     const last = rows.filter(r => r.sessionId === rows[0].sessionId).reduce((m, r) => ((r.weight || 0) > (m.weight || 0) || ((r.weight || 0) === (m.weight || 0) && (r.reps || 0) > (m.reps || 0)) ? r : m));
     card.appendChild(el('div', { class: 'list-item', onclick: () => showExercise(id, sessions, settings) }, [
-      el('div', { class: 'row' }, [el('b', {}, ex ? ex.name : id), el('span', { class: 'muted' }, best ? `best e1RM ${best}` : '')]),
+      el('div', { class: 'row' }, [el('b', {}, exerciseName(D.plan, id)), el('span', { class: 'muted' }, best ? `best e1RM ${best}` : '')]),
       el('div', { class: 'muted' }, `${rows.length} ${rows.length === 1 ? 'set' : 'sets'} · last ${fmtDate(last.date)}: ${last.weight != null ? fmtWeight(last.weight) + ' lb' : 'bw'} × ${last.reps}`)
     ]));
   });
@@ -1332,7 +1332,7 @@ function showExercise(id, sessions, settings) {
     ]))
   ]);
   showModal(el('div', {}, [
-    el('h2', {}, ex ? ex.name : id),
+    el('h2', {}, exerciseName(D.plan, id)),
     perSession.length >= 2 ? el('div', {}, [el('div', { class: 'label' }, `Estimated 1RM, ${perSession.length} sessions: ${perSession[0].best} → ${perSession[perSession.length - 1].best} lb`), sparkline(perSession.map(p => p.best))]) : (perSession.length === 1 ? el('p', { class: 'muted' }, `Estimated 1RM ${perSession[0].best} lb. The trend line appears after a second session.`) : null),
     table,
     el('button', { class: 'btn ghost', style: 'margin-top:12px', onclick: () => closeModal() }, 'Close')

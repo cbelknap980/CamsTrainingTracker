@@ -1,6 +1,6 @@
 // data.js - loads the data files and provides plan helpers (week number, phase, today's session).
 
-export const APP_VERSION = '1.39.4';
+export const APP_VERSION = '1.39.5';
 
 let cache = null;
 
@@ -68,9 +68,11 @@ export function todaysSessionId(plan, date) {
   return plan.calendar[dow] || null;
 }
 
+// week 12's max tests are built in builder.js and are not in plan.json's exercises, so their names live here (v1.39.5)
+const TEST_NAMES = { max_pullups: 'Max strict pull-ups', max_t2b: 'Max unbroken toes-to-bar' };
 export function exerciseName(plan, id) {
   const ex = plan.exercises[id];
-  return ex ? ex.name : id;
+  return ex ? ex.name : (TEST_NAMES[id] || id);
 }
 
 export function effortText(effort) {
@@ -255,6 +257,15 @@ export function fmtClock(seconds) {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+/**
+ * Whether a move is done with bodyweight alone, so no weight is asked for or shown. v1.39.5: week 12's max tests
+ * (pull-ups, toes-to-bar) are not in plan.json's exercises, and had an empty weight box; a test with no exercise behind
+ * it is bodyweight. `st` is the step or the logged set.
+ */
+export function isBodyweight(ex, st) {
+  return ex ? ex.equipment === 'bodyweight' : !!(st && st.retest);
 }
 
 export function fmtMinutes(seconds) {

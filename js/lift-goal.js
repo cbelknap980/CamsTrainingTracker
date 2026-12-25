@@ -6,7 +6,11 @@
 
 import { epley, goalMax, incrementFor, isExcluded, weeklyFor, bodyweightOf, effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
-import { fmtWeight, dumbbellOk, snapLoad, weekNumber, roundEst } from './data.js';
+import { fmtWeight, dumbbellOk, snapLoad, weekNumber, parseISODate, roundEst } from './data.js';
+import { buildTimeline } from './builder.js';
+import { learnPacing } from './pacing.js';
+import { engineTargets } from './engine.js';
+import { nextLift, owedNow, engineAddOn, withOwedEngine } from './catchup.js';
 
 /** A goal more than this far over today's estimated max (on the load moved) reads as a typo and can't be saved. */
 export const GOAL_TYPO = 0.5;
@@ -18,8 +22,15 @@ export const TARGET_JUMP = 0.1;
 /** Reps a goal can be set for: past 12 an estimated max says little. */
 export const GOAL_REPS = [1, 12];
 
-/** The week the session next comes round from today (not logged yet), for its phase: lighter week, heavier weeks. */
+/**
+ * The week the session next comes round from today (not logged yet), for its phase: lighter week, heavier weeks.
+ * v1.39.5: a lift that moved to another day of this week (nextLift, as on Home) is this week's, not next week's: with
+ * Upper done on Monday, Wednesday's Legs showed next week's sets.
+ */
 export function nextWeekOf(plan, settings, sessions, sessionId, today) {
+  const n = nextLift(plan, settings, sessions, today);
+  const moved = n && n.id === sessionId && n.from ? weekNumber(parseISODate(n.iso), settings.startDate) : null;
+  if (moved >= 1 && moved <= 12) return moved;
   for (let i = 0; i < 7 * 13; i++) {
     const d = new Date(today); d.setDate(d.getDate() + i);
     if (plan.calendar[String(d.getDay())] !== sessionId) continue;
@@ -28,6 +39,26 @@ export function nextWeekOf(plan, settings, sessions, sessionId, today) {
     if (w >= 1 && !(sessions || []).some(x => x.sessionId === sessionId && x.week === w)) return w;
   }
   return Math.max(1, Math.min(12, weekNumber(today, settings.startDate)));
+}
+
+/**
+ * v1.39.5 (from the daily check; Cameron, Dec 24: "Fix it and publish"): how long a lift takes in a week, built the way
+ * the start page builds it. The Plan tab showed a fixed number from plan.json, so Friday read 56 min against 83 on the
+ * start page, and the lighter week read as long as any other. The next lift also gets the Engine still owed from
+ * another day, judged on the day of that lift. Returns { seconds, blocks: { blockId: seconds }, addOn: null | { from,
+ * name, minutes } }.
+ */
+export function liftTime({ plan, rules, settings, targets, sessions, runs }, session, week, today) {
+  const n = nextLift(plan, settings, sessions, today);
+  const day = n && n.id === session.id ? parseISODate(n.iso) : null;
+  const add = day && weekNumber(day, settings.startDate) === week
+    ? engineAddOn({ plan, session, owed: owedNow({ plan, rules, sessions, week, today: day, clearedAt: settings.catchUpClearedAt }), runs, today: day }) : null;
+  const on = add && add.on ? add : null;
+  const tl = buildTimeline({ plan, rules, settings, session: on ? withOwedEngine(plan, session, on.lift) : session, week, targets,
+    pacing: learnPacing({ sessions, plan, rules, settings }), engine: engineTargets({ plan, rules, sessions, week }) });
+  const blocks = {};
+  for (const st of tl.steps) if (!st.iftime) blocks[st.blockId] = (blocks[st.blockId] || 0) + (st.seconds || 0);
+  return { seconds: tl.plannedSeconds, blocks, addOn: on ? { from: on.from, name: on.lift.engine.name, minutes: on.minutes } : null };
 }
 
 /**

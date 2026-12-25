@@ -3,7 +3,7 @@
 
 import { applyProgression, incrementFor } from './progression.js';
 import { getTargets, setTargets, putSession, putRun, newId, getSettings } from './store.js';
-import { APP_VERSION, toISODate, fmtWeight, fmtMinutes, fmtDate, weekNumber, effortLabel, getData, weightWithPair, isPair, roundEst } from './data.js';
+import { APP_VERSION, toISODate, fmtWeight, fmtMinutes, fmtDate, weekNumber, effortLabel, getData, weightWithPair, isPair, isBodyweight, roundEst } from './data.js';
 import { el, toast, closeModal, showModal, effortChips, countUp } from './ui.js';
 import { ringsCard } from './rings.js';
 import { sessionNumbers, volumeLine, drawShareCard, shareOrSave } from './share-card.js';
@@ -211,7 +211,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       ]));
       const rows = sets.map((st, i) => el('div', { class: 'review-set' + (st.skipped ? ' skipped' : '') + (setIssue(st, ex) || (st.done && numberFlag(st, ex, rules)) ? ' flag' : ''), onclick: () => editSet(st, ex) }, [
         el('span', { class: 'muted' }, st.baseline ? 'Base' : (st.retest ? 'Test' : (st.round ? `R${st.round}` : `${st.setIndex || i + 1}`))),
-        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.height != null ? `${st.height} in` : st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (ex && ex.equipment === 'bodyweight' ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
+        setIssue(st, ex) ? el('span', { class: 'flag-text' }, st.skipped ? 'skipped: confirm or fill in' : `${setIssue(st, ex)}: tap to add`) : el('span', {}, st.skipped ? 'skipped' : `${st.height != null ? `${st.height} in` : st.weight != null ? weightWithPair(ex, st.weight) : (st.holdSeconds ? '' : (isBodyweight(ex, st) ? 'bw' : '? lb'))} × ${st.reps != null ? st.reps : '?'}${st.holdSeconds ? ' s' : ''}`),
         el('span', { class: 'muted' + (isUnchecked(st) ? ' not-rated' : '') }, isUnchecked(st) ? 'not rated' : (st.rpe != null && !st.skipped ? effortLabel(rules, st.rpe) : '')),
         st.pr && st.pr.length ? el('span', { class: 'pr-badge' }, 'PR') : el('span', { class: 'muted' }, '›')
       ]));
@@ -242,7 +242,7 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
   }
 
   function editSet(st, ex) {
-    const isBw = ex && ex.equipment === 'bodyweight';
+    const isBw = isBodyweight(ex, st);
     const w = el('input', { type: 'number', step: '2.5', value: st.weight == null ? '' : st.weight, inputmode: 'decimal' });
     const r = el('input', { type: 'number', step: '1', value: st.reps == null ? '' : st.reps, inputmode: 'numeric' });
     const hIn = ex && ex.height ? el('input', { type: 'number', step: String(ex.height.step), value: st.height != null ? st.height : (st.target && st.target.height) || ex.height.start, inputmode: 'numeric', id: 'edit-height' }) : null;   // v1.38.0

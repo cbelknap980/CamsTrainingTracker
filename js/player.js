@@ -17,7 +17,7 @@ import { remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMisse
 import { applyCuts, cutChoices, cutsBetween, cutsWork, cutLinesBetween, shortenToFit, shortOptions } from './trim.js';
 import { openTrimSheet, timePresets } from './trim-view.js';
 import { setInProgress, clearInProgress, setPendingReview, newId } from './store.js';
-import { fmtClock, fmtTime, fmtWeight, fmtMinutes, repsText, roundTo, effortPlain, effortLevel, spokenDuration, isPair, pairText, snapLoad } from './data.js';
+import { exerciseName, fmtClock, fmtTime, fmtWeight, fmtMinutes, repsText, roundTo, effortPlain, effortLevel, spokenDuration, isPair, isBodyweight, pairText, snapLoad } from './data.js';
 import { incrementFor, checkPR, trainingFractionFor, epley } from './progression.js';
 import { el, showModal, closeModal, toast, hideToast, dropStepToast, effortChips, onBack, dropBack, haptic } from './ui.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
@@ -1649,7 +1649,7 @@ export class Player {
   }
   blockNames(blockId, short) {
     const ids = [...new Set(this.steps.filter(st => st.blockId === blockId && st.kind === 'set' && st.exerciseId).map(st => st.exerciseId))];
-    return ids.map(id => { const e = this.plan.exercises[id]; return e ? (short ? (e.short || e.name) : e.name) : id; });
+    return ids.map(id => { const e = this.plan.exercises[id]; return (short && e && e.short) || exerciseName(this.plan, id); });
   }
   /** v1.18: one letter per block for the strip (W warm-up, A B C, F finisher, E Engine, S stretch, + if time). */
   blockMark(st) {
@@ -1673,6 +1673,7 @@ export class Player {
     if (t === 'emom') { const n = hb.blockName || 'Engine'; return { full: n, short: n }; }
     if (t === 'finisher') { const x = `Finisher${hb.round ? ` · Round ${hb.round} of ${hb.roundCount}` : ''}`; return { full: x, short: x }; }
     if (t === 'iftime' && hb.extraName) return { full: `Extra · ${hb.extraName}`, short: 'Extra' };
+    if (hb.blockId === 'retest') return { full: `Retest · ${this.blockNames('retest', false).join(' + ')}`, short: 'Retest' };   // v1.39.5: week 12's max tests, named in full on their own screens
     const letter = /^[A-Z]$/.test(hb.blockName || '');
     const pre = t === 'iftime' ? 'If time · ' : (letter ? `Block ${hb.blockName} · ` : (hb.blockName ? `${hb.blockName} · ` : ''));
     return { full: pre + this.blockNames(hb.blockId, false).join(' + '), short: pre + this.blockNames(hb.blockId, true).join(' + ') };
@@ -1850,7 +1851,7 @@ export class Player {
     if (!p || p.kind !== 'set' || !p.record || !p.record.done) return null;
     const ex = this.plan.exercises[p.exerciseId];
     const rec = p.record;
-    const isBw = ex && ex.equipment === 'bodyweight';
+    const isBw = isBodyweight(ex, p);
     const hasWeight = !isBw && !p.holdSeconds;
     const needs = hasWeight && rec.weight == null;
     const wStep = (ex ? incrementFor(this.rules, p.exerciseId, ex) : 5) || 5;
@@ -1950,7 +1951,7 @@ export class Player {
   openFix(idx) {
     const p = this.steps[idx]; if (!p || !p.record) return;
     const ex = this.plan.exercises[p.exerciseId];
-    const isBw = ex && ex.equipment === 'bodyweight';
+    const isBw = isBodyweight(ex, p);
     const wStep = ex ? incrementFor(this.rules, p.exerciseId, ex) : 5;
     const wVal = p.record.weight != null ? p.record.weight : (p.target && p.target.weight != null ? p.target.weight : '');
     const num = id => { const x = document.getElementById(id); return x && x.value !== '' ? Number(x.value) : null; };
@@ -2085,7 +2086,7 @@ export class Player {
     const w = x.target && x.target.weight != null ? x.target.weight : null;
     const reps = x.target && x.target.reps != null ? `${x.target.reps}` : (x.repRange ? repsText(x.repRange) : 'max');
     const pair = w != null ? pairText(ex, w) : '';
-    const isBw = ex && ex.equipment === 'bodyweight';
+    const isBw = isBodyweight(ex, x);
     let weight;
     if (x.target && x.target.height != null) weight = el('span', { class: 'tile-weight' }, [el('b', {}, `${x.target.height}`), ' in']);
     else if (w != null) weight = el('span', { class: 'tile-weight' }, [el('b', {}, `${ex && ex.equipment === 'weighted_bw' ? '+' : ''}${fmtWeight(w)}`), ' lb', pair ? el('small', {}, ` (${pair})`) : null]);
@@ -2187,7 +2188,7 @@ export class Player {
   heroReadout(s, ex) {
     const lvl = effortLevel(this.rules, s.rpeDefault);
     const effort = this.effortWords(s);
-    const isBw = ex && ex.equipment === 'bodyweight';
+    const isBw = isBodyweight(ex, s);
     const added = ex && ex.equipment === 'weighted_bw';
     // on a set he went Back onto, the numbers it was logged or corrected with: what Done or the timer logs again
     // (the screen showed the target while the timer logged the correction)
@@ -2397,7 +2398,7 @@ export class Player {
     const rVal = held ? (held.reps == null ? '' : held.reps) : (rec.reps != null ? rec.reps : (s.holdSeconds ? s.holdSeconds : (s.target && s.target.reps != null ? s.target.reps : '')));
     const pVal = this.pendingRpe != null ? this.pendingRpe : (rec.rpe != null ? rec.rpe : this.defaultRpe(s));
     const wStep = ex ? incrementFor(this.rules, s.exerciseId, ex) : 5;
-    const isBw = ex && ex.equipment === 'bodyweight';
+    const isBw = isBodyweight(ex, s);
     const box = s.target && s.target.height != null ? this.shownNumbers(s).height : null;   // v1.38.0
     const panel = el('div', { class: 'edit-panel' + (isBw && box == null ? ' one' : ''), id: 'edit-panel', hidden: !open });
     if (held && held.text) panel.appendChild(el('div', { class: 'num-flag', id: 'num-flag', role: 'alert' }, [el('b', {}, 'Check this number. '), `${held.text}. Fix it, or tap Done again to keep it.`]));

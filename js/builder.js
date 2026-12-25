@@ -1,7 +1,7 @@
 // builder.js - Session Builder: expands a plan session into a flat timeline of timed steps.
 // Pure functions, no DOM, no storage. Tested in tests/builder.test.mjs.
 
-import { effortText, effortToRpe, roundTo, equipmentFor, easyLoad, snapLoad, fmtWeight, heightOf } from './data.js';
+import { effortText, effortToRpe, exerciseName, roundTo, equipmentFor, easyLoad, snapLoad, fmtWeight, heightOf } from './data.js';
 import { effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { emomMinutesFor, stationFor, stationLabel, targetFor as stationTargetFor, assumedFor, engineGear } from './engine.js';
 
@@ -75,7 +75,9 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
       default: throw new Error(`Unknown block type ${block.type}`);
     }
     // retest extras for week 12, upper day
-    if (phase.id === 'retest' && session.id === 'lift2' && block.id === 'B') addRetestExtras(ctx, block);
+    const tests = phase.id === 'retest' && session.id === 'lift2' && block.id === 'B';
+    if (tests) addRetestExtras(ctx, block);
+    const from = tests ? RETEST : { id: block.id, name: block.name, type: block.type };   // v1.39.5: the set-up after the tests is theirs, not a second, empty Block B
     const isLast = bi === blocks.length - 1;
     const added = steps.length > before;
     if (added && !isLast && blocks[bi + 1].type !== 'iftime') {
@@ -83,7 +85,7 @@ export function buildTimeline({ plan, rules, settings, sessionId, session: custo
       // v1.29.0: into the Engine, the bell and the sled load to have ready ("Grab the 35 lb kettlebell. ...")
       const gear = next.type === 'emom' ? emomGear(ctx, next) : '';
       push(ctx, {
-        kind: 'transition', blockId: block.id, blockName: block.name, blockType: block.type,
+        kind: 'transition', blockId: from.id, blockName: from.name, blockType: from.type,
         name: `Set up for ${nextBlockLabel(plan, next)}`, seconds: transitionSeconds, countdown: true, trimKind: null,
         ...(gear ? { cue: gear } : {})
       });
@@ -535,12 +537,13 @@ function addExtra(ctx, block, opt) {
 }
 
 // ---- retest extras (week 12, upper day) ----
+const RETEST = { id: 'retest', name: 'Retest', type: 'straight' };
 function addRetestExtras(ctx, block) {
-  push(ctx, { kind: 'set', blockId: 'retest', blockName: 'Retest', blockType: 'straight', name: 'Max strict pull-ups',
+  push(ctx, { kind: 'set', blockId: 'retest', blockName: 'Retest', blockType: 'straight', name: exerciseName(ctx.plan, 'max_pullups'),
     exerciseId: 'max_pullups', setIndex: 1, setCount: 1, retest: true, target: { weight: null, reps: null }, repRange: null,
     effortText: 'One set, as many strict reps as you can', rpeDefault: 10, seconds: 60, cue: '' });
-  rest(ctx, { id: 'retest', name: 'Retest', type: 'straight' }, 120);
-  push(ctx, { kind: 'set', blockId: 'retest', blockName: 'Retest', blockType: 'straight', name: 'Max unbroken toes-to-bar',
+  rest(ctx, RETEST, 120);
+  push(ctx, { kind: 'set', blockId: 'retest', blockName: 'Retest', blockType: 'straight', name: exerciseName(ctx.plan, 'max_t2b'),
     exerciseId: 'max_t2b', setIndex: 1, setCount: 1, retest: true, target: { weight: null, reps: null }, repRange: null,
     effortText: 'One set, unbroken', rpeDefault: 10, seconds: 60, cue: '' });
 }

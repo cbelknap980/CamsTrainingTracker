@@ -3432,5 +3432,47 @@ console.log('v1.39.4: swapped lift days, and the weights of last time');
   check('... the same words as in the workout, and one weight reads once', lastWeekLine({ sets: dec11, week: 4 }, { target: { weight: 165, reps: 2 } }, 6).text === weightRunsText(dec11) && weightRunsText([w(100, 6), w(100, 5)]) === '100 × 6, 5' && weightRunsText([w(null, 8), w(25, 5)]) === 'bw × 8 / 25 × 5');
 }
 
+console.log('v1.39.5: the Plan tab\'s minutes are the start page\'s, and week 12\'s max tests');
+{
+  const { liftTime, nextWeekOf } = await import('../js/lift-goal.js');
+  const { engineTargets } = await import('../js/engine.js');
+  const { isBodyweight, exerciseName, fmtMinutes } = await import('../js/data.js');
+  const at = iso => new Date(`${iso}T18:00:00`), S = { ...settings, startDate: plan.startDate };
+  const lift = id => plan.sessions.find(l => l.id === id);
+  const did = (sessionId, date, week, more = {}) => ({ id: `${sessionId}-${date}`, sessionId, date, week, startedAt: `${date}T23:00:00Z`, endedAt: `${date}T23:59:00Z`, status: 'complete', sets: [{ exerciseId: 'x', done: true, weight: 100, reps: 5 }], ...more });
+  const noEngine = { engineMinutes: 0, cut: [{ kind: 'engine', blockId: 'engine', name: 'Engine', minutes: 12, of: 12, why: 'trim' }] };
+  const env = (sessions, runs = []) => ({ plan, rules, settings: S, targets, sessions, runs });
+  const start = (id, week, sessions) => buildTimeline({ plan, rules, settings: S, sessionId: id, week, targets, pacing: learnPacing({ sessions, plan, rules, settings: S }), engine: engineTargets({ plan, rules, sessions, week }) }).plannedSeconds;
+  let off = [];
+  for (const l of plan.sessions) for (let w = 1; w <= 12; w++) { const t = liftTime(env([]), l, w, at('2026-11-16')); if (t.seconds !== start(l.id, w, []) || t.addOn) off.push(`${l.id} week ${w}`); }
+  check('every lift in every week takes the minutes its workout is built with', off.length === 0, off);
+  const mins = (id, w) => Math.round(liftTime(env([]), lift(id), w, at('2026-11-16')).seconds / 60);
+  check('the lighter week is shorter than the week before it, on every lift', plan.sessions.every(l => mins(l.id, 7) < mins(l.id, 6) - 8), plan.sessions.map(l => [mins(l.id, 6), mins(l.id, 7)]));
+  const t0 = liftTime(env([]), lift('lift1'), 6, at('2026-11-16'));
+  check('warm-up and stretch have their own minutes, and all blocks add up to the lift', fmtMinutes(t0.blocks.warmup) === '6 min' && t0.blocks[lift('lift1').blocks.find(b => b.type === 'stretch').id] > 0 && Object.values(t0.blocks).reduce((a, b) => a + b, 0) === t0.seconds, t0);
+
+  // his week 6: Upper on Monday without the Engine, Legs on Wednesday, Friday to come
+  const mon = did('lift2', '2026-12-21', 6, noEngine), wed = did('lift1', '2026-12-23', 6);
+  const fri = liftTime(env([wed, mon]), lift('lift3'), 6, at('2026-12-24')), plain = start('lift3', 6, [wed, mon]);
+  check('Friday counts Monday\'s Engine, as its start page does', fri.addOn && fri.addOn.from === 'Monday' && fri.addOn.name === 'Engine' && fri.addOn.minutes === 12 && fri.seconds >= plain + 12 * 60, [fri.addOn, fri.seconds, plain]);
+  const ran = [{ id: 'r', date: '2026-12-24', type: plan.runs.find(r => /interval/i.test(r.type)).type }];
+  check('... also when he runs his intervals the day before; on the day of the run it is left out', !!liftTime(env([wed, mon], ran), lift('lift3'), 6, at('2026-12-24')).addOn && !liftTime(env([wed, mon], [{ ...ran[0], date: '2026-12-25' }]), lift('lift3'), 6, at('2026-12-25')).addOn);
+  check('... only on the next lift: with Legs still open on Tuesday it goes there, not on Friday too', !!liftTime(env([mon]), lift('lift1'), 6, at('2026-12-22')).addOn && !liftTime(env([mon]), lift('lift3'), 6, at('2026-12-22')).addOn);
+  check('... and not on a lift of another week', !liftTime(env([wed, mon]), lift('lift1'), 7, at('2026-12-24')).addOn);
+
+  const wk = (id, iso, sessions) => nextWeekOf(plan, S, sessions, id, at(iso));
+  check('Upper done on Monday: Legs on Wednesday is this week\'s, from Monday evening on (it showed week 7)', wk('lift1', '2026-12-21', [mon]) === 6 && wk('lift1', '2026-12-23', [mon]) === 6, [wk('lift1', '2026-12-21', [mon]), wk('lift1', '2026-12-23', [mon])]);
+  check('... then next week\'s once it is done, and the others as before', wk('lift1', '2026-12-23', [wed, mon]) === 7 && wk('lift2', '2026-12-23', [wed, mon]) === 7 && wk('lift3', '2026-12-23', [wed, mon]) === 6);
+  check('a plain week, and a lift missed on its day, as before', wk('lift1', '2026-12-21', []) === 6 && wk('lift1', '2026-12-22', []) === 7 && wk('lift3', '2026-12-22', []) === 6);
+
+  const up = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 12, targets }).steps;
+  const groups = []; for (const st of up) if (groups[groups.length - 1] !== st.blockId) groups.push(st.blockId);
+  check('week 12\'s Upper: every block comes once (a second, empty Block B sat under the tests)', new Set(groups).size === groups.length && groups.includes('retest'), groups);
+  const tests = up.filter(s => s.blockId === 'retest' && s.kind === 'set');
+  check('... and the two max tests are bodyweight, without being in the plan\'s exercises', tests.length === 2 && tests.every(s => !plan.exercises[s.exerciseId] && isBodyweight(plan.exercises[s.exerciseId], s)));
+  check('... and they have names wherever an exercise is named by its id', tests.map(s => exerciseName(plan, s.exerciseId)).join() === 'Max strict pull-ups,Max unbroken toes-to-bar' && tests.every(s => s.name === exerciseName(plan, s.exerciseId)));
+  check('a retested barbell lift still has its weight, and an unknown old exercise too', !isBodyweight(plan.exercises.back_squat, { retest: true }) && !isBodyweight(undefined, { exerciseId: 'gone' }) && isBodyweight(plan.exercises.ab_wheel, {}));
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);
