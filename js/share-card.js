@@ -117,7 +117,11 @@ export async function drawShareCard(record, { prev, rings, weekLabel } = {}) {
     ctx.fillStyle = '#1a1200'; ctx.font = font(800, 24); ctx.textAlign = 'center'; ctx.fillText('PR', 136, y + 57); ctx.textAlign = 'left';
     ctx.fillStyle = C.text; ctx.font = font(700, 36);
     const what = p.kind === 'e1rm' ? `est. 1RM ${roundEst(p.value)} lb` : `${fmtWeight(p.value)} lb`;
-    ctx.fillText(fit(ctx, p.name, W - 144 - 160 - ctx.measureText(what).width - 40), 196, y + 61);
+    const room = W - 144 - 160 - ctx.measureText(what).width - 40;
+    // v1.39.8: a long name gets smaller letters before it is cut ("Overhead triceps exten…")
+    [36, 33, 30, 27].find(n => { ctx.font = font(700, n); return ctx.measureText(p.name).width <= room; });
+    ctx.fillText(fit(ctx, p.name, room), 196, y + 61);
+    ctx.font = font(700, 36);
     ctx.textAlign = 'right'; ctx.fillStyle = C.accent; ctx.fillText(what, W - 104, y + 61); ctx.textAlign = 'left';
     y += 96;
   });

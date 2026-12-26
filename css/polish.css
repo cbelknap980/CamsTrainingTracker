@@ -213,10 +213,11 @@ body.computer #topbar { background: var(--bg); }
 /* toasts can carry an Undo; they sit above the tab bar and take taps */
 .toast { display: flex; align-items: center; gap: 14px; bottom: calc(84px + env(safe-area-inset-bottom)); }
 .toast.has-action { padding: 6px 6px 6px 18px; }
-.toast-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
-/* v1.18: a toast with no button wraps onto a second line instead of being cut ("This session is not saved y…") */
-.toast:not(.has-action) { border-radius: 20px; width: max-content; max-width: min(calc(100vw - 32px), 520px); }
-.toast:not(.has-action) .toast-msg { white-space: normal; max-width: none; overflow: visible; }
+/* v1.18: a long toast wraps onto a second line instead of being cut ("This session is not saved y…"); v1.39.8: one with
+   an Undo too ("Overhead triceps extension: next ti…") */
+.toast { border-radius: 20px; width: max-content; max-width: min(calc(100vw - 32px), 520px); }
+.toast.has-action { border-radius: 28px; }
+.toast-msg { min-width: 0; }
 .toast-action { flex: none; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: inherit; font-weight: 800; cursor: pointer; }
 body.in-session .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
 
@@ -292,7 +293,7 @@ button.ring-btn:active { background: rgba(255, 255, 255, 0.05); }
 .pr-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(245, 165, 36, 0.1); }
 .pr-badge.big { margin: 0; font-size: 0.8rem; padding: 4px 10px; }
 .pr-what { display: flex; flex-direction: column; min-width: 0; }
-.pr-what b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-what b { line-height: 1.25; }
 .pr-what span { font-size: var(--t-small); }
 .pr-val b { font-size: 1.6rem; font-weight: 800; color: var(--accent); letter-spacing: -0.03em; }
 .pr-val small { color: var(--muted); font-weight: 650; }
@@ -1132,7 +1133,7 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .t-fk { --type: var(--t-fk); }
 .t-other { --type: var(--t-other); }
 .run-dot[class*="t-"] { background: var(--type); }
-.run-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-name b { min-width: 0; }
 
 /* 1. the goals as two tiles: a big number, the goal under it, a bar, two short lines */
 .goal-section { margin-bottom: 14px; }
@@ -1197,8 +1198,8 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 .run-date-num { font-size: 1.15rem; font-weight: 750; line-height: 1.1; }
 .run-item-body { min-width: 0; }
 .run-item .row { min-height: 24px; }
-.run-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-src { margin-left: 8px; font-size: var(--t-label); color: var(--muted); }
+.run-type { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.run-src { font-size: var(--t-label); color: var(--muted); }
 .ra-stats { display: grid; grid-template-columns: 1fr 1.2fr 1fr 0.75fr; gap: 4px 10px; margin-top: 6px; max-width: 340px; }
 .ra-stat { display: flex; flex-direction: column; min-width: 0; }
 .ra-k { font-size: 0.68rem; color: var(--muted); line-height: 1.3; }
@@ -1314,9 +1315,8 @@ body.computer .modal .sheet.sheet-page:has(#run-sheet) { max-width: 620px; }
 /* a finished run this week: one tappable row with a chevron */
 .run-fold { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .run-fold-body { min-width: 0; }
-.run-fold .row { gap: 8px; }
-.run-fold-line { flex-wrap: nowrap; gap: 6px; margin-top: 3px; font-size: var(--t-small); min-width: 0; }
-.run-fold-line .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-fold .row { flex-wrap: wrap; gap: 4px 8px; }
+.run-fold-line { gap: 2px 6px; margin-top: 3px; font-size: var(--t-small); min-width: 0; }
 .run-fold-line .day-status { flex: none; }
 .run-fold .ex-go, .run-item .ex-go { width: 24px; height: 24px; flex: none; }
 .run-fold .ex-go svg, .run-item .ex-go svg { width: 12px; height: 12px; }
@@ -1502,10 +1502,10 @@ body.computer .modal .sheet.core-sheet { max-width: 620px; height: 92vh; }
 /* ---- v1.33.0: Progress: lifts and runs as folded rows in one card (a tap opens the chart) ---- */
 .card.fold-list { display: block; padding: 2px 14px; margin-bottom: 14px; }
 .fold-card + .fold-card { border-top: 1px solid var(--line); }
-.fold-head { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 60px minmax(82px, auto) 12px; align-items: center; gap: 10px; min-height: 56px; padding: 8px 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.fold-head { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 60px minmax(62px, auto) 12px; align-items: center; gap: 8px; min-height: 56px; padding: 8px 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .fold-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.fold-name b { font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fold-change { font-size: var(--t-label); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold-name b { font-size: 0.98rem; line-height: 1.25; }
+.fold-change { font-size: var(--t-label); color: var(--muted); line-height: 1.3; }
 .fold-change.up { color: var(--good); }
 .fold-change.down { color: var(--bad); }
 .fold-now { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
