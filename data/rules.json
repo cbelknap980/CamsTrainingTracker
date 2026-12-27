@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.26",
+  "rulesVersion": "1.27",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else. v1.39.1: an exercise with stepLb in plan.json steps by that instead (the overhead triceps extension: 10).",
     "default": 5,
@@ -116,11 +116,10 @@
   },
   "phases": {
     "light": {
-      "weeks": [
-        7
-      ],
+      "weeks": [],
       "setFactor": 0.5,
-      "keepWeights": true
+      "keepWeights": true,
+      "description": "No lighter week in this block. v1.40.0 (Cameron, Dec 27 2026: \"Okay lets skip the lighter weak. Just continue building\"): week 7 is a building week like weeks 3-6, with every set and with targets that move. How a lighter week works stays here (half the sets rounded up, same weights, nothing moves) and applies to any plan.json phase with the id light."
     },
     "heavy": {
       "weeks": [
@@ -134,7 +133,7 @@
         5
       ],
       "startWeightFactor": 1.05,
-      "description": "Main lifts move to 3-5 reps. v1.18.1 (rules R4 rule 7): the first heavy-week session of each main lift starts at the target it had going into the heavy weeks x startWeightFactor (on bodyweight + added weight for the pull-up), rounded to the increment, at 3 reps, whether or not the lighter week was logged; once per lift."
+      "description": "Main lifts move to 3-5 reps. v1.18.1 (rules R4 rule 7): the first heavy-week session of each main lift starts at the target it had going into the heavy weeks x startWeightFactor (on bodyweight + added weight for the pull-up), rounded to the increment, at 3 reps, whatever was logged the week before; once per lift."
     },
     "retest": {
       "weeks": [
@@ -484,7 +483,7 @@
     "hardRun": "run1"
   },
   "engine": {
-    "note": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every Engine station has a target (plan.json, the emom block's stations: start, step, min, max). After the Engine, Review asks one thing per station: Time to spare (every round with time left, the plan's RPE 8: the target goes up one step), Just made it (holds), or Missed some (the number each round: short in downWhenShortRounds or more rounds steps down one, short in one holds, over in every round goes up). With a number left unconfirmed, it holds. Left unanswered with every planned round done, it follows rules.progressBias (v1.28.5; Cameron, Dec 11: \"bias towards progress and let me pull it back\"): it counts as done with a little to spare and takes the smallest step, the way an unrated last set counts as Hard on the lifts (lifters guess they are closer to failure than they are by about a rep: Halperin et al. 2022; Zourdos et al. 2016), and Just made it is the pull-back (it holds, as Maxed does: Helms et al. 2018). After progressBias.unratedInARow steps in a row on no answer (the entry's assumed count), it holds until he taps one. A station cut short holds; with progressBias off, unanswered holds. Steps: calories 1, leg raises 1 (6 to 10), the next bell up in kettlebellsLb, the sled 10 lb. holdWhenMinutesGrow: a step up waits a week when the next Engine has more minutes than were done (one thing at a time). v1.38.0 (Cameron, Dec 23: \"It should be increasing or adding reps every time\"): false, because the Engine is 12 minutes every week now and the only time the minutes grow is coming back from the lighter week. check: a number over the max is refused; one further off its target than the off values is flagged until he says it is right, and it does not count until then. Sources: ACSM 2009 progression models (2-10% when the work is beaten), Girard et al. 2011 (output drops across repeated efforts, so the target is the number every round can make), BarBend and ACE on EMOMs (rest is what's left of the minute; one variable at a time), CoachRx (keep the output while the work grows), StrongFirst and Simple & Sinister (move up a bell when the work is comfortable in the time), Bells of Steel (16-24 kg for most men, 24-32 kg advanced), CrossFit Helen (53 lb for men), Breaking Muscle's six-week sled program (beat the last load by 5-10 lb), Fringe Sport / Atomic Athlete prowler loads (heavier loads, shorter pushes).",
+    "note": "v1.29.0 (Cameron, Dec 9 2026: \"For engine, we don't have targets outside of row. Fix.\"). Every Engine station has a target (plan.json, the emom block's stations: start, step, min, max). After the Engine, Review asks one thing per station: Time to spare (every round with time left, the plan's RPE 8: the target goes up one step), Just made it (holds), or Missed some (the number each round: short in downWhenShortRounds or more rounds steps down one, short in one holds, over in every round goes up). With a number left unconfirmed, it holds. Left unanswered with every planned round done, it follows rules.progressBias (v1.28.5; Cameron, Dec 11: \"bias towards progress and let me pull it back\"): it counts as done with a little to spare and takes the smallest step, the way an unrated last set counts as Hard on the lifts (lifters guess they are closer to failure than they are by about a rep: Halperin et al. 2022; Zourdos et al. 2016), and Just made it is the pull-back (it holds, as Maxed does: Helms et al. 2018). After progressBias.unratedInARow steps in a row on no answer (the entry's assumed count), it holds until he taps one. A station cut short holds; with progressBias off, unanswered holds. Steps: calories 1, leg raises 1 (6 to 10), the next bell up in kettlebellsLb, the sled 10 lb. holdWhenMinutesGrow: a step up waits a week when the next Engine has more minutes than were done (one thing at a time). v1.38.0 (Cameron, Dec 23: \"It should be increasing or adding reps every time\"): false, because the Engine is 12 minutes every week now. check: a number over the max is refused; one further off its target than the off values is flagged until he says it is right, and it does not count until then. Sources: ACSM 2009 progression models (2-10% when the work is beaten), Girard et al. 2011 (output drops across repeated efforts, so the target is the number every round can make), BarBend and ACE on EMOMs (rest is what's left of the minute; one variable at a time), CoachRx (keep the output while the work grows), StrongFirst and Simple & Sinister (move up a bell when the work is comfortable in the time), Bells of Steel (16-24 kg for most men, 24-32 kg advanced), CrossFit Helen (53 lb for men), Breaking Muscle's six-week sled program (beat the last load by 5-10 lb), Fringe Sport / Atomic Athlete prowler loads (heavier loads, shorter pushes).",
     "kettlebellsLb": [
       10,
       15,

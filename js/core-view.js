@@ -157,7 +157,7 @@ export async function openCore(ctx, opts = {}) {
         'Past the top of a move\'s range, you go up a level and start at the bottom of its range. Tap any move to see its ladder.',
         'Two sessions short of the bottom of the range drops a level.',
         'Holds get harder, not longer; only the two finishers grow in time. Crunch-type reps stay at 60 or fewer a session.',
-        'A, B and C take turns, so each move comes round every third week. Week 7 is a light week: half the rounds, same targets.'
+        `A, B and C take turns, so each move comes round every third week.${(core.lightWeeks || []).length ? ` Week ${core.lightWeeks.join(' and ')} is a light week: half the rounds, same targets.` : ''}`
       ].map(t => el('li', {}, t)))
     ]));
     const t = (state.tests || [])[0];
