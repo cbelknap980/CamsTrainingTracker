@@ -617,7 +617,9 @@ async function renderHome() {
     runBody(c, movedRun, false);
     view.appendChild(c);
   }
-  const stillOpen = runRows.filter(r => r.status === 'open' && r !== movedRun);
+  // v1.39.9: on Sunday the long run is still today's (Saturday or Sunday) and has no card of its own once the intervals,
+  // the catch-up or a lift took the others, so it is listed here as well
+  const stillOpen = runRows.filter(r => r !== movedRun && (r.status === 'open' || (r.status === 'today' && r.id !== todayId)));
   if (stillOpen.length) {
     view.appendChild(el('div', { class: 'card', id: 'runs-open-card' }, [
       el('h3', {}, ['Still to run this week', infoBtn('Runs off schedule', 'Run whenever it suits you. A run from Garmin counts toward your miles, and for a planned run once you tap Count it, here or on the Runs tab.')]),

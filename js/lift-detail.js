@@ -421,7 +421,7 @@ function chartCard(st, { p, ex, exerciseId, goal, settings, rules, plan, draw, s
   ]);
   const tKey = st.inWorkout ? 'tableInWorkout' : 'table';
   const det = el('details', { class: 'lc-more', ...(view[tKey] ? { open: true } : {}) }, [el('summary', {}, 'Every week'), table,
-    p.mainLift ? el('p', { class: 'muted small', style: 'margin:6px 0 0' }, 'H: heavier week (3 to 5 reps). L: lighter week, half the sets. Test: the week-12 retest.') : null]);
+    p.mainLift ? el('p', { class: 'muted small', style: 'margin:6px 0 0' }, 'H: heavier week (3 to 5 reps). L: lighter week, 2 sets. Test: the week-12 retest.') : null]);
   det.addEventListener('toggle', () => { view[tKey] = det.open; });
 
   const head = el('div', { class: 'row lc-top' }, [

@@ -613,8 +613,12 @@ function renderPhone(view, data, opts) {
     const strip = weeksCard(plan, week).querySelector('.wk-strip');
     const tw = thisWeekCard(plan, settings, sessions, runs, today, week, id => go('sessions', id), data.core, opts.onCore);
     tw.querySelector('h3').replaceWith(el('div', { class: 'row wk-head' }, [el('h3', { style: 'margin:0' }, 'This week'), el('span', { class: 'muted small' }, 'Tap a day to see it')]));
+    // v1.39.9: the computer's page leads with today's run; here it is a line on Saturday, so a long run still open on
+    // Sunday is listed with what is not logged and still fits
+    const todayIso = toISODate(today);
+    const items = weekItems(data, week, today).map(x => (x.status === 'today' && x.iso < todayIso ? { ...x, status: 'missed' } : x));
     pane.append(
-      missedCard(data, weekItems(data, week, today), week, today, opts) || '',
+      missedCard(data, items, week, today, opts) || '',
       el('div', { class: 'card', id: 'plan-weeks' }, [
         el('div', { class: 'row wk-head' }, [el('b', {}, `Week ${week} of 12`), el('span', { class: 'wk-phase' }, [el('span', { class: `phase-dot ph-${ph.id}` }), ph.name])]),
         ph.note ? el('p', { class: 'muted wk-note' }, ph.note) : null,

@@ -3513,5 +3513,18 @@ console.log('v1.39.7: the pages after a workout');
   check('without that rule it says the lift keeps its target; the lighter week holds either way', /keeps its target/.test(unratedText({ ...rules, progressBias: null })) && /lighter week every target stays/.test(unratedText(rules, true)) && done(0, 'light', 7).reps === 6, done(0, 'light', 7));
 }
 
+console.log('v1.39.9: the lighter week says how many sets it asks');
+{
+  const core = JSON.parse(readFileSync(new URL('../data/core.json', import.meta.url)));
+  const work = (id, week) => { const n = {}; for (const s of buildTimeline({ plan, rules, settings, sessionId: id, week, targets: {} }).steps) if (s.kind === 'set' && !s.ramp && !s.iftime) n[`${s.blockId}:${s.exerciseId}`] = (n[`${s.blockId}:${s.exerciseId}`] || 0) + 1; return n; };
+  const light = plan.sessions.map(l => work(l.id, 7));
+  check('every lift has 2 sets in week 7', light.every(n => Object.keys(n).length > 5 && Object.values(n).every(x => x === 2)), light);
+  const sum = w => plan.sessions.reduce((t, l) => t + Object.values(work(l.id, w)).reduce((a, b) => a + b, 0), 0);
+  check('... which is about two thirds of week 6, not half, so its note names the 2 sets', sum(7) / sum(6) > 0.6 && /2 sets of each lift/.test(plan.phases.find(p => p.id === 'light').note), [sum(6), sum(7)]);
+  const rounds = (version, light) => buildSession(core, null, { version, light }).items.filter(i => !i.finisher).map(i => i.rounds);
+  check('home core: 2 rounds instead of 3 in the light week, in A, B and C', ['A', 'B', 'C'].every(v => rounds(v, false).every(r => r === 3) && rounds(v, true).every(r => r === 2)), ['A', 'B', 'C'].map(v => [rounds(v, false), rounds(v, true)]));
+  check('... and it says so after the session', /2 rounds instead of 3/.test(applyResult(core, null, { light: true }).changes[0].text));
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

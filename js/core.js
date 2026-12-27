@@ -240,7 +240,7 @@ export function applyResult(core, state, record) {
   const P = core.progress;
   const changes = [];
   const say = (it, kind, text) => changes.push({ ladderId: it.ladderId, name: it.name, kind, text });
-  if (record.light) return { state: st, changes: [{ ladderId: null, name: 'Light week', kind: 'same', text: 'Light week: half the rounds, and every target stays where it was.' }] };
+  if (record.light) return { state: st, changes: [{ ladderId: null, name: 'Light week', kind: 'same', text: 'Light week: 2 rounds instead of 3, and every target stays where it was.' }] };
 
   for (const it of record.items || []) {
     const ladder = core.ladders[it.ladderId];

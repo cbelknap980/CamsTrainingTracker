@@ -96,7 +96,7 @@ export async function openCore(ctx, opts = {}) {
     root.appendChild(top('Home core', close));
     const body = el('div', { class: 'core-body' });
     body.appendChild(el('h1', { id: 'core-title' }, `${pick.version}: ${core.versions[pick.version].name}`));
-    body.appendChild(el('p', { class: 'muted', id: 'core-sub' }, `Week ${week} · about ${mins(s.seconds)}${pick.light ? ' · light week, half the rounds' : ''}. Tap Start once and it runs by itself: ${core.timing.changeSeconds} s to change moves, no long rests. Planned for ${DAY[core.plannedDow]}; any day of the week works.`));
+    body.appendChild(el('p', { class: 'muted', id: 'core-sub' }, `Week ${week} · about ${mins(s.seconds)}${pick.light ? ' · light week, 2 rounds' : ''}. Tap Start once and it runs by itself: ${core.timing.changeSeconds} s to change moves, no long rests. Planned for ${DAY[core.plannedDow]}; any day of the week works.`));
     if (w) body.appendChild(el('p', { id: 'core-week-done', style: 'color:var(--good);font-weight:700;margin:0 0 10px' }, `✓ Done this week, ${fmtDate(w.date)}`));
     // the three versions take turns; this week's is picked, the others are a tap away
     body.appendChild(el('div', { class: 'segmented core-versions', id: 'core-versions' }, core.rotation.map(v => el('button', {
@@ -157,7 +157,7 @@ export async function openCore(ctx, opts = {}) {
         'Past the top of a move\'s range, you go up a level and start at the bottom of its range. Tap any move to see its ladder.',
         'Two sessions short of the bottom of the range drops a level.',
         'Holds get harder, not longer; only the two finishers grow in time. Crunch-type reps stay at 60 or fewer a session.',
-        'A, B and C take turns, so each move comes round every third week. Week 7 is a light week: half the rounds, same targets.'
+        'A, B and C take turns, so each move comes round every third week. Week 7 is a light week: 2 rounds instead of 3, same targets.'
       ].map(t => el('li', {}, t)))
     ]));
     const t = (state.tests || [])[0];
