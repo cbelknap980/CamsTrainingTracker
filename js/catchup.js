@@ -249,7 +249,7 @@ const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const addDays = (iso, n) => new Date(dayNumber(iso) * 86400000 + n * 86400000).toISOString().slice(0, 10);
 /** The last day something left out on `iso` can be made up. */
 const lastDayFor = (rules, iso) => addDays(iso, (((rules && rules.catchUp) || {}).keepDays || 7) - 1);
-/** Weeks that start clean (rules.catchUp.startFresh): nothing from an earlier week is added to the lighter week or the retest. */
+/** Weeks that start clean (rules.catchUp.startFresh): nothing from an earlier week is added to the retest (or a lighter week, when the plan has one). */
 const startsFresh = (plan, rules, week) => (plan.phases || []).some(p => p.weeks.includes(week) && (((rules && rules.catchUp) || {}).startFresh || []).includes(p.id));
 
 /**

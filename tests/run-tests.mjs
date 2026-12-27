@@ -107,7 +107,7 @@ check('lift2: old "last" block is gone', !l2.steps.some(s => s.blockId === 'last
 const eng = wk => buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: wk, targets: {} }).steps.filter(s => s.blockId === 'engine' && s.kind === 'timed');
 const e1 = eng(1);
 check('lift2 week 1: Engine = 9 one-minute timed steps rotating 3 stations', e1.length === 9 && e1.every(s => s.kind === 'timed' && s.seconds === 60 && s.countdown && s.blockType === 'emom') && e1[0].name.startsWith('Min 1 of 9: Echo bike') && e1[3].name.startsWith('Min 4 of 9: Echo bike') && e1[8].round === 3, e1.map(s => s.name));
-check('lift2: Engine minutes by week: 9, test, 9, 12, 6 (light), 12 (v1.38.0: was 15), test', [1, 2, 3, 4, 7, 8, 12].map(w => eng(w).length).join(',') === '9,1,9,12,6,12,1', [1, 2, 3, 4, 7, 8, 12].map(w => eng(w).length));
+check('lift2: Engine minutes by week: 9, test, 9, 12 to week 11 (v1.40.0: week 7 as well, was 6), test', [1, 2, 3, 4, 7, 8, 12].map(w => eng(w).length).join(',') === '9,1,9,12,12,12,1', [1, 2, 3, 4, 7, 8, 12].map(w => eng(w).length));
 check('lift2 weeks 2 and 12: Engine is a 2,000 m row test (v1.21.0: his gym has no ski erg)', /2,000 m row test/.test(eng(2)[0].name) && /2,000 m row retest/.test(eng(12)[0].name) && eng(2).length === 1);
 check('v1.21.0 no ski erg in any Engine station or benchmark', plan.sessions.every(l => l.blocks.filter(b => b.type === 'emom').every(b => !/ski erg/i.test(JSON.stringify([b.stations, b.schedule, b.cue])))));
 check('v1.21.0 Engine week 4: rower and sled push take minutes 1 and 3; week 5: Echo bike and leg raises', /Row, 14 cal/.test(eng(4)[0].name) && /Sled push/.test(eng(4)[2].name) && /Kettlebell/.test(eng(4)[1].name) && /Echo bike/.test(eng(5)[0].name) && /Leg raises/.test(eng(5)[2].name) && eng(4)[0].cue.includes('Concept2'), [eng(4).slice(0, 3).map(s => s.name), eng(5).slice(0, 3).map(s => s.name)]);
@@ -139,10 +139,12 @@ check('week 3 lift2: planned within 62 min', w3l2.plannedSeconds / 60 <= 62, { m
 const w3l3 = buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 3, targets });
 check('week 3 lift3: planned within 65 min without if-time (v1.11: calf raise in the finisher; v1.18: the row is timed per arm)', w3l3.steps.filter(s => !s.iftime).reduce((a, s) => a + s.seconds, 0) / 60 <= 65, { min: w3l3.steps.filter(s => !s.iftime).reduce((a, s) => a + s.seconds, 0) / 60 });
 
-// ---- Builder: week 7 light, week 9 heavy, week 12 retest ----
+// ---- Builder: a lighter week, week 9 heavy, week 12 retest ----
 console.log('Builder, phases');
-const w7 = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 7, targets });
-check('week 7: squat 2 work sets, finisher 2 rounds', w7.steps.filter(s => s.exerciseId === 'back_squat' && !s.ramp).length === 2 && w7.steps.filter(s => s.blockType === 'finisher' && s.kind === 'set').length === 6);
+// v1.40.0: this block has no lighter week any more; the rule for one stays, so it is tested on a plan that has one
+const planLight = { ...plan, phases: [...plan.phases.map(p => ({ ...p, weeks: p.weeks.filter(w => w !== 7) })), { id: 'light', name: 'Lighter week', weeks: [7], note: '' }] };
+const w7 = buildTimeline({ plan: planLight, rules, settings, sessionId: 'lift1', week: 7, targets });
+check('a lighter week: squat 2 work sets, finisher 2 rounds', w7.steps.filter(s => s.exerciseId === 'back_squat' && !s.ramp).length === 2 && w7.steps.filter(s => s.blockType === 'finisher' && s.kind === 'set').length === 6);
 const w9 = buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 9, targets: { back_squat: { weight: 195, reps: 3 } } });
 check('week 9: squat rep range 3-5, target reps 3', w9.steps.filter(s => s.exerciseId === 'back_squat' && !s.ramp).every(s => s.repRange[1] === 5 && s.target.reps === 3));
 const w12 = buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: 12, targets });
@@ -223,12 +225,12 @@ check('v1.18.15 single-dumbbell accessory at top: 30 to 35 predicts 6, under 10 
 r = applyProgression({ session: mkSession(1, [ws('rdl', 155, 6, 8, [6, 8]), ws('rdl', 155, 6, 8, [6, 8]), ws('rdl', 155, 7, 8, [6, 8])]), targets: {}, rules, plan, settings });
 check('first log adopts weight 155, reps 6', r.targets.rdl.weight === 155 && r.targets.rdl.reps === 6, r.targets.rdl);
 // light week unchanged
-r = applyProgression({ session: mkSession(7, [ws('back_squat', 190, 6, 7, [4, 6]), ws('back_squat', 190, 6, 7, [4, 6])]), targets: { back_squat: { weight: 190, reps: 4, stall: 0 } }, rules, plan, settings });
-check('week 7 unchanged', r.targets.back_squat.weight === 190 && r.targets.back_squat.reps === 4, r.targets.back_squat);
+r = applyProgression({ session: mkSession(7, [ws('back_squat', 190, 6, 7, [4, 6]), ws('back_squat', 190, 6, 7, [4, 6])], { phase: { id: 'light' } }), targets: { back_squat: { weight: 190, reps: 4, stall: 0 } }, rules, plan: planLight, settings });
+check('a lighter week leaves the target unchanged', r.targets.back_squat.weight === 190 && r.targets.back_squat.reps === 4, r.targets.back_squat);
 // transition into heavy (week 7 session -> next week 8)
-check('week 7 -> heavy note present', r.lines.some(l => /weeks 8-11/.test(l.text)) === false, r.lines); // light week returns early, by design
+check('lighter week -> heavy note present', r.lines.some(l => /weeks 8-11/.test(l.text)) === false, r.lines); // light week returns early, by design
 r = applyProgression({ session: mkSession(6, [ws('back_squat', 190, 6, 8, [4, 6]), ws('back_squat', 190, 6, 8, [4, 6]), ws('back_squat', 190, 6, 8, [4, 6])]), targets: { back_squat: { weight: 190, reps: 4, stall: 0 } }, rules, plan, settings });
-check('week 6 pass, 190 x 6 on a 190 x 4 target -> v1.18.16 two reps over: double step to 200 x 5 (no heavy switch yet, week 7 is light)', r.targets.back_squat.weight === 200 && r.targets.back_squat.reps === 5, r.targets.back_squat);
+check('week 6 pass, 190 x 6 on a 190 x 4 target -> v1.18.16 two reps over: double step to 200 x 5 (no heavy switch before week 8)', r.targets.back_squat.weight === 200 && r.targets.back_squat.reps === 5, r.targets.back_squat);
 // power clean excluded
 r = applyProgression({ session: mkSession(3, [ws('power_clean', 135, 2, 7, [2, 2]), ws('power_clean', 135, 2, 7, [2, 2]), ws('power_clean', 135, 2, 7, [2, 2]), ws('power_clean', 135, 2, 7, [2, 2])]), targets: { power_clean: { weight: 135, reps: 2 } }, rules, plan, settings });
 check('v1.18.1 R4 rule 9: the power clean follows its doubles (RPE 7 doubles: no raise; v1.28.5 only all-Easy adds 5)', r.targets.power_clean.weight === 135 && /every double Easy/.test(r.lines[0].text), r.lines[0]);
@@ -434,7 +436,7 @@ console.log('v1.9 muscle groups and coach check-ins');
   const b = onlyCalf.blocks[1];
   check('v1.8 a superset with one exercise left becomes straight sets with a full rest', b.type === 'straight' && b.items.length === 1 && b.items[0].sets === 2 && b.items[0].restSeconds >= 75, b);
   check('v1.8 nothing owed, no catch-up session', buildCatchUpSession(plan, rules, { lifts: [{ id: 'lift2', missed: true, sets: 0, blocks: [] }] }) === null);
-  const w7 = buildTimeline({ plan, rules, settings, session: cu, week: 7, targets: {} });
+  const w7 = buildTimeline({ plan: planLight, rules, settings, session: cu, week: 7, targets: {} });
   check('v1.8 lighter week does not halve owed sets again', w7.steps.filter(s => s.kind === 'set' && s.exerciseId === 'calf_raise').length === 3);
 
   // the catch-up gets logged: sets made up come off the list, and targets move only for exercises not logged before
@@ -1198,7 +1200,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('R5 front squat: 140 x 5 -> 145 x 5', t.weight === 145 && t.reps === 5, t);
   t = go('back_squat', 9, { weight: 225, reps: 3, heavyStart: { week: 8, from: { weight: 215, reps: 5 } } }, [[225, 3, 8], [225, 3, 8], [225, 3, 8]], [3, 5]);
   check('R5 heavier weeks: reps stay at 3 and the weight steps (225 x 3 -> 230 x 3)', t.weight === 230 && t.reps === 3, t);
-  t = go('back_squat', 7, { weight: 215, reps: 5 }, [[215, 5, 8], [215, 5, 8]], [4, 6]);
+  t = applyProgression({ session: mkSession(7, [ws('back_squat', 215, 5, 8, [4, 6]), ws('back_squat', 215, 5, 8, [4, 6])], { phase: { id: 'light' } }), targets: { back_squat: { weight: 215, reps: 5, stall: 0 } }, rules, plan: planLight, settings }).targets.back_squat;
   check('R5 lighter week: nothing moves', t.weight === 215 && t.reps === 5, t);
   t = go('rdl', 3, { weight: 195, reps: 8 }, [[195, 8, 8], [195, 8, 8], [195, 8, 8]], [6, 8]);
   check('RDL: accessory rule unchanged, steps land on 10s (195 x 8 -> 200 x 6)', t.weight === 200 && t.reps === 6, t);
@@ -1252,8 +1254,8 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const today = new Date('2026-11-25T12:00:00');
   const proj = (id, t) => projectExercise({ plan, rules, settings: { ...settings, startDate: '2026-11-16' }, sessions: [], targets: { [id]: t }, exerciseId: id, today });
   const sq = proj('back_squat', { weight: 195, reps: 5, stall: 0 });
-  check('squat from 195 x 5: doing well 245 x 3, steady 225 x 3, struggling 220 x 3 by week 11', sq.end.well.weight === 245 && sq.end.well.reps === 3 && sq.end.steady.weight === 225 && sq.end.struggle.weight === 220, sq.end);
-  check('squat: estimated max 230 now; 270, 250, 240 at the end (v1.18.10: to 5 lb, was 228, 248, 242); retest 5-rep weights 230, 210, 205', sq.now.max === 230 && sq.end.well.max === 270 && sq.end.steady.max === 250 && sq.end.struggle.max === 240 && sq.end.well.fiveRep === 230 && sq.end.steady.fiveRep === 210 && sq.end.struggle.fiveRep === 205, [sq.now, sq.end]);
+  check('squat from 195 x 5: doing well 250 x 3, steady 230 x 3, struggling 220 x 3 by week 11 (v1.40.0: week 7 builds too)', sq.end.well.weight === 250 && sq.end.well.reps === 3 && sq.end.steady.weight === 230 && sq.end.struggle.weight === 220, sq.end);
+  check('squat: estimated max 230 now; 275, 255, 240 at the end; retest 5-rep weights 235, 215, 205', sq.now.max === 230 && sq.end.well.max === 275 && sq.end.steady.max === 255 && sq.end.struggle.max === 240 && sq.end.well.fiveRep === 235 && sq.end.steady.fiveRep === 215 && sq.end.struggle.fiveRep === 205, [sq.now, sq.end]);
   check('squat: the struggling case never resets (a rep short two weeks in three, the third clears the count)', sq.weeks.every((w, i, a) => !i || w.struggle.weight >= a[i - 1].struggle.weight - 0), sq.weeks.map(w => w.struggle.weight));
   check('squat: his old best (245) comes from plan.json', sq.oldBest === 245 && sq.weekly === true);
   check('v1.18.9 squat: the benchmark (Intermediate at 165 lb, 274, shown as 275) comes from plan.json; accessories have none', sq.standard.lb === 275 && /165/.test(sq.standard.label) && proj('curl', { weight: 50, reps: 10 }).standard === null);
@@ -1387,18 +1389,18 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const sq = projectExercise({ plan, rules, settings: { ...settings, startDate: '2026-11-16' }, sessions: [], targets: { back_squat: { weight: 195, reps: 5, stall: 0 } }, exerciseId: 'back_squat', today });
   const cw = chartColumns(sq, 'weight'), cm = chartColumns(sq, 'max');
   check('chart: a column a week, 3 to 12; week 3 is the next session, at the target he has now (195 x 5)', cw.length === 10 && cw[0].week === 3 && cw[9].week === 12 && cw[0].v.well === 195 && cw[0].t.well.reps === 5, cw.map(c => c.week));
-  check('chart, weight: the weight lifted that week (week 4 doing well 200, week 8 the heavier start 225 x 3, week 11 240 x 3)', cw[1].v.well === 200 && cw[5].v.well === 225 && cw[5].t.well.reps === 3 && cw[8].v.well === 240 && cw[8].t.well.reps === 3, cw.map(c => c.v.well));
-  check('chart, weight: week 12 is the retest, the 5-rep weight of what the block built (doing well about 230 x 5)', cw[9].retest && cw[9].v.well === sq.end.well.fiveRep && cw[9].v.well === 230, cw[9]);
-  check('chart, estimated max: never dips by the few pounds a heavier week reads lower; the retest shows the block\'s end (270)', cm.every((c, i) => !i || ['well', 'steady', 'struggle'].every(k => c.v[k] >= cm[i - 1].v[k])) && cm[9].v.well === sq.end.well.max && cm[9].v.well === 270 && cm[9].retest, cm.map(c => c.v));
-  check('weekReaching: doing well reaches 265 in week 11, steady never', weekReaching(sq, 'well', 265) === 11 && weekReaching(sq, 'steady', 265) === null, [weekReaching(sq, 'well', 265), weekReaching(sq, 'steady', 265)]);
+  check('chart, weight: the weight lifted that week (week 4 doing well 200, week 8 the heavier start 230 x 3, week 11 245 x 3)', cw[1].v.well === 200 && cw[5].v.well === 230 && cw[5].t.well.reps === 3 && cw[8].v.well === 245 && cw[8].t.well.reps === 3, cw.map(c => c.v.well));
+  check('chart, weight: week 12 is the retest, the 5-rep weight of what the block built (doing well about 235 x 5)', cw[9].retest && cw[9].v.well === sq.end.well.fiveRep && cw[9].v.well === 235, cw[9]);
+  check('chart, estimated max: never dips by the few pounds a heavier week reads lower; the retest shows the block\'s end (275)', cm.every((c, i) => !i || ['well', 'steady', 'struggle'].every(k => c.v[k] >= cm[i - 1].v[k])) && cm[9].v.well === sq.end.well.max && cm[9].v.well === 275 && cm[9].retest, cm.map(c => c.v));
+  check('weekReaching: doing well reaches 265 in week 10, steady never', weekReaching(sq, 'well', 265) === 10 && weekReaching(sq, 'steady', 265) === null, [weekReaching(sq, 'well', 265), weekReaching(sq, 'steady', 265)]);
   const loadableLift = !Object.keys(plan.exercises).some(id => {
     const p = projectExercise({ plan, rules, settings: { ...settings, startDate: '2026-11-16' }, sessions: [], targets: { [id]: { weight: plan.exercises[id].equipment === 'bodyweight' ? null : 100, reps: 8 } }, exerciseId: id, today });
     return p && p.weeks && p.weeks.some(w => ['well', 'steady', 'struggle'].some(c => w.lift[c].weight != null && w.lift[c].weight % 5));
   });
   check('every week\'s lifted weight, on every lift, is a 5 lb step', loadableLift);
   const pushed = projectExercise({ plan, rules, settings: withGoal('back_squat', { weight: 265, reps: 1, push: 5 }), sessions: [], targets: { back_squat: { weight: 195, reps: 5, stall: 0 } }, exerciseId: 'back_squat', today });
-  check('projection with a push: doing well reaches 265 sooner (week 6), steady gets there too, nothing past the 20% cap', weekReaching(pushed, 'well', 265) === 6 && weekReaching(pushed, 'steady', 265) === 12 && pushed.end.well.e1rm <= Math.round(228 * 1.2) + 1, [weekReaching(pushed, 'well', 265), weekReaching(pushed, 'steady', 265), pushed.end.well]);
-  check('push stops at the goal: after 225 x 5 (est. 265) the steps are 5 again (230 in the lighter week)', chartColumns(pushed, 'weight')[4].v.well === 230, chartColumns(pushed, 'weight').map(c => c.v.well));
+  check('projection with a push: doing well reaches 265 sooner (week 6), steady gets there too, nothing past the 20% cap', weekReaching(pushed, 'well', 265) === 6 && weekReaching(pushed, 'steady', 265) === 10 && pushed.end.well.e1rm <= Math.round(228 * 1.2) + 1, [weekReaching(pushed, 'well', 265), weekReaching(pushed, 'steady', 265), pushed.end.well]);
+  check('push stops at the goal: after 225 x 5 (est. 265) the steps are 5 again (230 in week 7)', chartColumns(pushed, 'weight')[4].v.well === 230, chartColumns(pushed, 'weight').map(c => c.v.well));
   const aw = projectExercise({ plan, rules, settings: { ...settings, startDate: '2026-11-16' }, sessions: [], targets: { ab_wheel: { reps: 10 } }, exerciseId: 'ab_wheel', today });
   check('chart, a reps lift: reps in every column, no retest column', chartColumns(aw, 'weight').every(c => !c.retest && c.v.well != null) && chartColumns(aw, 'weight')[0].v.well === 10);
   const fewer = projectExercise({ plan, rules, settings: { ...settings, startDate: '2026-11-16' }, sessions: [], targets: { back_squat: { weight: 195, reps: 5 } }, exerciseId: 'back_squat', today: new Date('2027-02-01T08:00:00') });
@@ -1986,7 +1988,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   const inTime = tl.steps.reduce((a, s) => a + (s.iftime ? 0 : s.seconds || 0), 0);
   check('not in the time: the plan\'s seconds leave every Extra step out; extraSeconds is its 1 min set-up + 6 min', tl.plannedSeconds === inTime && tl.extraSeconds === 420, [tl.plannedSeconds, inTime, tl.extraSeconds]);
   check('Lift 3 plans within 64 min (60 until v1.38.0 added the box jumps, about 5 min)', tl.plannedSeconds <= 64 * 60, tl.plannedSeconds / 60);
-  check('the light week halves the Extra (3 min)', buildTimeline({ plan, rules, settings, sessionId: 'lift3', week: 7, targets: tg }).steps.filter(s => s.iftime && s.kind === 'timed').length === 3);
+  check('the light week halves the Extra (3 min)', buildTimeline({ plan: planLight, rules, settings, sessionId: 'lift3', week: 7, targets: tg }).steps.filter(s => s.iftime && s.kind === 'timed').length === 3);
   check('no leg curl in Lift 3 any more (Monday keeps its 3 sets)', !tl.steps.some(s => s.exerciseId === 'leg_curl') && buildTimeline({ plan, rules, settings, sessionId: 'lift1', week: 4, targets: tg }).steps.filter(s => s.kind === 'set' && s.exerciseId === 'leg_curl').length === 3);
   const trimmed = applyCuts({ steps: tl.steps, cuts: { rests: true, stretch: true, sets: true, 'rounds:finisher': 0 }, rules, plan });
   check('Trim leaves the Extra as it is unless he ticks it', trimmed.steps.filter(s => s.iftime).length === tl.steps.filter(s => s.iftime).length && trimmed.steps.filter(s => s.iftime).every(s => !s.trimmed && !s.removed));
@@ -2393,7 +2395,7 @@ console.log('\nv1.28.4: the 12 weeks from the workout');
   check('at 45 s: stays at 45 and says to try the Copenhagen plank', T(r, 'side_plank').reps === 45 && /Copenhagen plank/.test(L(r, 'side_plank').text), L(r, 'side_plank').text);
   r = plank({ reps: 40 }, [hold(40, 6), hold(40, 6), hold(40, 6)]);
   check('Easy at 40: two steps would pass 45, so 45', T(r, 'side_plank').reps === 45, T(r, 'side_plank'));
-  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9)], { week: 7 });
+  r = plank({ reps: 30 }, [hold(30, 9), hold(30, 9)], { week: 7, extra: { phase: { id: 'light' } } });
   check('light week: same time', T(r, 'side_plank').reps === 30 && L(r, 'side_plank').verdict === 'hold', T(r, 'side_plank'));
   r = plank({}, [hold(25, 9), hold(25, 9), hold(25, 9)], { rules: rulesNoBias });
   check('rule off: nothing moves, as before', T(r, 'side_plank').reps == null && L(r, 'side_plank').verdict === 'none');
@@ -2478,7 +2480,7 @@ console.log('\nv1.31.0: home core session');
   check('no Pallof press is left in the session; the twist ladder asks for the plank arm reach', !/pal+of/.test(text) && core.ladders.twist.levels[1].move === 'plank_arm_reach' && core.ladders.twist.levels.every(l => !/band/.test(JSON.stringify(l))));
   check('the swap rests on three sources', ['Okubo', 'Vera-Garcia', 'Stevens'].every(n => core.swap.note.includes(n)));
   check('planned for Thursday, and it floats', core.plannedDow === 4 && core.floats === true);
-  check('A, B, C take turns from week 4; week 7 is light', [4, 5, 6, 7, 8, 9, 10, 11, 12].map(w => versionForWeek(core, w)).join('') === 'ABCABCABC' && isLightWeek(core, 7) && !isLightWeek(core, 8) && !coreActive(core, 3) && coreActive(core, 4) && coreActive(core, 13));
+  check('A, B, C take turns from week 4; no light week since v1.40.0 (it was week 7)', [4, 5, 6, 7, 8, 9, 10, 11, 12].map(w => versionForWeek(core, w)).join('') === 'ABCABCABC' && ![4, 5, 6, 7, 8, 9, 10, 11, 12].some(w => isLightWeek(core, w)) && isLightWeek({ ...core, lightWeeks: [7] }, 7) && !coreActive(core, 3) && coreActive(core, 4) && coreActive(core, 13));
   const pd = w => { const d = plannedDate(core, '2026-11-16', w); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}-${d.getDay()}`; };
   check('the planned day of week 5 is Thursday Dec 17, of week 12 Thursday Feb 4', pd(5) === '2026-12-17-4' && pd(12) === '2027-2-4-4', [pd(5), pd(12)]);
 
@@ -3078,7 +3080,7 @@ console.log('\nv1.37.0: set-up before the incline press; what was trimmed or ski
   const mon = owed([s21], day(2026, 12, 21), 6);
   check('Dec 21: 12 Engine minutes are owed until Sunday Dec 27; the stretch is not', text(mon) === 'Upper: Engine 12 min' && mon.lifts[0].until === '2026-12-27' && owedSize(mon) === '12 Engine minutes', owedLines(mon));
   check('it is there on the 7th day and gone on the 8th', owed([s21], day(2026, 12, 27), 6).engineMinutes === 12 && owed([{ ...s21, week: 5 }], day(2026, 12, 28), 6).engineMinutes === 0);
-  check('week 7 is the lighter week: nothing from week 6 is added to it', owed([{ ...s21, date: '2026-12-25' }], day(2026, 12, 28), 7).engineMinutes === 0);
+  check('nothing from the week before is added to a lighter week; week 7 is not one any more, so an Engine cut on Dec 25 is still owed (v1.40.0)', owed([{ ...s21, date: '2026-12-25' }], day(2026, 12, 28), 7, { plan: planLight }).engineMinutes === 0 && owed([{ ...s21, date: '2026-12-25' }], day(2026, 12, 28), 7).engineMinutes === 12);
   const w4 = { ...rec('w4', 'lift3', '2026-12-11', 4, { skip: s => s.blockId === 'finisher' }) };
   check('a Friday\'s skipped sets are still there on Monday (they went on Sunday night before)', owed([w4], day(2026, 12, 14), 5).totalSets > 0 && owed([w4], day(2026, 12, 18), 5).totalSets === 0);
   const s16 = { ...rec('d16', 'lift2', '2026-12-16', 5), cut: noEngine };
@@ -3180,7 +3182,7 @@ console.log('\nv1.38.0: ski legs: long split squats, the ski Engine after the pr
   // the Engine
   check('weeks 6 to 11: Echo bike, box step-overs, wall balls', [6, 7, 8, 9, 10, 11].every(w => engNames(w).slice(0, 3).join('|') === 'Echo bike, 11 cal|Box step-overs × 12|Wall balls × 12'), engNames(8).slice(0, 3));
   check('weeks 1 to 5 keep what he did (row, bell and sled in week 4)', engNames(4).slice(0, 3).join('|') === 'Row, 14 cal|Kettlebell swings, 35 lb × 12|Sled push, 90 lb, 2 lengths' && /Leg raises/.test(engNames(5)[2]), engNames(4).slice(0, 3));
-  check('12 minutes in weeks 6 and 8 to 11, 6 in the lighter week', [6, 7, 8, 9, 10, 11].map(w => engNames(w).length).join() === '12,6,12,12,12,12');
+  check('12 minutes in weeks 6 to 11 (v1.40.0: week 7 too, 6 before)', [6, 7, 8, 9, 10, 11].map(w => engNames(w).length).join() === '12,12,12,12,12,12');
   const l2 = build('lift2', 8);
   const firstOf = b => l2.steps.findIndex(s => s.blockId === b && (s.kind === 'set' || s.kind === 'timed'));
   check('it comes after the press and pull-ups and before the rows and arms', firstOf('A') < firstOf('engine') && firstOf('engine') < firstOf('B') && firstOf('B') < firstOf('finisher'));
@@ -3195,7 +3197,7 @@ console.log('\nv1.38.0: ski legs: long split squats, the ski Engine after the pr
   const w7 = ses(7, '2026-12-30', 'spare', T([w6], 7), 6);
   const w8 = ses(8, '2027-01-06', 'made', T([w6, w7], 8));
   const nums = t => [t.bike.cal, t.step_over.reps, t.wall_ball.reps].join();
-  check('time to spare: one more calorie, step-over and wall ball, also coming back from the lighter week', nums(T([w6], 7)) === '12,13,13' && nums(T([w6, w7], 8)) === '13,14,14', [nums(T([w6], 7)), nums(T([w6, w7], 8))]);
+  check('time to spare: one more calorie, step-over and wall ball, also after a 6-minute one', nums(T([w6], 7)) === '12,13,13' && nums(T([w6, w7], 8)) === '13,14,14', [nums(T([w6], 7)), nums(T([w6, w7], 8))]);
   check('just made it holds', nums(T([w6, w7, w8], 9)) === '13,14,14', nums(T([w6, w7, w8], 9)));
   check('the old stations keep their targets from his log', engineTargets({ plan, rules, sessions: [{ id: 'o', sessionId: 'lift2', week: 4, date: '2026-12-09', endedAt: '2026-12-09T23:00:00.000Z', engine: { week: 4, minutes: 12, stations: [{ id: 'sled', target: { weight: 90, lengths: 2 }, planned: 4, rounds: 4, result: 'spare' }] } }], week: 9 }).sled.target.weight === 100);
 
@@ -3447,7 +3449,7 @@ console.log('v1.39.5: the Plan tab\'s minutes are the start page\'s, and week 12
   for (const l of plan.sessions) for (let w = 1; w <= 12; w++) { const t = liftTime(env([]), l, w, at('2026-11-16')); if (t.seconds !== start(l.id, w, []) || t.addOn) off.push(`${l.id} week ${w}`); }
   check('every lift in every week takes the minutes its workout is built with', off.length === 0, off);
   const mins = (id, w) => Math.round(liftTime(env([]), lift(id), w, at('2026-11-16')).seconds / 60);
-  check('the lighter week is shorter than the week before it, on every lift', plan.sessions.every(l => mins(l.id, 7) < mins(l.id, 6) - 8), plan.sessions.map(l => [mins(l.id, 6), mins(l.id, 7)]));
+  check('week 7 takes as long as week 6 (v1.40.0); a lighter week is shorter, on every lift', plan.sessions.every(l => mins(l.id, 7) === mins(l.id, 6) && Math.round(liftTime({ ...env([]), plan: planLight }, planLight.sessions.find(x => x.id === l.id), 7, at('2026-11-16')).seconds / 60) < mins(l.id, 6) - 8), plan.sessions.map(l => [mins(l.id, 6), mins(l.id, 7)]));
   const t0 = liftTime(env([]), lift('lift1'), 6, at('2026-11-16'));
   check('warm-up and stretch have their own minutes, and all blocks add up to the lift', fmtMinutes(t0.blocks.warmup) === '6 min' && t0.blocks[lift('lift1').blocks.find(b => b.type === 'stretch').id] > 0 && Object.values(t0.blocks).reduce((a, b) => a + b, 0) === t0.seconds, t0);
 
@@ -3511,6 +3513,23 @@ console.log('v1.39.7: the pages after a workout');
     session: { id: 's', sessionId: 'lift1', week, phase: { id: phase }, endedAt: '2026-12-23T01:00:00Z', sets: [1, 2, 3].map(i => ({ exerciseId: 'rdl', name: 'Romanian deadlift', setIndex: i, repRange: [6, 8], target: { weight: 200, reps: 6 }, weight: 200, reps: 6, rpe: 8, done: true, unconfirmed: true })) } }).targets.rdl;
   check('... and so it is: a rep more, held after the third', done(0).reps === 7 && done(3).reps === 6, [done(0), done(3)]);
   check('without that rule it says the lift keeps its target; the lighter week holds either way', /keeps its target/.test(unratedText({ ...rules, progressBias: null })) && /lighter week every target stays/.test(unratedText(rules, true)) && done(0, 'light', 7).reps === 6, done(0, 'light', 7));
+}
+
+// ---- v1.40.0: no lighter week (Cameron, Dec 27: "Okay lets skip the lighter weak. Just continue building") ----
+console.log('v1.40.0 week 7 builds');
+{
+  const all = Array.from({ length: 12 }, (_, i) => i + 1);
+  check('every week 1 to 12 is in one phase; week 7 is Build and nothing is a lighter week', all.every(w => plan.phases.filter(p => p.weeks.includes(w)).length === 1) && plan.phases.find(p => p.weeks.includes(7)).id === 'build' && !plan.phases.some(p => p.id === 'light') && !rules.phases.light.weeks.length && plan.phases.map(p => `${p.id} ${p.weeks[0]}-${p.weeks[p.weeks.length - 1]}`).join() === 'baseline 1-2,build 3-7,heavy 8-11,retest 12-12', plan.phases);
+  const tg = { back_squat: { weight: 210, reps: 5 }, rdl: { weight: 200, reps: 7 }, strict_press: { weight: 100, reps: 6 }, weighted_pullup: { weight: 40, reps: 5 }, front_squat: { weight: 160, reps: 5 }, push_press: { weight: 120, reps: 5 } };
+  const shape = (id, w) => { const c = {}; for (const s of buildTimeline({ plan, rules, settings, sessionId: id, week: w, targets: tg }).steps) if (!s.iftime && (s.kind === 'set' || (s.kind === 'timed' && s.blockId === 'engine'))) { const k = s.exerciseId || 'engine'; c[k] = (c[k] || 0) + 1; } return JSON.stringify(c); };
+  check('week 7 has the sets, rounds and Engine minutes of week 6, on every lift', plan.sessions.every(l => shape(l.id, 7) === shape(l.id, 6)), plan.sessions.map(l => [shape(l.id, 6), shape(l.id, 7)]));
+  check('home core: week 7 runs all the rounds of its version', (() => { const c = JSON.parse(readFileSync(new URL('../data/core.json', import.meta.url))); const v = versionForWeek(c, 7); return buildSession(c, {}, { version: v, light: isLightWeek(c, 7) }).steps.length === buildSession(c, {}, { version: v }).steps.length; })());
+  const lift = (week, w, reps, rpe, t) => applyProgression({ session: { id: `s${week}`, sessionId: 'lift1', week, phase: { id: plan.phases.find(p => p.weeks.includes(week)).id }, endedAt: '2026-12-31T01:00:00Z', sets: [1, 2, 3].map(i => ({ exerciseId: 'back_squat', name: 'Back squat', setIndex: i, repRange: week >= 8 ? [3, 5] : [4, 6], target: { weight: w, reps }, weight: w, reps, rpe, done: true })) }, targets: { back_squat: t }, rules, plan, settings }).targets.back_squat;
+  const clean = lift(7, 210, 5, 8, { weight: 210, reps: 5, stall: 0 }), maxed = lift(7, 210, 5, 10, { weight: 210, reps: 5, stall: 0 });
+  check('week 7 moves the target: 210 x 5 made, 215 x 5 next; a Maxed day holds 210', clean.weight === 215 && clean.reps === 5 && maxed.weight === 210 && maxed.reps === 5, [clean, maxed]);
+  const start = t => effectiveTarget({ rules, plan, settings, exerciseId: 'back_squat', target: t, phaseId: 'heavy' });
+  check('the heavier weeks still start on Jan 4, 5% over what week 7 left: 225 x 3 from 215 (220 x 3 from 210)', plan.phases.find(p => p.id === 'heavy').weeks[0] === 8 && start(clean).weight === 225 && start(clean).reps === 3 && start(maxed).weight === 220, [start(clean), start(maxed)]);
+  check('the 5K check-ins stay in weeks 3, 7 and 12', plan.runs[0].tests.map(t => t.week).join() === '3,7,12' && !/lighter/i.test(JSON.stringify(plan.runs[0].tests)));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

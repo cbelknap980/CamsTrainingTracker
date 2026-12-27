@@ -479,7 +479,7 @@ async function renderHome() {
     if (!primary) card.appendChild(small(`For your next Slack day, ${slack.join(' or ')}.${engineToday ? ' The Engine is also on the end of today\'s lift.' : owed.engineMinutes ? ' Your next lift adds the Engine at the end if you have not made it up by then.' : ''}`));
     else if (owed.engineMinutes) card.appendChild(small('If you leave it, your next lift adds the Engine at the end.'));
     const h = card.querySelector('h3');
-    if (h) h.appendChild(infoBtn('Catch-up', ['What you trim, skip or do not reach lands here, the Engine included, and so does a lift whose day passed. A catch-up session runs just that work.', `It stays for ${(D.rules.catchUp || {}).keepDays || 7} days, or until you do the lift again, so it never piles up. The lighter week and the retest start clean.`, 'An Engine is also added to the end of your next lift that has none. Trim on the start page leaves it out.', 'The stretch is not owed; a catch-up ends with one.']));
+    if (h) h.appendChild(infoBtn('Catch-up', ['What you trim, skip or do not reach lands here, the Engine included, and so does a lift whose day passed. A catch-up session runs just that work.', `It stays for ${(D.rules.catchUp || {}).keepDays || 7} days, or until you do the lift again, so it never piles up. ${D.plan.phases.some(p => p.id === 'light') ? 'The lighter week and the retest start' : 'The retest week starts'} clean.`, 'An Engine is also added to the end of your next lift that has none. Trim on the start page leaves it out.', 'The stretch is not owed; a catch-up ends with one.']));
   };
 
   // v1.37.0: his way off the list; the log keeps what was dropped
@@ -617,7 +617,9 @@ async function renderHome() {
     runBody(c, movedRun, false);
     view.appendChild(c);
   }
-  const stillOpen = runRows.filter(r => r.status === 'open' && r !== movedRun);
+  // v1.40.0: on Sunday the long run is still today's (Saturday or Sunday) and has no card of its own once the intervals,
+  // the catch-up or a lift took the others, so it is listed here as well
+  const stillOpen = runRows.filter(r => r !== movedRun && (r.status === 'open' || (r.status === 'today' && r.id !== todayId)));
   if (stillOpen.length) {
     view.appendChild(el('div', { class: 'card', id: 'runs-open-card' }, [
       el('h3', {}, ['Still to run this week', infoBtn('Runs off schedule', 'Run whenever it suits you. A run from Garmin counts toward your miles, and for a planned run once you tap Count it, here or on the Runs tab.')]),

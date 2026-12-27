@@ -16,9 +16,7 @@
     "C"
   ],
   "rotationStartWeek": 4,
-  "lightWeeks": [
-    7
-  ],
+  "lightWeeks": [],
   "testWeeks": [
     12
   ],

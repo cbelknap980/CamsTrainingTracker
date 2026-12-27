@@ -1,6 +1,6 @@
 # plan-minutes-test.py - v1.39.5, the Plan tab's minutes (from the daily check, Dec 24: Plan said Friday's Lift 3 takes
 # about 56 min, its start page 83). Reads the minutes on Plan, Home and the start page for each lift in an ordinary week,
-# with the Engine owed, on swapped days, in the lighter week, a heavier week and week 12, and week 12's max tests on the
+# with the Engine owed, on swapped days, in weeks 6 and 7, a heavier week and week 12, and week 12's max tests on the
 # start page. v1.39.6: the intervals' minutes on the Runs tab, the run page and the computer's Plan page.
 # Phone (360 x 698) and computer, Denver time, made-up numbers.
 # Run: python3 tests/plan-minutes-test.py   (serves the repo on :8113; SHOTS=1 keeps screenshots in tests/shots)
@@ -75,7 +75,7 @@ try:
     shot(pg, 'thu-plan')
     check('Plan names the Engine in Friday\'s minutes', "Monday's Engine is added at the end: 12 of these minutes." in t, t)
     next1, t1 = plan_on(pg, 'lift1')
-    check('next week\'s Legs is the lighter week and does not count it', 'week 7' in t1 and 'Engine' not in t1 and next1 < 50, t1)
+    check('next week\'s Legs is a full week (v1.40.0, it was the lighter one) and does not count it', 'week 7' in t1 and 'Engine' not in t1 and next1 > 55, t1)
     s, st = start_page(pg, 'lift3')
     check('the start page has the same minutes', m == s and "Monday's Engine is added at the end: 12 of these minutes." in st, [m, s])
     ctx.close()
@@ -99,7 +99,7 @@ try:
     home = mins(pg.locator('#today-card .hero-facts').inner_text())
     m, t = plan_on(pg, 'lift1')
     sets = pg.locator('.plan-session [data-ex="back_squat"] .ex-sets').inner_text()
-    check('Plan shows this week\'s Legs, three sets of squats (it showed the lighter week\'s two)', 'week 6' in t and sets.startswith('3 ×'), [t, sets])
+    check('Plan shows this week\'s Legs, three sets of squats', 'week 6' in t and sets.startswith('3 ×'), [t, sets])
     check('Plan, Home and the start page agree', m == home == start_page(pg, 'lift1')[0], [m, home])
     ctx.close()
     ctx, pg = open_at('2026-12-23T09:00:00-07:00', [UPPER], phone=False)
@@ -109,7 +109,7 @@ try:
     friday = mins(row.split('about')[1])   # its line, checked below against an ordinary Friday
     ctx.close()
 
-    # each lift on its own day: an ordinary week, the lighter week, a heavier week, week 12
+    # each lift on its own day: two ordinary weeks (week 7 was the lighter one until v1.40.0), a heavier week, week 12
     past = [lift(s, d, w) for s, d, w in (('lift3', '2026-12-18', 5), ('lift2', '2026-12-16', 5), ('lift1', '2026-12-14', 5))]
     for week, days in ((6, ('21', '23', '25')), (7, ('28', '30', '01')), (8, ('04', '06', '08')), (12, ('01', '03', '05'))):
         month = '2026-12' if week in (6, 7) else ('2027-01' if week == 8 else '2027-02')

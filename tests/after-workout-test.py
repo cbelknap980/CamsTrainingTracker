@@ -1,7 +1,7 @@
 # after-workout-test.py - v1.39.7, from the daily check of Dec 25: the pages after a workout. A finished Lift 3 that the
 # timer logged (no efforts picked, box jumps at 36 and 38 in, a few records) is opened on Review, saved, and read back on
 # Session done and in Progress: what an unrated set does is said right, a box jump shows its box, PR tags sit inside
-# their pill and names break between words only. Then the same Review in the lighter week.
+# their pill and names break between words only. Then the same Review in week 7, which builds like any other since v1.40.0.
 # Phone size (360 x 698), Denver time, made-up numbers. Run: python3 tests/after-workout-test.py   (serves the repo on
 # :8114; SHOTS=1 keeps screenshots in tests/shots)
 import atexit, datetime, os, re, subprocess, sys, time
@@ -99,11 +99,11 @@ with sync_playwright() as p:
     m = pg.inner_text('#modal .sets-table'); check('Sessions: the same list', m.count('36 in × 5') == 2 and pg.evaluate(FITS) == [], (m[:300], pg.evaluate(FITS))); shot(pg, 'session')
     ctx.close()
 
-    print('The lighter week')
+    print('Week 7 (the lighter week until v1.40.0)')
     ctx, pg, n = review('lift1', '2026-12-28')
     note = pg.inner_text('#review-unchecked')
-    check('it says every target stays, as every lift below does', 'every target stays the same' in note and 'counts as Hard' not in note and pg.locator('.review-card .verdict.hold').count() >= 7 and pg.locator('.review-card .verdict.up').count() == 0, note[:300])
-    check('nothing is cut off there either', pg.evaluate(FITS) == [], pg.evaluate(FITS)); shot(pg, 'light')
+    check('it says an unrated set counts as Hard, and every lift below follows it: the squat goes up, no lift stands still for the week', 'counts as Hard' in note and 'every target stays the same' not in note and all('counted as Hard' in t for t in pg.locator('.review-card').all_inner_texts()) and 'Up +5' in pg.locator('.review-card', has_text='Back squat').inner_text(), (note[:300], pg.locator('.review-card .verdict').all_inner_texts()))
+    check('nothing is cut off there either', pg.evaluate(FITS) == [], pg.evaluate(FITS)); shot(pg, 'week7')
     ctx.close(); b.close()
 check('no page errors', not errors, errors[:5])
 print(f'\n{len(fails)} FAILED' if fails else '\nAll after-workout tests passed')
