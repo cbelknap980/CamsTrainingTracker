@@ -745,13 +745,15 @@ function listCard(full, garminFoot) {
     g.runs.push(r);
   }
   for (const g of groups) {
-    const miles = round1(g.runs.reduce((m, r) => m + (countsMiles(rules, r.type) ? (r.distance || 0) : 0), 0));
+    // v1.41.1: the runs behind the miles; a bike ride or a ski day has its own row under the head and is not counted as a run
+    const ran = g.runs.filter(r => countsMiles(rules, r.type));
+    const miles = round1(ran.reduce((m, r) => m + (r.distance || 0), 0));
     const range = g.key === 'before' || g.key === 'after' ? null : weekRange(settings, g.week);
     const span = range ? `${shortDate(range.start)} - ${parseISODate(range.end).getMonth() === parseISODate(range.start).getMonth() ? parseISODate(range.end).getDate() : shortDate(range.end)}` : '';
     list.appendChild(el('div', { class: 'rl-week', 'data-week': g.key }, [
       el('div', { class: 'rl-head' }, [
         el('span', {}, [el('b', {}, g.key === 'before' ? 'Before the plan' : (g.key === 'after' ? 'After the plan' : `Week ${g.week}`)), span ? el('span', { class: 'muted' }, ` · ${span}`) : null]),
-        el('span', { class: 'rl-tot' }, `${miles ? `${miles} mi · ` : ''}${g.runs.length} ${g.runs.length === 1 ? 'run' : 'runs'}`)
+        el('span', { class: 'rl-tot' }, ran.length ? `${miles ? `${miles} mi · ` : ''}${ran.length} ${ran.length === 1 ? 'run' : 'runs'}` : '')
       ]),
       ...g.runs.map(r => {
         const key = typeKey(r.type);
