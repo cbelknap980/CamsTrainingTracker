@@ -984,6 +984,8 @@ async function previewSession(sessionRef, week) {
       if (st.kind === 'set' && !st.ramp && st.exerciseId) {
         // a baseline work-up comes before the block's sets; list exercises in the order their work sets run
         if (st.baseline) { (b.base = b.base || {})[st.exerciseId] = true; continue; }
+        // v1.41.1: so does week 12's retest set of a main lift; it was counted with the sets after it ("5 sets × 5" for one set of 5 and 4 sets of 4-6)
+        if (st.retest && st.setIndex === 0) { (b.top = b.top || {})[st.exerciseId] = st.target.reps; continue; }
         let e = b.ex.find(x => x.id === st.exerciseId);
         if (!e) { e = { id: st.exerciseId, name: st.name, sets: 0, step: st, baseline: !!(b.base && b.base[st.exerciseId]) }; b.ex.push(e); }
         e.sets += 1;
@@ -1004,7 +1006,8 @@ async function previewSession(sessionRef, week) {
         const st = e.step;
         const reps = st.holdSeconds ? `${st.holdSeconds} s${st.perSide ? '/side' : ''}` : `${st.repRange ? repsText(st.repRange) : (st.target && st.target.reps) || 'max reps'}${st.perSide ? '/side' : ''}`;   // v1.39.5: week 12's max tests said "1 set ×" and nothing
         const unit = b.type === 'finisher' ? (e.sets === 1 ? 'round' : 'rounds') : (e.sets === 1 ? 'set' : 'sets');
-        const sub = [equipmentFor(ex), `${e.sets} ${unit} × ${reps}`, st.effort ? effortPlain(st.effort) : ''].filter(Boolean).join(' · ');
+        const top = b.top && b.top[e.id] ? `top set of ${b.top[e.id]}, then ` : '';
+        const sub = [equipmentFor(ex), `${top}${e.sets} ${unit} × ${reps}`, st.effort ? effortPlain(st.effort) : ''].filter(Boolean).join(' · ');
         let right;
         if (isBodyweight(D.plan.exercises[e.id], st) || st.holdSeconds) right = el('div', { class: 'pre-fixed' }, st.holdSeconds ? 'Timed' : (st.target && st.target.height != null ? `${st.target.height} in` : 'Bodyweight'));
         else if (e.baseline && weights[e.id] == null) right = el('div', { class: 'pre-fixed' }, 'Work up today');
