@@ -8,6 +8,9 @@
 //   reps  reps each round, plus a fixed part (leg raises)    { reps }
 //   kb    a kettlebell and its reps (swings)                 { weight, reps }
 //   sled  plates on the sled and lengths (sled push)         { weight, lengths }
+// v1.41.0 (Cameron, Dec 27 2026: "make sure you show all weights and reps for engine workout. What size box and
+// wallball"): a reps station with a `size` in plan.json ({ kind: 'box' | 'ball', start, options }) carries it in its
+// target ({ reps, size }: inches or pounds), so the size stands next to the reps wherever the station is named.
 // What he did is saved on the session (record.engine, from the Review screen): for each station the target it had, the
 // rounds done and one answer, Time to spare (up), Just made it (hold) or Missed some (the number each round). The next
 // target comes from the latest session that logged the station (rules.json `engine`). Tested in tests/run-tests.mjs.
@@ -56,7 +59,7 @@ export function startTarget(spec) {
   if (!spec) return null;
   switch (spec.measure) {
     case 'cal': return { cal: spec.start };
-    case 'reps': return { reps: spec.start };
+    case 'reps': return { reps: spec.start, ...(spec.size ? { size: spec.size.start } : {}) };
     case 'kb': return { weight: spec.start, reps: spec.reps };
     case 'sled': return { weight: spec.start, lengths: spec.lengths };
     default: return null;
@@ -72,28 +75,33 @@ export function countOf(spec, target) {
 }
 export const unitOf = spec => (spec && spec.measure === 'cal' ? 'cal' : (spec && spec.measure === 'sled' ? 'lengths' : 'reps'));
 export const hasWeight = spec => !!spec && (spec.measure === 'kb' || spec.measure === 'sled');
+/** v1.41.0: what he picks up or sets out for the station: 'weight' (bell, sled plates), 'size' (box, wall ball) or null. */
+export const loadKey = spec => (hasWeight(spec) ? 'weight' : (spec && spec.size ? 'size' : null));
+/** v1.41.0: "20 in" for a box, "20 lb" for a ball. */
+export const sizeText = (spec, size) => `${size} ${spec.size.kind === 'box' ? 'in' : 'lb'}`;
+const sizeOf = (spec, t) => (t.size != null ? t.size : spec.size.start);
 
-/** The target alone: "14 cal", "35 lb × 12", "8 + 5 slam balls", "90 lb, 2 lengths". */
+/** The target alone: "14 cal", "35 lb × 12", "20 in × 13" (a box or a ball), "8 + 5 slam balls (20 lb)", "90 lb, 2 lengths". */
 export function targetText(spec, target) {
   const t = target || startTarget(spec);
   if (!spec || !t) return '';
   switch (spec.measure) {
     case 'cal': return `${t.cal} cal`;
-    case 'reps': return `${t.reps}${spec.plus ? ` + ${spec.plus}` : ' reps'}`;
+    case 'reps': return spec.size ? `${sizeText(spec, sizeOf(spec, t))} × ${t.reps}` : `${t.reps}${spec.plus ? ` + ${spec.plus}` : ' reps'}`;
     case 'kb': return `${t.weight} lb × ${t.reps}`;
     case 'sled': return `${t.weight} lb, ${t.lengths} lengths`;
     default: return '';
   }
 }
 
-/** "Row, 14 cal", "Kettlebell swings, 35 lb × 12", "Leg raises × 8 + 5 slam balls", "Sled push, 90 lb, 2 lengths". */
+/** "Row, 14 cal", "Kettlebell swings, 35 lb × 12", "Box step-overs, 20 in × 13", "Leg raises × 8 + 5 slam balls (20 lb)", "Sled push, 90 lb, 2 lengths". */
 export function stationLabel(spec, target) {
   if (!spec) return '';
   const t = target || startTarget(spec);
   if (!t) return spec.name;
   switch (spec.measure) {
     case 'cal': return `${spec.name}, ${t.cal} cal`;
-    case 'reps': return `${spec.name} × ${t.reps}${spec.plus ? ` + ${spec.plus}` : ''}`;
+    case 'reps': return `${spec.name}${spec.size ? `, ${sizeText(spec, sizeOf(spec, t))}` : ''} × ${t.reps}${spec.plus ? ` + ${spec.plus}` : ''}`;
     case 'kb': return `${spec.name}, ${t.weight} lb × ${t.reps}`;
     case 'sled': return `${spec.name}, ${t.weight} lb, ${t.lengths} lengths`;
     default: return spec.name;
@@ -119,7 +127,8 @@ export function engineGear(stations) {
   const out = [];
   for (const { spec, target } of stations) {
     if (!spec || !target) continue;
-    if (spec.gear) out.push(spec.gear);   // v1.38.0: the box and the wall ball, from plan.json
+    // v1.38.0: the box and the wall ball; v1.41.0: at the size this week's target has
+    if (spec.size) out.push(spec.size.kind === 'box' ? `Set out a ${sizeText(spec, sizeOf(spec, target))} box.` : `Grab a ${sizeText(spec, sizeOf(spec, target))} wall ball.`);
     if (spec.measure === 'kb') out.push(`Grab the ${target.weight} lb kettlebell.`);
     if (spec.measure === 'sled') { const p = sledPlates(target.weight); out.push(`Load the sled with ${target.weight} lb${p && target.weight ? ` (${p})` : ''}.`); }
   }
@@ -134,6 +143,16 @@ export function engineNumberCheck(spec, target, value, { rules, weight = false }
   const c = (rules && rules.engine && rules.engine.check) || {};
   if (value == null || Number.isNaN(value)) return { refuse: 'Enter a number' };
   if (value < 0) return { refuse: 'Below zero' };
+  if (weight && spec.size) {   // v1.41.0: the box he stepped over, the ball he threw
+    const box = spec.size.kind === 'box', unit = box ? 'in' : 'lb';
+    const max = box ? (c.boxMaxIn || 42) : (c.ballMaxLb || 50), off = box ? (c.boxOffIn || 10) : (c.ballOffLb || 10);
+    if (value % 1 !== 0) return { refuse: 'Whole numbers only' };
+    if (value === 0) return { refuse: box ? 'A box has a height' : 'A ball weighs something' };
+    if (value > max) return { refuse: `Over ${max} ${unit}` };
+    const was = target ? sizeOf(spec, target) : null;
+    if (was != null && Math.abs(value - was) > off) return { flag: `${value} ${unit} is ${Math.abs(value - was)} ${unit} off the ${was} ${unit} target` };
+    return null;
+  }
   if (weight) {
     const max = spec.measure === 'kb' ? (c.kbMaxLb || 106) : (c.sledMaxLb || 400);
     if (value % 5 !== 0) return { refuse: 'Weights go in 5 lb steps' };
@@ -156,6 +175,9 @@ export function engineNumberCheck(spec, target, value, { rules, weight = false }
 export function fill(spec, target) {
   return { ...(startTarget(spec) || {}), ...Object.fromEntries(Object.entries(target || {}).filter(([, v]) => v != null)) };
 }
+
+/** v1.41.0: the next target he picked for the station himself (Session done, "Next time"), or null. */
+export const pickOf = entry => (entry && entry.pick && !(entry.flag && !entry.numberOk) ? entry.pick : null);
 
 /** Is a logged station usable for the next target? Answered, at least one round done, and no number left unconfirmed. */
 export function counts(entry) {
@@ -180,7 +202,7 @@ export function assumable(entry, rules) {
 
 /** Does this station decide the next target: answered, or unanswered with every round done while progressBias is on. */
 export function decides(entry, rules) {
-  return counts(entry) || assumable(entry, rules);
+  return counts(entry) || assumable(entry, rules) || !!(pickOf(entry) && entry.rounds > 0);
 }
 
 /** What a logged station says: { verdict: 'up' | 'hold' | 'down', why, short }. Null when it does not count. */
@@ -204,13 +226,32 @@ export function judgeStation(spec, entry, rules) {
   return { verdict: 'hold', short, why: `short in 1 of ${vals.length} rounds` };
 }
 
+/**
+ * v1.41.0: the station at the next bigger size his gym has (plan.json size.options), or null when there is none. The
+ * reps come down so each round moves about the same: 14 step-overs at 20 in are 12 at 24 in, the same feet climbed.
+ */
+export function nextSize(spec, target) {
+  if (!spec || !spec.size) return null;
+  const now = sizeOf(spec, target), size = [...(spec.size.options || [])].sort((a, b) => a - b).find(x => x > now);
+  if (size == null) return null;
+  return { ...target, size, reps: Math.min(spec.max || 99, Math.max(spec.min || 1, Math.round(target.reps * now / size))) };
+}
+
 /** One step up (dir 1) or down (-1) from `base`. Kettlebells move to the next bell in rules.engine.kettlebellsLb. */
 export function stepTarget(spec, base, dir, rules) {
   const t = { ...base };
   if (!dir) return t;
   switch (spec.measure) {
     case 'cal': t.cal = Math.max(spec.min || 1, t.cal + dir * (spec.step || 1)); break;
-    case 'reps': t.reps = Math.min(spec.max || 99, Math.max(spec.min || 1, t.reps + dir * (spec.step || 1))); break;
+    case 'reps': {
+      // v1.41.0: at the top of its reps a station with a bigger box or ball at the gym moves up a size (nextSize)
+      const big = dir > 0 && spec.max && t.reps >= spec.max ? nextSize(spec, t) : null;
+      const small = dir < 0 && spec.size && t.reps <= (spec.min || 1) ? [...(spec.size.options || [])].sort((a, b) => b - a).find(x => x < sizeOf(spec, t)) : null;
+      if (big) Object.assign(t, big);
+      else if (small != null) Object.assign(t, { size: small, reps: Math.min(spec.max || 99, Math.round(t.reps * sizeOf(spec, t) / small)) });   // and back down one
+      else t.reps = Math.min(spec.max || 99, Math.max(spec.min || 1, t.reps + dir * (spec.step || 1)));
+      break;
+    }
     case 'kb': {
       const bells = [...(((rules && rules.engine) || {}).kettlebellsLb || [])].sort((a, b) => a - b);
       const up = bells.find(b => b > t.weight);
@@ -240,8 +281,13 @@ export function nextWeekOfStation(block, id, week) {
  */
 export function nextFromEntry(spec, entry, engineRec, rules, upcomingMinutes) {
   const j = judgeStation(spec, entry, rules);
-  const base = fill(spec, entry && entry.target);
-  if (hasWeight(spec) && entry && entry.weight != null) base.weight = entry.weight;
+  const base = baseOf(spec, entry);
+  // v1.41.0: his own pick for next time stands over the rule, and it is an answer (no assumed step)
+  const pick = entry && entry.rounds > 0 ? pickOf(entry) : null;
+  if (pick) {
+    const target = { ...base, ...pick }, d = stationDiff(spec, base, target);
+    return { target, verdict: d > 0 ? 'up' : (d < 0 ? 'down' : 'hold'), why: 'your pick', picked: true, short: j ? j.short : undefined, assumed: 0 };
+  }
   if (!j) return { target: base, verdict: 'hold', why: 'not logged' };
   let dir = j.verdict === 'up' ? 1 : (j.verdict === 'down' ? -1 : 0);
   let why = j.why;
@@ -256,6 +302,38 @@ export function nextFromEntry(spec, entry, engineRec, rules, upcomingMinutes) {
   // steps taken in a row on no answer (progressBias.unratedInARow); an answer starts the count again
   const assumed = j.assumed ? (entry.assumed || 0) + (moved && dir > 0 ? 1 : 0) : 0;
   return { target, verdict: moved ? (dir > 0 ? 'up' : 'down') : 'hold', why, short: j.short, assumed };
+}
+
+/** v1.41.0: what he did at a station, as a target: the numbers asked, with the bell, sled, box or ball he used. */
+export function baseOf(spec, entry) {
+  const base = fill(spec, entry && entry.target), k = loadKey(spec);
+  if (k && entry && entry[k] != null) base[k] = entry[k];
+  return base;
+}
+
+/** v1.41.0: is b harder than a (1), easier (-1) or the same (0): the load or size first, then the count. */
+export function stationDiff(spec, a, b) {
+  const k = loadKey(spec);
+  return (k ? Math.sign((b[k] || 0) - (a[k] || 0)) : 0) || Math.sign((countOf(spec, b) || 0) - (countOf(spec, a) || 0));
+}
+
+/**
+ * v1.41.0 (Cameron, Dec 27 2026: "Lets add progression to the plan"): where a station goes from `week` to the end of
+ * the block when every round is made: one step each time it comes round. [{ week, target }], this week first.
+ */
+export function stationAhead(block, spec, target, week, rules) {
+  const out = [{ week, target }];
+  let t = target;
+  for (let w = nextWeekOfStation(block, spec.id, week); w; w = nextWeekOfStation(block, spec.id, w)) { t = stepTarget(spec, t, 1, rules); out.push({ week: w, target: t }); }
+  return out;
+}
+
+/** v1.41.0: that road in a line for the Plan tab: "up to 20 in × 14 in week 8, 24 in × 12 by week 11" ('' when it is the last one). */
+export function aheadText(spec, ahead) {
+  const later = ahead.slice(1).filter((a, i) => targetText(spec, a.target) !== targetText(spec, ahead[i].target));
+  if (!later.length) return '';
+  const first = later[0], end = later[later.length - 1];
+  return `up to ${targetText(spec, first.target)} in week ${first.week}${end !== first ? `, ${targetText(spec, end.target)} by week ${end.week}` : ''}`;
 }
 
 /**
@@ -277,7 +355,7 @@ export function engineTargets({ plan, rules, sessions, week }) {
     }
     if (!entry) { out[spec.id] = { target: startTarget(spec), from: 'plan', verdict: null, why: '', assumed: 0 }; continue; }
     const n = nextFromEntry(spec, entry, rec.engine, rules, upcoming);
-    out[spec.id] = { target: n.target, from: 'log', verdict: n.verdict, why: n.why, date: rec.date, week: rec.week, assumed: n.assumed };
+    out[spec.id] = { target: n.target, from: 'log', verdict: n.verdict, why: n.why, date: rec.date, week: rec.week, assumed: n.assumed, last: entryText(spec, entry) };
   }
   return out;
 }
@@ -317,12 +395,13 @@ export function engineDraft(steps, week) {
 export function entryText(spec, entry) {
   if (!spec || !entry) return '';
   const t = fill(spec, entry.target);
-  const w = hasWeight(spec) ? (entry.weight != null ? entry.weight : t.weight) : null;
+  const k = loadKey(spec);
+  const w = k ? (entry[k] != null ? entry[k] : t[k]) : null;
   if (entry.result === 'missed' && (entry.values || []).length) {
     const vals = entry.values.map(v => (v == null ? '?' : v)).join(', ');
-    return `${w != null ? `${w} lb, ` : ''}${vals} ${unitOf(spec)}`;
+    return `${w != null ? `${k === 'size' ? sizeText(spec, w) : `${w} lb`}, ` : ''}${vals} ${unitOf(spec)}`;
   }
-  return targetText(spec, { ...t, ...(w != null ? { weight: w } : {}) });
+  return targetText(spec, { ...t, ...(w != null ? { [k]: w } : {}) });
 }
 
 /**

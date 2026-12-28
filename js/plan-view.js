@@ -18,7 +18,7 @@ import { nextLift, liftDone, liftDoneOn } from './catchup.js';
 import { countsFor, weekRuns, weekRange, openRunDays, runLine, intervalPlan, longRunPlan, checkIns, fmtSeconds, fmtDuration, FEELS, isPacedRun, runDayLine, runMinutesRange } from './runs.js';
 import { openRunDetail, nextRow } from './run-detail.js';
 import { stationFor, emomMinutesFor, extraFor } from './builder.js';
-import { engineTargets, stationLabel, targetFor, altsOf } from './engine.js';
+import { engineTargets, stationLabel, targetFor, altsOf, stationAhead, aheadText } from './engine.js';
 
 const DAYS = [['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']];
 const when = iso => { const d = new Date(iso); return `${fmtDate(toISODate(d))}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
@@ -147,11 +147,14 @@ function sessionCard(data, s, onEx) {
       st.forEach((x0, i) => {
         const x = stationFor(x0, week);
         const label = x.id ? stationLabel(x, targetFor(x, eng)) : x.name;
-        const why = x.id && eng && eng[x.id] && eng[x.id].from === 'log' && eng[x.id].why ? ` Last time: ${eng[x.id].why}.` : '';
+        // v1.41.0 (Cameron, Dec 27: "Lets add progression to the plan"): last time, and where it goes when he makes every round
+        const last = x.id && eng && eng[x.id] && eng[x.id].from === 'log' && eng[x.id].last ? `Last ${eng[x.id].last}` : '';
+        const ahead = x.id && eng ? aheadText(x, stationAhead(b, x, targetFor(x, eng), week, data.rules)) : '';
+        const road = [last, ahead].filter(Boolean).join(' · ').replace(/(?: (?:in|lb))? × /g, m => m.replace(/ /g, '\u00a0'));
         // v1.38.0: only what is still to come (the ski-legs stations run to the end of the block)
         const later = altsOf(x0).filter(a => a.id !== x.id && a.weeks.some(w => w > week));
         const other = later.map(a => `Weeks ${a.weeks.filter(w => w > week).join(', ')}: ${a.name}.`).join(' ');
-        rows.push(el('div', { class: 'ex-emom', 'data-station': x.id || '' }, [el('span', {}, `Minute ${i + 1}: ${label}`), x.cue || why || other ? el('span', { class: 'muted' }, `${x.cue || ''}${why}${other ? ' ' + other : ''}`.trim()) : null]));
+        rows.push(el('div', { class: 'ex-emom', 'data-station': x.id || '' }, [el('span', {}, `Minute ${i + 1}: ${label}`), road ? el('span', { class: 'ex-ahead' }, road) : null, x.cue || other ? el('span', { class: 'muted' }, [x.cue, other].filter(Boolean).join(' ')) : null]));
       });
       continue;
     }

@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.18",
+  "planVersion": "1.19",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -843,8 +843,16 @@
                 "step": 1,
                 "min": 8,
                 "max": 18,
-                "gear": "Set out a 20 in box.",
-                "cue": "20 in box, legs in turn. Step up and over, 2 s on the way down. Hands off the thighs."
+                "size": {
+                  "kind": "box",
+                  "start": 20,
+                  "options": [
+                    20,
+                    24,
+                    30
+                  ]
+                },
+                "cue": "Legs in turn. Step up and over, 2 s on the way down. Hands off the thighs."
               }
             },
             {
@@ -855,8 +863,8 @@
               "step": 1,
               "min": 6,
               "max": 10,
-              "plus": "5 slam balls",
-              "cue": "Leg raises on the captain's chair (the dip station), no swing. Then 5 slams with the 20 lb slam ball. Push-ups instead of slams if the back complains.",
+              "plus": "5 slam balls (20 lb)",
+              "cue": "Leg raises on the captain's chair (the dip station), no swing. Then 5 slams with the slam ball. Push-ups instead of slams if the back complains.",
               "alt": [
                 {
                   "weeks": [
@@ -887,8 +895,14 @@
                   "step": 1,
                   "min": 8,
                   "max": 25,
-                  "gear": "Grab a 20 lb wall ball.",
-                  "cue": "20 lb ball. Hips below the knees, straight into the next one, no standing around at the top."
+                  "size": {
+                    "kind": "ball",
+                    "start": 20,
+                    "options": [
+                      20
+                    ]
+                  },
+                  "cue": "Hips below the knees, straight into the next one, no standing around at the top."
                 }
               ]
             }
@@ -1250,8 +1264,8 @@
               "name": "Wall balls",
               "stations": [
                 {
-                  "name": "Wall balls x 12",
-                  "cue": "20 lb ball to the 10 ft target. Full squat, drive with the hips, catch and go straight into the next one. No wall ball or no target? 12 dumbbell thrusters with two 20s."
+                  "name": "Wall balls, 20 lb x 12",
+                  "cue": "Throw to the 10 ft target. Full squat, drive with the hips, catch and go straight into the next one. No wall ball or no target? 12 dumbbell thrusters with two 20s."
                 }
               ]
             },

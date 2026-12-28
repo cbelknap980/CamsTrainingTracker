@@ -1,5 +1,5 @@
 {
-  "rulesVersion": "1.27",
+  "rulesVersion": "1.28",
   "increments": {
     "description": "v1.18.10 (Cameron, Nov 25: \"Smallest increment for these types of weights should be 5lb\"): every step is 5 lb or more. The strict press stepped 2.5 lb (92.5 needs 1.25 lb plates); it now steps 5 like everything else. v1.39.1: an exercise with stepLb in plan.json steps by that instead (the overhead triceps extension: 10).",
     "default": 5,
@@ -43,6 +43,10 @@
         "on": true,
         "repStepPct": 0.03,
         "upToRpe": 9.9
+      },
+      "rampedDay": {
+        "description": "v1.41.0 (Cameron, Dec 27 2026: \"I could probably go up in weight for front squat. Not sure if thats evident right mow\"): a weekly lift done partly at the target and mostly heavier (front squat 160 x 5, 165 x 6, 165 x 5 on a 160 target) moved to 165, no further than a day that only met 160. When every planned set was made at the target weight or heavier with the lift's working reps or more (reps, or 3 in the heavier weeks), every set was Solid or easier, and he rated at least one of the heavier sets himself, the next target is one step over the weight he worked at (170). One step only: never bigStep's double step or a goal push. A Hard, Maxed or missed set, or only guessed efforts on the heavier sets, keeps the old answer (the weight he used). 165 x 6 with 2 reps left is about an 8-rep max, which puts 170 x 5 at about 2 reps left. Sources: ACSM 2009 (add 2-10% once the work is beaten by 1-2 reps; 165 to 170 is 3%), Stronger by Science, How to Progress Weekly Loads (APRE and RPE-based: the next load follows the sets just done), NASM (2 or more reps over: add 2-5% upper, 5-10% lower), Mann et al. 2010 (APRE beat fixed steps in trained athletes). Deleting rampedDay restores the old answer.",
+        "on": true
       }
     }
   },
@@ -506,6 +510,10 @@
       "lengthsMax": 6,
       "kbMaxLb": 106,
       "sledMaxLb": 400,
+      "boxMaxIn": 42,
+      "ballMaxLb": 50,
+      "boxOffIn": 10,
+      "ballOffLb": 10,
       "calOff": 5,
       "repsOff": 6,
       "lengthsOff": 2,

@@ -193,7 +193,8 @@ with sync_playwright() as p:
     page.locator('.toggle', has_text='End each set on its own timer').locator('input').check(); page.wait_for_timeout(150)
     page.click('.modal button:has-text("Close")')
     check('lift1 reached summary', page.locator('h1', has_text='Session').count() == 1)
-    lines = page.locator('.card .lines li').all_inner_texts()
+    page.wait_for_selector('.next-part .next-row, .next-part .lines')   # v1.41.0: a question a lift; baselines keep their line
+    lines = page.locator('.next-part .lines li').all_inner_texts() + page.locator('.next-part .next-row').all_text_contents()
     check('lift1 what-changed has a baseline line for back squat at 165', any('Back squat baseline' in l and '165' in l for l in lines), lines)
     check('lift1 what-changed covers RDL start weight', any('Romanian deadlift' in l for l in lines), lines)
     page.click('button:has-text("Done")')
@@ -209,7 +210,8 @@ with sync_playwright() as p:
     page.click('.modal button:has-text("Save benchmark")'); page.wait_for_timeout(300)
     rows = page.locator('table tr').all_inner_texts()
     check('home shows Strict press 90 x 4 from benchmark', any('Strict press' in r and '90' in r for r in rows), [r for r in rows if 'Strict' in r])
-    check('home shows what changed card', page.locator('h3', has_text='What changed').count() == 1)
+    page.wait_for_selector('.next-part .next-row')
+    check('home asks go up or hold after the last workout (v1.41.0; was What changed)', page.locator('.next-part h2', has_text='go up or hold').count() == 1 and page.locator('#next-part').count() == 1)
 
     # ---- Lift 2 with resume mid-way ----
     print('Lift 2 (with reload + resume)')
@@ -262,7 +264,8 @@ with sync_playwright() as p:
         page.wait_for_timeout(60); steps2 += 1
     pass_review(page, 'lift2')
     check('lift2 reached summary', page.locator('h1', has_text='Session').count() == 1)
-    lines2 = page.locator('.card .lines li').all_inner_texts()
+    page.wait_for_selector('.next-part .next-row, .next-part .lines')   # v1.41.0: a question a lift; baselines keep their line
+    lines2 = page.locator('.next-part .lines li').all_inner_texts() + page.locator('.next-part .next-row').all_text_contents()
     check('lift2 strict press used the benchmark target (no baseline step)', any('Strict press' in l and 'baseline' not in l for l in lines2), lines2)
     check('lift2 pull-up baseline logged', any('Weighted pull-up baseline' in l for l in lines2), lines2)
     page.screenshot(path=f'{SHOTS}/lift2-summary.png', full_page=True)
@@ -272,7 +275,8 @@ with sync_playwright() as p:
     print('Lift 3')
     steps3, kinds3 = run_session(page, 'button:has-text("Lift 3")', {'Power clean': 135, 'Front squat': 155, 'Push press': 115}, 'lift3', skip_rests=False)
     check('lift3 reached summary', page.locator('h1', has_text='Session').count() == 1)
-    lines3 = page.locator('.card .lines li').all_inner_texts()
+    page.wait_for_selector('.next-part .next-row, .next-part .lines')   # v1.41.0: a question a lift; baselines keep their line
+    lines3 = page.locator('.next-part .lines li').all_inner_texts() + page.locator('.next-part .next-row').all_text_contents()
     check('lift3 power clean line present', any('Power clean' in l for l in lines3), lines3)
     check('lift3 side plank line present', any('Side plank' in l for l in lines3), lines3)
     check('lift3 if-time decision was offered', 'your call' in kinds3, set(kinds3))

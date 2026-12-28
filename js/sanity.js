@@ -91,7 +91,7 @@ const notRated = st => !!(st && st.unconfirmed && st.done && !st.skipped && !st.
 const loggedLift = (s, id) => (s.sets || []).some(st => st.exerciseId === id && st.done && !st.skipped && !st.ramp);
 
 /** True when `record` is the newest session that logged this lift: only that one sets its next target. */
-function isLatestFor(all, id, record) {
+export function isLatestFor(all, id, record) {
   const latest = all.filter(s => loggedLift(s, id)).sort((a, b) => when(b).localeCompare(when(a)))[0];
   return !!latest && latest.id === record.id;
 }
@@ -129,8 +129,9 @@ export function rerunLift({ record, exerciseId, plan, rules, settings }) {
 
 // what a re-run decides about the target; bests and e1RM are worked out over every session instead. A heavy-start
 // mark the re-run did not keep is taken off, so the next heavy-week screen applies it from the corrected target.
-const RERUN_KEYS = ['weight', 'reps', 'stall', 'short', 'jumpedTo', 'assumed', 'heavyStart', 'source', 'baselineWeight', 'baselineE1rm', 'updated', 'sessionId'];
-function takeRerun(cur, t) {
+// v1.41.0: a box jump's height too (rated Maxed after saving, the line said 38 in again while 40 stayed the target).
+const RERUN_KEYS = ['weight', 'reps', 'height', 'stall', 'short', 'jumpedTo', 'assumed', 'heavyStart', 'source', 'baselineWeight', 'baselineE1rm', 'updated', 'sessionId'];
+export function takeRerun(cur, t) {
   for (const k of RERUN_KEYS) {
     if (k in t) cur[k] = t[k] && typeof t[k] === 'object' ? JSON.parse(JSON.stringify(t[k])) : t[k];
     else if (k === 'heavyStart' || k === 'short' || k === 'jumpedTo' || k === 'assumed') delete cur[k];
@@ -138,7 +139,7 @@ function takeRerun(cur, t) {
 }
 
 /** The session's what-changed line for this lift replaced by the re-run's, with a note on why it changed. */
-function putLine(record, id, line, note) {
+export function putLine(record, id, line, note) {
   if (!line) return;
   const fixed = note ? { ...line, text: `${line.text} (${note})` } : { ...line };
   const lines = [...(record.whatChanged || [])];
@@ -264,6 +265,15 @@ export function rerunProgressBias({ sessions, targets, plan, rules, settings }) 
     if (ex && ex.timed && !withHolds[id] && (sessions || []).some(s => loggedLift(s, id))) withHolds[id] = {};
   }
   return rerunLatestWhere({ sessions, targets: withHolds, plan, rules, settings, decides: line => !!(line.assumed || (line.hold && line.verdict === 'up')), note: 'worked out again with the Dec 11 progress rule' });
+}
+
+/**
+ * v1.41.0 (rules.mainLiftTest.weekly.rampedDay; Cameron, Dec 27: "I could probably go up in weight for front squat"):
+ * the one-time pass for the sessions saved before the rule. His Dec 27 front squat, 160 x 5, 165 x 6, 165 x 5 on a 160
+ * target, asked 165 x 5 again and now asks 170 x 5. A target he or the coach set since that session stays as it is.
+ */
+export function rerunRampedDay({ sessions, targets, plan, rules, settings }) {
+  return rerunLatestWhere({ sessions, targets, plan, rules, settings, decides: line => !!line.ramped, note: 'worked out again with the Dec 27 rule' });
 }
 
 /** Each lift's latest session worked out again; kept where `decides(line)` and the target comes out different. */

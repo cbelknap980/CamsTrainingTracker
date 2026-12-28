@@ -45,6 +45,10 @@ import { animIds, hasAnim, moveCycle, VIEW } from '../js/core-anim.js';
 // v1.33.0
 import { fastSplit, fastParts, paceAnchors, paceRange, vdotForFastEnd, parsePaceRange, isPacedRun, nextIntervals, paceEventFor, runCheckinSay, FEELS } from '../js/runs.js';
 import { upgrade1330, DEC13_NOTE } from '../js/upgrade.js';
+// v1.41.0
+import { liftQuestions, stationQuestions, pickLift, pickStation, nextPlace, sameTarget } from '../js/next-choice.js';
+import { nextSize, stationAhead, aheadText, stepTarget, targetText } from '../js/engine.js';
+import { upgrade1410 } from '../js/upgrade.js';
 // v1.38.0
 import { upgrade1380 } from '../js/upgrade.js';
 // v1.39.1
@@ -2246,7 +2250,7 @@ console.log('v1.29.0 Engine targets');
   check('weights are on 5 lb steps and the kettlebell starts on a bell in the list', all.filter(st => st.measure === 'kb' || st.measure === 'sled').every(st => st.start % 5 === 0 && (st.step || 5) % 5 === 0) && rules.engine.kettlebellsLb.every(b => b % 5 === 0) && rules.engine.kettlebellsLb.includes(stationSpec(plan, 'kb_swing').start));
   const names = wk => eng(wk).slice(0, 3).map(s => s.name.replace(/^Min \d+ of \d+:\s*/, ''));
   check('week 4 (rower weeks): Row, 14 cal / Kettlebell swings, 35 lb × 12 / Sled push, 90 lb, 2 lengths', names(4).join(' / ') === 'Row, 14 cal / Kettlebell swings, 35 lb × 12 / Sled push, 90 lb, 2 lengths', names(4));
-  check('week 5: Echo bike, 11 cal / Kettlebell swings, 35 lb × 12 / Leg raises × 8 + 5 slam balls', names(5).join(' / ') === 'Echo bike, 11 cal / Kettlebell swings, 35 lb × 12 / Leg raises × 8 + 5 slam balls', names(5));
+  check('week 5: Echo bike, 11 cal / Kettlebell swings, 35 lb × 12 / Leg raises × 8 + 5 slam balls (20 lb)', names(5).join(' / ') === 'Echo bike, 11 cal / Kettlebell swings, 35 lb × 12 / Leg raises × 8 + 5 slam balls (20 lb)', names(5));
   check('each Engine minute carries its station and target', eng(4).every(s => s.stationId && s.stationTarget) && eng(4)[1].stationTarget.weight === 35 && eng(4)[1].stationId === 'kb_swing');
   const tr = wk => buildTimeline({ plan, rules, settings, sessionId: 'lift2', week: wk, targets: {} }).steps.find(s => s.kind === 'transition' && /engine \(functional room\)/.test(s.name));
   check('the set-up into the Engine says what to have ready (week 4: the bell and the sled; week 5: the bell; test week: nothing)', tr(4).cue === 'Grab the 35 lb kettlebell. Load the sled with 90 lb (two 45s).' && tr(5).cue === 'Grab the 35 lb kettlebell.' && !tr(2).cue, [tr(4).cue, tr(5).cue, tr(2).cue]);
@@ -3180,7 +3184,7 @@ console.log('\nv1.38.0: ski legs: long split squats, the ski Engine after the pr
   const engNames = (w, engine) => build('lift2', w, engine ? { engine } : {}).steps.filter(s => s.blockId === 'engine' && s.kind === 'timed').map(s => s.name.replace(/^Min \d+ of \d+: /, ''));
 
   // the Engine
-  check('weeks 6 to 11: Echo bike, box step-overs, wall balls', [6, 7, 8, 9, 10, 11].every(w => engNames(w).slice(0, 3).join('|') === 'Echo bike, 11 cal|Box step-overs × 12|Wall balls × 12'), engNames(8).slice(0, 3));
+  check('weeks 6 to 11: Echo bike, box step-overs, wall balls, with the box and the ball (v1.41.0)', [6, 7, 8, 9, 10, 11].every(w => engNames(w).slice(0, 3).join('|') === 'Echo bike, 11 cal|Box step-overs, 20 in × 12|Wall balls, 20 lb × 12'), engNames(8).slice(0, 3));
   check('weeks 1 to 5 keep what he did (row, bell and sled in week 4)', engNames(4).slice(0, 3).join('|') === 'Row, 14 cal|Kettlebell swings, 35 lb × 12|Sled push, 90 lb, 2 lengths' && /Leg raises/.test(engNames(5)[2]), engNames(4).slice(0, 3));
   check('12 minutes in weeks 6 to 11 (v1.40.0: week 7 too, 6 before)', [6, 7, 8, 9, 10, 11].map(w => engNames(w).length).join() === '12,12,12,12,12,12');
   const l2 = build('lift2', 8);
@@ -3530,6 +3534,144 @@ console.log('v1.40.0 week 7 builds');
   const start = t => effectiveTarget({ rules, plan, settings, exerciseId: 'back_squat', target: t, phaseId: 'heavy' });
   check('the heavier weeks still start on Jan 4, 5% over what week 7 left: 225 x 3 from 215 (220 x 3 from 210)', plan.phases.find(p => p.id === 'heavy').weeks[0] === 8 && start(clean).weight === 225 && start(clean).reps === 3 && start(maxed).weight === 220, [start(clean), start(maxed)]);
   check('the 5K check-ins stay in weeks 3, 7 and 12', plan.runs[0].tests.map(t => t.week).join() === '3,7,12' && !/lighter/i.test(JSON.stringify(plan.runs[0].tests)));
+}
+
+// ---- v1.41.0: go up or hold (Cameron, Dec 27: "at the end of workout summery it asks if we should keep or hold weight
+// or reps. Add this into the logic for the plan. For example, I could probably go up in weight for front squat") ----
+console.log('\nv1.41.0: go up or hold after a workout, and the Engine sizes');
+{
+  const S = { ...settings, startDate: plan.startDate, bodyweightLb: 165 };
+  const phaseOf = w => ({ id: plan.phases.find(p => p.weeks.includes(w)).id });
+  const RANGE = { front_squat: [5, 6], push_press: [3, 5], back_squat: [4, 6], db_row: [8, 10], calf_raise: [10, 15], lateral_raise: [12, 15], power_clean: [2, 2], rope_pushdown: [10, 15] };
+  // sets: 'weight x reps @ effort' (no effort: the timer logged it)
+  const sets = (id, ask, list, extra = {}) => list.map((t, i) => {
+    const [, w, r, e] = t.match(/^(?:([\d.]+)x)?(\d+)(?:@([\d.]+))?$/);
+    return { exerciseId: id, name: plan.exercises[id].name, setIndex: i + 1, done: true, repRange: RANGE[id], target: ask, ...(w ? { weight: Number(w) } : {}), reps: Number(r), rpe: e ? Number(e) : 8, ...(e ? {} : { unconfirmed: true }), ...extra };
+  });
+  const rec = (date, sessionId, week, list, before, more = {}) => ({ id: `s-${date}`, sessionId, sessionName: sessionId, date, week, phase: phaseOf(week), startedAt: `${date}T18:00:00`, endedAt: `${date}T20:00:00`, status: 'complete', sets: list, targetsBefore: before, whatChanged: [], ...more });
+  const save = (record, targets) => { const r = applyProgression({ session: record, targets, rules, plan, settings: S }); return { record: { ...record, whatChanged: r.lines, targetsBefore: r.before }, targets: r.targets }; };
+  const day = d => new Date(`${d}T21:00:00`);
+  const ask = (record, targets, sessions = [record], today = day(record.date)) => liftQuestions({ record, sessions, targets, plan, rules, settings: S, today });
+  const say = q => q.options.map(o => `${o.on ? '[' : ''}${o.nums} ${o.label}${o.plan ? ' P' : ''}${o.on ? ']' : ''}`).join(' | ');
+  const W = { weight: 160, reps: 5 };
+
+  // his Dec 27 front squat
+  const dec27 = rec('2026-12-27', 'lift3', 6, sets('front_squat', W, ['160x5', '165x6@8', '165x5']));
+  const a = save(dec27, { front_squat: { ...W, stall: 0 } });
+  check('Dec 27 front squat, 160 x 5, 165 x 6 Solid, 165 x 5 on a 160 target: 170 x 5 next (165 x 5 before)', a.targets.front_squat.weight === 170 && a.targets.front_squat.reps === 5 && a.record.whatChanged[0].ramped === true, a.targets.front_squat);
+  const fs = list => save(rec('2026-12-27', 'lift3', 6, sets('front_squat', W, list)), { front_squat: { ...W, stall: 0 } }).targets.front_squat;
+  check('not with nothing rated, a Hard or Maxed set, a set under the target or a missed rep', [['160x5', '165x5', '165x5'], ['160x5', '165x5@8', '165x5@10'], ['155x5', '165x5@8', '165x5@8'], ['160x5', '165x5@8', '165x4@8']].every(l => fs(l).weight <= 165), [['160x5', '165x5', '165x5'], ['160x5', '165x5@8', '165x5@10'], ['155x5', '165x5@8', '165x5@8'], ['160x5', '165x5@8', '165x4@8']].map(fs));
+  const up = upgrade1410({ targets: { front_squat: { weight: 165, reps: 5, stall: 0, source: 'engine', updated: dec27.endedAt } }, sessions: [a.record], rules, plan, settings: S });
+  check('the one-time pass moves the saved 165 x 5 to 170 x 5 and says why; run again it does nothing', up.targets.front_squat.weight === 170 && up.zeroed === 1 && /170 lb x 5.*Dec 27 rule/.test(up.sessions[0].whatChanged[0].text) && upgrade1410({ targets: up.targets, sessions: up.sessions, rules, plan, settings: S }).zeroed === 0, up);
+  check('a target he set himself since stays', upgrade1410({ targets: { front_squat: { weight: 165, reps: 6, source: 'you', updated: '2026-12-27T21:00:00' } }, sessions: [a.record], rules, plan, settings: S }).targets.front_squat.weight === 165);
+
+  // the question
+  const q = ask(a.record, a.targets)[0];
+  check('front squat: hold 165 x 5, a rep, 5 lb; the plan\'s 170 x 5 is on', say(q) === '165 × 5 Hold | 165 × 6 +1 rep | [170 × 5 +5 lb P]' && q.did === '160 × 5 / 165 × 6, 5' && q.main && q.dir === 1, say(q));
+  const pick = (record, targets, qq, label) => pickLift({ record, exerciseId: qq.id, t: qq.options.find(o => o.label === label).t, targets, plan, rules, settings: S, now: '2026-12-28T04:30:00Z' });
+  const held = pick(a.record, a.targets, q, 'Hold');
+  check('Hold sets 165 x 5 as his own target and the session says so', held.target.weight === 165 && held.target.reps === 5 && held.target.source === 'you' && held.record.picks.front_squat.plan === false && /You picked 165 lb x 5 for next time\.$/.test(held.record.whatChanged[0].text) && held.record.whatChanged[0].verdict === 'you' && a.record.picks === undefined, [held.target, held.record.whatChanged]);
+  check('the page then shows Hold on and the plan\'s pick still marked', say(ask(held.record, { front_squat: held.target })[0]) === '[165 × 5 Hold] | 165 × 6 +1 rep | 170 × 5 +5 lb P');
+  const rated = rateSavedSet({ sessions: [held.record], targets: { front_squat: held.target }, recordId: held.record.id, index: 2, rpe: 6, plan, rules, settings: S });
+  check('rating a set afterwards leaves his pick alone', rated.why === 'hand' && !rated.retargeted);
+  const back = pick(held.record, { front_squat: held.target }, ask(held.record, { front_squat: held.target })[0], '+5 lb');
+  check('tapping the plan\'s pick puts the plan\'s target back', back.target.weight === 170 && back.target.source === 'engine' && back.record.picks.front_squat.plan === true && !/You picked/.test(back.record.whatChanged[0].text), back.target);
+  // his pick runs through the plan's rules the next week, as any target does
+  const rep = pick(a.record, a.targets, q, '+1 rep').target;
+  const wk7 = save(rec('2027-01-01', 'lift3', 7, sets('front_squat', { weight: 165, reps: 6 }, ['165x6@8', '165x6@8', '165x6@8'])), { front_squat: rep });
+  check('165 x 6 picked and made: 170 x 5 the week after; held at 165 x 5 and made: 170 x 5 too', wk7.targets.front_squat.weight === 170 && wk7.targets.front_squat.reps === 5 && save(rec('2027-01-01', 'lift3', 7, sets('front_squat', { weight: 165, reps: 5 }, ['165x5@8', '165x5@8', '165x5@8'])), { front_squat: held.target }).targets.front_squat.weight === 170, wk7.targets.front_squat);
+
+  // the heavier weeks: the buttons show what week 8 will ask, one button a number
+  const q7 = ask(wk7.record, wk7.targets)[0];
+  const starts = w => effectiveTarget({ rules, plan, settings: S, exerciseId: 'front_squat', target: { weight: w, reps: 5 }, phaseId: 'heavy' }).weight;
+  check('after week 7 the choices are week 8\'s: 3 reps, 5% up, and no two buttons alike', q7.heavyStart && q7.week === 8 && q7.options.every(o => / × 3$/.test(o.nums)) && new Set(q7.options.map(o => o.nums)).size === q7.options.length && q7.options.find(o => o.on).nums === `${starts(170)} × 3`, say(q7));
+  const heavyHold = pick(wk7.record, wk7.targets, q7, 'Hold').target;
+  check('a pick there is stored before the 5%, so it is added once', heavyHold.weight === 165 && !heavyHold.heavyStart && starts(165) === Number(q7.options.find(o => o.label === 'Hold').nums.split(' ')[0]), heavyHold);
+  const wk8 = save(rec('2027-01-08', 'lift3', 8, sets('front_squat', { weight: 180, reps: 3 }, ['180x3@8', '180x3@8', '180x3@8']).map(s => ({ ...s, repRange: [3, 5] }))), wk7.targets);
+  check('in week 8: hold 180 x 3, 180 x 4 or 185 x 3', say(ask(wk8.record, wk8.targets)[0]) === '180 × 3 Hold | 180 × 4 +1 rep | [185 × 3 +5 lb P]', say(ask(wk8.record, wk8.targets)[0]));
+  const wk11 = save(rec('2027-01-29', 'lift3', 11, [...sets('front_squat', { weight: 195, reps: 3 }, ['195x3@8', '195x3@8', '195x3@8']).map(s => ({ ...s, repRange: [3, 5] })), ...sets('db_row', { weight: 70, reps: 8 }, ['70x8@9', '70x8@9', '70x8@9'])]), { front_squat: { weight: 195, reps: 3, heavyStart: { week: 8 } }, db_row: { weight: 70, reps: 8 } });
+  check('before the retest a main lift asks nothing; the smaller lifts still do', ask(wk11.record, wk11.targets).map(x => x.id).join() === 'db_row', ask(wk11.record, wk11.targets).map(x => x.id));
+  check('after week 12 nothing is asked', ask(rec('2027-02-05', 'lift3', 12, sets('db_row', { weight: 70, reps: 8 }, ['70x8@9'])), { db_row: { weight: 70, reps: 8 } }).length === 0);
+
+  // the other lifts of that night
+  const more = save(rec('2026-12-27', 'lift3', 6, [...sets('push_press', { weight: 120, reps: 5 }, ['120x5', '120x5', '120x5']), ...sets('db_row', { weight: 60, reps: 10 }, ['60x10', '60x10', '60x10']), ...sets('lateral_raise', { weight: 30, reps: 16 }, ['30x16@8', '30x16@8', '30x16@10']), ...sets('power_clean', { weight: 175, reps: 2 }, ['165x2@6', '175x2@7', '185x2@8', '185x2@8']),
+    ...[36, 36, 36].map((h, i) => ({ exerciseId: 'box_jump', name: 'Box jump', setIndex: i + 1, done: true, repRange: [5, 5], target: { height: 36, reps: 5 }, height: h, reps: 5, rpe: 7 })), ...[30, 30, 30].map((s, i) => ({ exerciseId: 'side_plank', name: 'Side plank', setIndex: i + 1, done: true, holdSeconds: 30, reps: s, rpe: 8, perSide: true, target: { reps: 30 } }))]),
+  { push_press: { weight: 120, reps: 5 }, db_row: { weight: 60, reps: 10 }, lateral_raise: { weight: 30, reps: 16 }, power_clean: { weight: 175, reps: 2 }, box_jump: { height: 36, reps: 5 }, side_plank: { reps: 30 } });
+  const by = Object.fromEntries(ask(more.record, more.targets).map(x => [x.id, say(x)]));
+  check('push press at its top reps: hold or 5 lb', by.push_press === '[120 × 5 Hold P] | 125 × 5 +5 lb', by.push_press);
+  check('dumbbell row: hold, a rep, or 65 at the reps the sets predict', by.db_row === '60 × 10 Hold | 60 × 11 +1 rep | [65 × 6 +5 lb P]', by.db_row);
+  check('a Maxed last set also offers a step back, a rep where the next dumbbells are far off; 40 lb is too far too', by.lateral_raise === '30 × 15 −1 rep | [30 × 16 Hold P] | 30 × 17 +1 rep', by.lateral_raise);
+  check('power clean: the plan\'s middle weight, 5 lb, or the 185 he worked up to', by.power_clean === '[175 × 2 Hold P] | 180 × 2 +5 lb | 185 × 2 +10 lb', by.power_clean);
+  check('box jump by height, side plank by seconds', by.box_jump === '36 in Hold | [38 in +2 in P]' && by.side_plank === '30 s Hold | [35 s +5 s P]', [by.box_jump, by.side_plank]);
+  const jump = pickLift({ record: more.record, exerciseId: 'box_jump', t: { weight: null, reps: 5, height: 36 }, targets: more.targets, plan, rules, settings: S, now: '2026-12-28T04:30:00Z' });
+  check('box jump held at 36 in', jump.target.height === 36 && jump.target.reps === 5 && jump.target.source === 'you' && /You picked 36 in x 5/.test(jump.record.whatChanged.find(l => l.exerciseId === 'box_jump').text), jump.target);
+  const all = ask(more.record, more.targets);
+  check('every choice of every lift can be loaded (5 lb steps, real dumbbells) and one is on', all.every(x => x.options.filter(o => o.on).length === 1 && x.options.filter(o => o.plan).length === 1 && x.options.length >= 2 && x.options.length <= 4 && x.options.every(o => o.t.weight == null || snapLoad(rules, plan.exercises[x.id], o.t.weight) === o.t.weight)), all.map(say));
+  check('every choice, picked, is what the page then shows as on', all.every(x => x.options.every(o => { const r = pickLift({ record: more.record, exerciseId: x.id, t: o.t, targets: more.targets, plan, rules, settings: S, now: '2026-12-28T04:30:00Z' }); const on = ask(r.record, { ...more.targets, [x.id]: r.target }).find(y => y.id === x.id).options.find(y => y.on); return on && on.nums === o.nums && sameTarget(r.target, o.t); })));
+  const later = rec('2027-01-01', 'lift3', 7, sets('db_row', { weight: 65, reps: 6 }, ['65x6@9']));
+  check('no question about a lift done again since, made up on another day, or with a number to check', !ask(more.record, more.targets, [more.record, later], day('2027-01-01')).some(x => x.id === 'db_row')
+    && !ask({ ...more.record, catchUpInfo: { db_row: { hadDone: true } } }, more.targets).some(x => x.id === 'db_row')
+    && !ask({ ...more.record, sets: more.record.sets.map(s => (s.exerciseId === 'db_row' ? { ...s, weight: 5 } : s)) }, more.targets).some(x => x.id === 'db_row'));
+  const guard = pickLift({ record: more.record, exerciseId: 'db_row', t: all.find(x => x.id === 'db_row').options.find(o => o.plan).t, targets: { db_row: { ...more.targets.db_row, assumed: 3 } }, plan, rules, settings: S, now: '2026-12-28T04:30:00Z' });
+  check('an answer counts as a rating: the three-unrated-in-a-row wait is over', guard.target.assumed === undefined && guard.target.source === 'engine', guard.target);
+  check('calf raises come up next in Lift 1 on Monday, not a week later in Lift 3', nextPlace(plan, S, [more.record], 'calf_raise', day('2026-12-27')).session.id === 'lift1');
+
+  // from the independent check, Dec 28
+  const wk7sq = save(rec('2026-12-28', 'lift1', 7, sets('back_squat', { weight: 210, reps: 5 }, ['210x5@8', '210x5@8', '210x5@8'])), { back_squat: { weight: 210, reps: 5 } });
+  const typed = { back_squat: { ...wk7sq.targets.back_squat, weight: 225, reps: 3, source: 'you', updated: '2026-12-28T22:00:00', heavyStart: { week: 8, from: { weight: 215, reps: 5 } } } };
+  const tq = ask(wk7sq.record, typed)[0], tap = pickLift({ record: wk7sq.record, exerciseId: 'back_squat', t: tq.options.find(o => o.on).t, targets: typed, plan, rules, settings: S, now: '2026-12-28T23:00:00Z' });
+  const wk8asks = t => effectiveTarget({ rules, plan, settings: S, exerciseId: 'back_squat', target: t, phaseId: 'heavy' });
+  check('a week 8 weight he typed on the lift page is not raised 5% again, on the button or by tapping it', tq.options.find(o => o.on).nums === '225 × 3' && wk8asks(tap.target).weight === 225 && tq.options.filter(o => o.on).length === 1, [say(tq), tap.target]);
+  const triWed = save(rec('2027-01-06', 'lift2', 8, sets('oh_tri_ext', { weight: 110, reps: 8 }, ['110x8@9', '110x8@9', '110x8@9']).map(s => ({ ...s, repRange: [8, 12] }))), { oh_tri_ext: { weight: 110, reps: 8, jumpedTo: 110 } });
+  check('the triceps extension after a Wednesday comes up next on Monday, with Monday\'s reps', nextPlace(plan, S, [triWed.record], 'oh_tri_ext', day('2027-01-06')).session.id === 'lift1' && ask(triWed.record, triWed.targets).every(x => x.options.every(o => { const r = pickLift({ record: triWed.record, exerciseId: x.id, t: o.t, targets: triWed.targets, plan, rules, settings: S, now: '2027-01-07T04:00:00Z' }); const tl = buildTimeline({ plan, rules, settings: S, sessionId: 'lift1', week: 9, targets: { oh_tri_ext: r.target } }).steps.find(s => s.exerciseId === 'oh_tri_ext' && !s.ramp); return o.nums === `${tl.target.weight} × ${tl.target.reps}`; })), ask(triWed.record, triWed.targets).map(say));
+  const jumps = save(rec('2027-01-01', 'lift3', 7, [1, 2, 3].map(i => ({ exerciseId: 'box_jump', name: 'Box jump', setIndex: i, done: true, repRange: [5, 5], target: { height: 38, reps: 5 }, height: 38, reps: 5, rpe: 8, unconfirmed: true }))), { box_jump: { height: 38, reps: 5 } });
+  const late = rateSavedSet({ sessions: [jumps.record], targets: jumps.targets, recordId: jumps.record.id, index: 2, rpe: 10, plan, rules, settings: S });
+  check('box jumps rated Maxed after saving go back to 38 in (40 stayed the target)', jumps.targets.box_jump.height === 40 && late.target.height === 38, late.target);
+  const rows3 = rec('2026-12-30', 'lift2', 7, sets('cs_row', { weight: 65, reps: 8 }, ['65x8', '65x8', '65x8']).map(s => ({ ...s, repRange: [8, 10] })));
+  const capped = save(rows3, { cs_row: { weight: 65, reps: 8, assumed: 3 } });
+  const there = pickLift({ record: capped.record, exerciseId: 'cs_row', t: { weight: 65, reps: 9 }, targets: capped.targets, plan, rules, settings: S, now: '2026-12-31T04:00:00Z' });
+  const andBack = pickLift({ record: there.record, exerciseId: 'cs_row', t: { weight: 65, reps: 8 }, targets: { cs_row: there.target }, plan, rules, settings: S, now: '2026-12-31T04:01:00Z' });
+  check('back to the plan\'s choice after a hold for no ratings: a late rating still moves it', there.target.source === 'you' && andBack.target.source === 'engine' && rateSavedSet({ sessions: [andBack.record], targets: { cs_row: andBack.target }, recordId: rows3.id, index: 2, rpe: 6, plan, rules, settings: S }).retargeted, andBack.target);
+  const press = save(rec('2026-12-30', 'lift2', 7, sets('strict_press', { weight: 100, reps: 5 }, ['100x5@9', '100x5@9', '100x5@9', '100x5@9']).map(s => ({ ...s, repRange: [4, 6] }))), { strict_press: { weight: 100, reps: 5 } });
+  check('into the heavier weeks the button that holds says Hold', say(ask(press.record, press.targets)[0]) === '[105 × 3 Hold P] | 110 × 3 +5 lb', say(ask(press.record, press.targets)[0]));
+  const odd = ask(save(rec('2026-12-30', 'lift2', 7, sets('oh_tri_ext', { weight: 90, reps: 10 }, ['95x10@8', '95x10@8', '95x10@8']).map(s => ({ ...s, repRange: [8, 12] }))), { oh_tri_ext: { weight: 90, reps: 10 } }).record, { oh_tri_ext: { weight: 90, reps: 12 } });
+  check('a weight the stack does not have is never offered', odd.every(x => x.options.every(o => o.t.weight % 10 === 0)), odd.map(say));
+  const light = save(rec('2026-12-28', 'lift1', 7, sets('back_squat', { weight: 210, reps: 5 }, ['195x5@8', '195x5@8', '195x5@8'])), { back_squat: { weight: 210, reps: 5 } });
+  check('a day lighter than asked offers that weight or the one asked, nothing harder', ask(light.record, light.targets)[0].options.every(o => o.t.weight <= 210), say(ask(light.record, light.targets)[0]));
+
+  const miss = save(rec('2026-12-28', 'lift1', 7, sets('back_squat', { weight: 210, reps: 5 }, ['210x5@9', '210x4@9', '210x3@9'])), { back_squat: { weight: 210, reps: 5 } });
+  check('reps missed at the weight asked: hold or a step back, nothing harder', ask(miss.record, miss.targets).every(x => x.options.every(o => o.dir <= 0 || o.plan)), ask(miss.record, miss.targets).map(say));
+  const upperMon = rec('2026-12-28', 'lift2', 7, sets('oh_tri_ext', { weight: 100, reps: 12 }, ['100x12@8']));
+  const swapped = nextPlace(plan, S, [upperMon], 'oh_tri_ext', day('2026-12-28')), legsWed = nextPlace(plan, S, [upperMon, rec('2026-12-30', 'lift1', 7, [])], 'oh_tri_ext', day('2026-12-30'));
+  check('Upper on Monday, Legs on Wednesday: the next one is this week\'s Legs, then next Monday', swapped.session.id === 'lift1' && swapped.week === 7 && legsWed.session.id === 'lift1' && legsWed.week === 8, [swapped.session.id, swapped.week, legsWed.session.id, legsWed.week]);
+
+  // the Engine
+  const st = (id, target, result, more2 = {}) => ({ id, name: stationSpec(plan, id).name, target, rounds: 4, planned: 4, result, ...more2 });
+  const over = stationSpec(plan, 'step_over'), ball = stationSpec(plan, 'wall_ball');
+  check('the box and the ball stand next to the reps', stationLabel(over, { reps: 13 }) === 'Box step-overs, 20 in × 13' && stationLabel(ball, { reps: 13, size: 20 }) === 'Wall balls, 20 lb × 13' && targetText(over, { reps: 13, size: 24 }) === '24 in × 13');
+  check('the set-up names them too', engineGear([{ spec: over, target: { reps: 12, size: 24 } }, { spec: ball, target: { reps: 12, size: 20 } }]) === 'Set out a 24 in box. Grab a 20 lb wall ball.', engineGear([{ spec: over, target: { reps: 12, size: 24 } }]));
+  check('read aloud as inches', speakable('Min 2 of 12: Box step-overs, 20 in × 13') === 'Minute 2 of 12. Box step-overs, 20 inches, 13 reps' && speakable('Wall balls, 20 lb × 13') === 'Wall balls, 20 pounds, 13 reps', speakable('Min 2 of 12: Box step-overs, 20 in × 13'));
+  check('a bigger box brings the reps down to the same climb: 20 in × 13 is 24 in × 11', JSON.stringify(nextSize(over, { size: 20, reps: 13 })) === JSON.stringify({ size: 24, reps: 11 }) && nextSize(ball, { size: 20, reps: 13 }) === null);
+  check('at the most reps the step up is the next box', stepTarget(over, { size: 20, reps: over.max }, 1, rules).size === 24 && stepTarget(ball, { size: 20, reps: ball.max }, 1, rules).reps === ball.max, stepTarget(over, { size: 20, reps: over.max }, 1, rules));
+  check('a size that cannot be right is refused, an odd one flagged', engineNumberCheck(over, { size: 20, reps: 12 }, 80, { rules, weight: true }).refuse && engineNumberCheck(ball, { size: 20, reps: 12 }, 2, { rules, weight: true }).flag && engineNumberCheck(ball, { size: 20, reps: 12 }, 14, { rules, weight: true }) === null);
+  const eng = rec('2026-12-27', 'lift1', 6, [], {}, { engineMinutes: 12, engine: { minutes: 12, week: 6, stations: [st('bike', { cal: 11 }, null), st('step_over', { reps: 12 }, 'spare'), st('wall_ball', { reps: 12 }, 'made')] } });
+  const sq = stationQuestions({ record: eng, sessions: [eng], plan, rules });
+  const sby = Object.fromEntries(sq.map(x => [x.id, say(x)]));
+  check('step-overs: hold, a rep, or the 24 in box; wall balls: hold or a rep', sby.step_over === '20 in × 12 Hold | [20 in × 13 +1 rep P] | 24 in × 10 +4 in' && sby.wall_ball === '[20 lb × 12 Hold P] | 20 lb × 13 +1 rep', sby);
+  const bigBox = pickStation({ record: eng, id: 'step_over', t: { reps: 10, size: 24 } });
+  const next = engineTargets({ plan, rules, sessions: [bigBox], week: 7 });
+  check('his pick is next week\'s target: 24 in × 10; the others follow the plan', targetText(over, next.step_over.target) === '24 in × 10' && next.step_over.last === '20 in × 12' && next.wall_ball.target.reps === 12 && eng.engine.stations[1].pick === undefined, next);
+  const wk7e = rec('2026-12-30', 'lift1', 7, [], {}, { engine: { minutes: 12, week: 7, stations: [st('step_over', { reps: 10, size: 24 }, 'spare')] } });
+  check('and it goes on from there: 24 in × 11 the week after', targetText(over, engineTargets({ plan, rules, sessions: [bigBox, wk7e], week: 8 }).step_over.target) === '24 in × 11');
+  check('once the station was done again, the older session asks nothing', !stationQuestions({ record: bigBox, sessions: [bigBox, wk7e], plan, rules }).some(x => x.id === 'step_over'));
+  const cutShort = rec('2026-12-30', 'lift2', 7, [], {}, { engine: { minutes: 6, week: 7, stations: [{ id: 'step_over', target: { reps: 13, size: 20 }, size: 24, rounds: 2, planned: 4, result: null }] } });
+  const cq = stationQuestions({ record: cutShort, sessions: [eng, cutShort], plan, rules }).find(x => x.id === 'step_over');
+  check('cut short and not answered: what is on is what the next Engine asks', !cq || cq.options.find(o => o.on).nums === targetText(over, engineTargets({ plan, rules, sessions: [eng, cutShort], week: 8 }).step_over.target), cq && say(cq));
+  check('missing rounds at the fewest reps on the 24 in box goes back to the 20', JSON.stringify(stepTarget(over, { size: 24, reps: over.min || 1 }, -1, rules)) === JSON.stringify({ size: 20, reps: Math.round((over.min || 1) * 24 / 20) }), stepTarget(over, { size: 24, reps: over.min || 1 }, -1, rules));
+  const madeUp = { ...eng, id: 'mu', week: 11, date: '2027-01-25', sessionId: 'lift1', startedAt: '2027-01-25T18:00:00', endedAt: '2027-01-25T20:00:00' };
+  check('an Engine made up on Monday asks about Wednesday\'s, in the last week too', stationQuestions({ record: madeUp, sessions: [madeUp], plan, rules }).every(x => x.week === 11) && stationQuestions({ record: madeUp, sessions: [madeUp], plan, rules }).length === 3 && stationQuestions({ record: { ...madeUp, sessionId: 'lift2' }, sessions: [], plan, rules }).length === 0);
+  const road = stationAhead(engineBlock(plan), over, { size: 20, reps: 13 }, 7, rules);
+  check('the road to week 11 on the Plan tab', aheadText(over, road) === 'up to 20 in × 14 in week 8, 20 in × 17 by week 11' && aheadText(over, road.slice(-1)) === '', aheadText(over, road));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

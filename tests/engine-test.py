@@ -67,7 +67,7 @@ try:
     pg.click('#plan-seg [data-pane="sessions"]'); pg.wait_for_timeout(250)
     pg.click('#plan-chips [data-pick="lift2"]'); pg.wait_for_timeout(250)
     txt = pg.locator('#view').inner_text()
-    check('Plan (week 5): Echo bike 11 cal, kettlebell 40 lb × 12 (35 on Dec 9 with no word: the smallest step), leg raises × 8 + 5 slam balls', 'Minute 1: Echo bike, 11 cal' in txt and 'Minute 2: Kettlebell swings, 40 lb × 12' in txt and 'Last time: every round done, no word on how it felt.' in txt and 'Minute 3: Leg raises × 8 + 5 slam balls' in txt, txt[txt.find('Engine'):txt.find('Engine') + 400])
+    check('Plan (week 5): Echo bike 11 cal, kettlebell 40 lb × 12 (35 on Dec 9 with no word: the smallest step), leg raises × 8 + 5 slam balls (20 lb)', 'Minute 1: Echo bike, 11 cal' in txt and 'Minute 2: Kettlebell swings, 40 lb × 12' in txt and 'Last 35 lb × 12' in txt.replace('\u00a0', ' ') and 'Minute 3: Leg raises × 8 + 5 slam balls (20 lb)' in txt, txt[txt.find('Engine'):txt.find('Engine') + 400])
     shot(pg, 'plan-week5', True)
     ctx.close()
 
@@ -116,8 +116,11 @@ try:
     rec = session(pg, 'ses_eng1')
     st = {s['id']: s for s in rec['engine']['stations']}
     check('saved on the session: row spare, kettlebell missed 12, 12, 10, 9, sled 200 confirmed', st['row']['result'] == 'spare' and st['kb_swing']['values'] == [12, 12, 10, 9] and st['sled']['weight'] == 200 and st['sled'].get('numberOk') is True, rec['engine'])
+    pg.wait_for_selector('#engine-lines')
     lines = pg.locator('#engine-lines li').all_inner_texts()
-    check('Session done lists each station and its next target', len(lines) == 3 and lines[0] == 'Row: 14 cal. Time to spare every round, so up to 15 cal.' and 'down to 30 lb × 12 in week 5' in lines[1], lines)
+    check('Session done lists the stations that do not come round again', len(lines) == 2 and lines[0] == 'Row: 14 cal. Time to spare every round, so up to 15 cal.' and lines[1].startswith('Sled push: 200 lb'), lines)
+    asked = pg.locator('[data-next="kb_swing"] .next-opts button').all_text_contents()
+    check('v1.41.0: and asks about the kettlebell, which does: 30 lb is the plan\'s, down a bell after two short rounds', pg.locator('[data-next="kb_swing"] button.on').text_content() == '30 lb × 12−5 lbPlan' and len(asked) >= 2, asked)
     pg.locator('#engine-lines').scroll_into_view_if_needed(); shot(pg, 'done-lines')
 
     print('Next week: the start page and the workout use the new targets')
@@ -126,7 +129,7 @@ try:
     pg.click('#today-card .btn.primary'); pg.wait_for_selector('#start-workout')
     eng_block = pg.locator('.pre-block', has_text='Engine')
     t = eng_block.inner_text()
-    check('start page: the Engine lists Echo bike 11 cal, the 30 lb bell, leg raises 8, each 4 rounds', 'Echo bike, 11 cal' in t and 'Kettlebell swings, 30 lb × 12' in t and 'Leg raises × 8 + 5 slam balls' in t and t.count('4 rounds') == 3, t)
+    check('start page: the Engine lists Echo bike 11 cal, the 30 lb bell, leg raises 8, each 4 rounds', 'Echo bike, 11 cal' in t and 'Kettlebell swings, 30 lb × 12' in t and 'Leg raises × 8 + 5 slam balls (20 lb)' in t and t.count('4 rounds') == 3, t)
     eng_block.scroll_into_view_if_needed(); shot(pg, 'start-page')
     steps = pg.evaluate("""() => Promise.all([import('./js/builder.js'), import('./js/store.js'), import('./js/data.js'), import('./js/engine.js')]).then(async ([b, st, d, e]) => {
       const D = await d.loadData(); const settings = await st.getSettings();
@@ -140,12 +143,12 @@ try:
     pg.goto(BASE); pg.wait_for_selector('#today-card')
     pg.click('#tabs .tab[data-view="progress"]'); pg.wait_for_timeout(300)
     pg.click('#progress-mode [data-mode="sessions"]'); pg.wait_for_timeout(300)
-    pg.locator('.list-item', has_text='Lift 2').first.click(); pg.wait_for_selector('#session-engine')
-    check('the session shows its Engine lines and Change the Engine', pg.locator('#session-engine li').count() == 3 and pg.locator('#engine-edit').inner_text() == 'Change the Engine')
+    pg.locator('.list-item', has_text='Lift 2').first.click(); pg.wait_for_selector('.modal #engine-lines')
+    check('the session shows its Engine lines and Change the Engine', pg.locator('.modal #engine-lines li').count() == 2 and pg.locator('.modal [data-next="kb_swing"]').count() == 1 and pg.locator('#engine-edit').inner_text() == 'Change the Engine')
     pg.click('#engine-edit'); pg.wait_for_selector('#review-engine')
     station(pg, 'row').locator('[data-choice="made"]').click(); pg.wait_for_timeout(80)
-    pg.click('#engine-save'); pg.wait_for_selector('#session-engine')
-    check('changed to Just made it: the row stays 14 cal, and the targets follow', '14 cal again.' in pg.locator('#session-engine').inner_text(), pg.locator('#session-engine').inner_text())
+    pg.click('#engine-save'); pg.wait_for_selector('.modal #engine-lines')
+    check('changed to Just made it: the row stays 14 cal, and the targets follow', '14 cal again.' in pg.locator('.modal #engine-lines').inner_text(), pg.locator('.modal #engine-lines').inner_text())
     nxt = pg.evaluate("() => Promise.all([import('./js/store.js'), import('./js/data.js'), import('./js/engine.js')]).then(async ([st, d, e]) => { const D = await d.loadData(); return e.engineTargets({ plan: D.plan, rules: D.rules, sessions: await st.getSessions(), week: 6 }).row.target; })")
     check('... week 6 row target is 14 cal again', nxt == {'cal': 14}, nxt)
     check('no page errors', not errors, errors)
