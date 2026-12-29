@@ -130,6 +130,14 @@ function candidates({ ex, exerciseId, rules, sets, planned, range, asked, P, pha
   return { hold, list };
 }
 
+/** candidates() for one lift of a session, from its sets and what they asked. reps: the range for sets saved without one. */
+function around({ record, id, ex, plan, rules, sets, P, reps }) {
+  const plannedSets = record.sets.filter(st => st.exerciseId === id && !st.ramp && !st.baseline && !st.retest);
+  const first = plannedSets[0], ask = first.target || {};
+  const range = (plannedSets.find(s => s.repRange) || {}).repRange || reps || [1, 99];
+  return { range, ...candidates({ ex, exerciseId: id, rules, sets, planned: plannedSets.length, range, asked: { weight: ask.weight, reps: ask.reps, height: ask.height, hold: first.holdSeconds }, P, phase: record.phase && record.phase.id ? record.phase.id : phaseForWeek(plan, record.week).id }) };
+}
+
 /** "Hold", "+5 lb", "+1 rep", "−2 in", "+5 s": one set of numbers against the one that holds. */
 function stepLabel(ex, hold, n) {
   const dh = (n.height || 0) - (hold.height || 0), dw = (n.weight || 0) - (hold.weight || 0), dr = (n.reps || 0) - (hold.reps || 0);
@@ -138,6 +146,18 @@ function stepLabel(ex, hold, n) {
   return dr ? signed(dr, ex.timed ? 's' : (Math.abs(dr) === 1 ? 'rep' : 'reps')) : 'Hold';
 }
 const dirOf = (hold, t) => Math.sign((t.height || 0) - (hold.height || 0)) || Math.sign((t.weight || 0) - (hold.weight || 0)) || Math.sign((t.reps || 0) - (hold.reps || 0));
+
+/**
+ * v1.41.2: how the plan's next target (P) compares with holding, in the words of the buttons: { label, dir }, for the
+ * badge on Review, so it and the card after Save say the same. Null when a set still misses a number, and for sets made
+ * up from an earlier day, which leave the target as it is.
+ */
+export function planStep({ record, exerciseId, P, plan, rules }) {
+  const ex = plan.exercises[exerciseId], sets = workSets(record, exerciseId), made = record.catchUpInfo && record.catchUpInfo[exerciseId];
+  if (!ex || (made && made.hadDone) || !P || !sets.length || (P.weight == null && P.reps == null) || sets.some(s => s.reps == null || (P.weight != null && s.weight == null))) return null;
+  const { hold } = around({ record, id: exerciseId, ex, plan, rules, sets, P });
+  return { label: stepLabel(ex, hold, P), dir: dirOf(hold, P) };
+}
 
 /**
  * The question for each lift of a saved session, in the order done. Only where the answer sets the next target: this is
@@ -158,10 +178,7 @@ export function liftQuestions({ record, sessions, targets, plan, rules, settings
     const run = rerunLift({ record, exerciseId: id, plan, rules, settings });
     const P = run.target;
     if (P.weight == null && P.reps == null) continue;
-    const plannedSets = record.sets.filter(st => st.exerciseId === id && !st.ramp && !st.baseline && !st.retest);
-    const first = plannedSets[0], ask = first.target || {};
-    const range = (plannedSets.find(s => s.repRange) || {}).repRange || place.item.reps || [1, 99];
-    const { hold, list } = candidates({ ex, exerciseId: id, rules, sets, planned: plannedSets.length, range, asked: { weight: ask.weight, reps: ask.reps, height: ask.height, hold: first.holdSeconds }, P, phase: record.phase && record.phase.id ? record.phase.id : phaseForWeek(plan, record.week).id });
+    const { hold, list, range } = around({ record, id, ex, plan, rules, sets, P, reps: place.item.reps });
     // the plan's own step takes the place of the plain one of its kind (+2 reps for +1 rep, its reps at the new weight)
     // What the numbers need with them to mean the same next time: the mark of a big jump in weight, which lets the reps
     // stay under the range (targetRepBounds), and a heavier week's start already in the number (heavyStart)

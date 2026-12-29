@@ -20,7 +20,7 @@ import { numberFlag, flaggedGroups, applyNumberFix, rateSavedSet, rerunLift, imp
 import { leadIns, setupSecondsFor, repSecondsFor } from '../js/builder.js';
 import { pacingConfig, setObservation, setupObservation, learnRep, learnSetup, learnPacing, pacingLines } from '../js/pacing.js';
 import { runAdherence, runSummary } from '../js/progress.js';
-import { gymSecondsOf, pausedInGym, isUnchecked, fmtLong } from '../js/logger.js';
+import { gymSecondsOf, pausedInGym, isUnchecked, fmtLong, nextBadge } from '../js/logger.js';
 import { Player, fmtGym, speakable } from '../js/player.js';
 // v1.20
 import { entryG, dayEntries, dayTotal, lastDays, addDays, fmtQty, amountText, makeEntry, checkProtein, checkFood, recentRepeat, applyFoodEdit, foodsList, foodId, progressOf, validFoodOp, applyFoodOps } from '../js/nutrition.js';
@@ -1132,7 +1132,7 @@ console.log('v1.18 runs on Progress, gym time, unchecked sets');
   check('v1.18 Progress: run rows carry short names that fit the grid', ra.rows.map(r => r.short).join() === 'Intervals,Long run' && ra.rows.every(r => r.isRun));
   check('v1.18 Progress: a done cell knows its date', ra.rows[1].cells[1].date === '2026-11-28' && ra.rows[1].cells[0].date === null);
   const rs = runSummary(runs, st, rules);
-  check('v1.18 Running card: 4 runs, 9.8 running miles (the bike does not count), longest 4 mi', rs.count === 4 && rs.miles === 9.8 && rs.longest.id === 'r3' && rs.minutes === 141, rs);
+  check('v1.18 Running card: 3 runs, 9.8 running miles (the bike counts in neither, v1.41.1), longest 4 mi', rs.count === 3 && rs.miles === 9.8 && rs.longest.id === 'r3' && rs.minutes === 141, rs);
   check('v1.18 Running card: latest pace 10:00 a mile, miles by week 2.8 then 7', rs.latestPace.date === '2026-11-28' && rs.latestPace.pace === 10 && rs.weeks[0].miles === 2.8 && rs.weeks[1].miles === 7 && rs.weeks[1].runs === 2 && rs.weeks.length === 12, [rs.latestPace, rs.weeks.slice(0, 3)]);
   const none = runSummary([], st, rules);
   check('v1.18 Running card: no runs, no numbers', none.count === 0 && none.miles === 0 && none.longest === null && none.latestPace === null);
@@ -3672,6 +3672,38 @@ console.log('\nv1.41.0: go up or hold after a workout, and the Engine sizes');
   check('an Engine made up on Monday asks about Wednesday\'s, in the last week too', stationQuestions({ record: madeUp, sessions: [madeUp], plan, rules }).every(x => x.week === 11) && stationQuestions({ record: madeUp, sessions: [madeUp], plan, rules }).length === 3 && stationQuestions({ record: { ...madeUp, sessionId: 'lift2' }, sessions: [], plan, rules }).length === 0);
   const road = stationAhead(engineBlock(plan), over, { size: 20, reps: 13 }, 7, rules);
   check('the road to week 11 on the Plan tab', aheadText(over, road) === 'up to 20 in × 14 in week 8, 20 in × 17 by week 11' && aheadText(over, road.slice(-1)) === '', aheadText(over, road));
+}
+
+console.log('\nv1.41.1: what an unrated set says when the lift holds');
+{
+  const push = (reps, want) => applyProgression({ session: { ...mkSession(6, [1, 2, 3].map(() => ws('push_press', 120, reps, 8, [3, 5], { unconfirmed: true, target: { weight: 120, reps: want } }))), phase: { id: 'build' } }, targets: { push_press: { weight: 120, reps: want, stall: 0 } }, rules, plan, settings });
+  const held = push(5, 5), line = held.lines.find(l => l.exerciseId === 'push_press');
+  check('his Dec 27 push press, 3 x 5 at 120 with no rating: it holds, counted as Hard, and claims no step', held.targets.push_press.weight === 120 && held.targets.push_press.reps === 5 && / so it counts as Hard \(1 left\)\.$/.test(line.text) && !/smaller step/.test(line.text) && line.assumed, line);
+  const curl = applyProgression({ session: { ...mkSession(6, [1, 2, 3].map(() => ws('machine_preacher_curl', 55, 11, 8, [8, 12], { unconfirmed: true, target: { weight: 55, reps: 11 } }))), phase: { id: 'build' } }, targets: { machine_preacher_curl: { weight: 55, reps: 11 } }, rules, plan, settings });
+  const cl = curl.lines.find(l => l.exerciseId === 'machine_preacher_curl');
+  check('a lift that takes the step still says so (preacher curl 55 x 11 to x 12)', curl.targets.machine_preacher_curl.reps === 12 && /counts as Hard \(1 left\): the smaller step\.$/.test(cl.text), cl);
+}
+
+console.log('\nv1.41.2: the badge on Review says what the card after Save says');
+{
+  const run = (id, target, reps, sets2) => { const session = { ...mkSession(6, sets2.map(x => ws(id, x[0], x[1], x[2] == null ? 8 : x[2], reps, { target, ...(x[2] == null ? { unconfirmed: true } : {}), ...(x[3] || {}) }))), phase: { id: 'build' } };
+    const r = applyProgression({ session, targets: { [id]: { ...target, stall: 0 } }, rules, plan, settings }), line = r.lines.find(l => l.exerciseId === id);
+    return { badge: nextBadge({ record: session, line, target: r.targets[id], plan, rules }), t: r.targets[id], line, session }; };
+  const three = (w, r, rpe) => [1, 2, 3].map(() => [w, r, rpe]);
+  const rdl = run('rdl', { weight: 200, reps: 6 }, [6, 8], three(200, 6));
+  check('his Dec 23 deadlift, 200 x 6 to 200 x 7: "Up +1 rep", not "Hold"', rdl.t.reps === 7 && rdl.badge.text === '↑ Up +1 rep' && rdl.badge.cls === 'up' && rdl.line.verdict === 'hold', [rdl.badge, rdl.t]);
+  const leg = run('leg_curl', { weight: 100, reps: 12 }, [8, 12], three(100, 12));
+  check('more weight reads "Up +5 lb"', leg.t.weight === 105 && leg.badge.text === '↑ Up +5 lb', [leg.badge, leg.t]);
+  const clean = run('power_clean', { weight: 165, reps: 2 }, [2, 2], [[165, 2, 8], [175, 2, 8], [185, 2, 9], [185, 2, 9]]);
+  check('his Dec 27 clean, 165 / 175 / 185 / 185 to 175: "Hold", never "Up -10"', clean.t.weight === 175 && clean.badge.text === '→ Hold' && clean.badge.cls === 'hold', [clean.badge, clean.t]);
+  const maxed = run('curl', { weight: 60, reps: 12 }, [10, 12], [[60, 12, 9], [60, 12, 9], [60, 12, 10]]);
+  check('the same numbers again still say "Hold"', maxed.t.weight === 60 && maxed.t.reps === 12 && maxed.badge.text === '→ Hold', [maxed.badge, maxed.t]);
+  const drop = nextBadge({ record: maxed.session, line: { exerciseId: 'curl', verdict: 'drop', next: { weight: 50, reps: 12 } }, target: { weight: 50, reps: 12 }, plan, rules });
+  check('a step back has its unit', drop.text === '↓ Drop -10 lb' && drop.cls === 'drop', drop);
+  const late = { ...rdl.session, catchUpInfo: { rdl: { hadDone: true } } };
+  check('sets made up from an earlier day leave the target as it is: "Hold"', nextBadge({ record: late, line: { exerciseId: 'rdl', verdict: 'hold', next: { weight: 200, reps: 7 } }, target: { weight: 200, reps: 7 }, plan, rules }).text === '→ Hold');
+  check('a set with no number yet does not break the page', nextBadge({ record: { ...rdl.session, sets: rdl.session.sets.map(x => ({ ...x, reps: null })) }, line: rdl.line, target: rdl.t, plan, rules }).text === '→ Hold');
+  check('nothing to say, no badge', nextBadge({ record: rdl.session, line: { exerciseId: 'rdl', verdict: 'none', next: {} }, target: {}, plan, rules }) === null);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
