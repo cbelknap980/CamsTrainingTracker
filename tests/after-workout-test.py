@@ -48,6 +48,12 @@ FITS = r"""() => { const out = []; const w = document.createTreeWalker(document.
   if (document.documentElement.scrollWidth > innerWidth + 1) out.push('page wider than the phone');
   return [...new Set(out)]; }"""
 
+# v1.41.2: each lift's badge on Review ("↑ Up +1 rep"), and the button the plan picked on the card after Save ("+1 rep")
+BADGES = "() => Object.fromEntries([...document.querySelectorAll('.review-card')].filter(c => c.querySelector('.verdict')).map(c => [c.querySelector('b').innerText, c.querySelector('.verdict').innerText]))"
+PICKED = "() => Object.fromEntries([...document.querySelectorAll('#next-part [data-next]')].filter(r => r.querySelector('[data-plan]')).map(r => [r.querySelector('.next-head b').textContent, r.querySelector('[data-plan]').dataset.label]))"
+def same_words(badges, picked):
+    return {k: (badges.get(k), v) for k, v in picked.items() if k in badges and badges[k] != ('→ Hold' if v == 'Hold' else f'↑ Up {v}')}
+
 with sync_playwright() as p:
     chrome = os.environ.get('CHROME_PATH') or next((c for c in ('/usr/bin/google-chrome', '/opt/pw-browsers/chromium') if os.path.exists(c)), None)
     b = p.chromium.launch(executable_path=chrome, args=['--no-sandbox'])
@@ -71,10 +77,14 @@ with sync_playwright() as p:
     check('... which is what the lifts below it do', 'counted as Hard' in squat and 'Up' in squat, squat)
     check('the jumps are listed with their box', 'Box jump, set 1' in note and note.count('36 in × 5') == 2 and '38 in × 5' in note, note[:700])
     check('PR tags fit their pill, no word is broken', pg.locator('.review-set .pr-badge').count() >= 3 and pg.evaluate(FITS) == [], (pg.locator('.review-set .pr-badge').count(), pg.evaluate(FITS)))
+    badges = pg.evaluate(BADGES)
+    check('a rep more at the same weight is "Up +1 rep", not "Hold" (v1.41.2)', badges.get('Rope pushdown') == '↑ Up +1 rep' and badges.get('Machine preacher curl') == '↑ Up +1 rep' and badges.get('Dumbbell row') == '↑ Up +5 lb' and badges.get('Push press') == '→ Hold', badges)
     shot(pg, 'review')
 
     print('Session done')
     pg.click('#save-session'); pg.wait_for_selector('#summary-done'); pg.wait_for_timeout(200)
+    picked = pg.evaluate(PICKED)
+    check('the card after Save says the same as Review did, lift by lift (v1.41.2)', len(picked) >= 8 and same_words(badges, picked) == {}, (len(picked), same_words(badges, picked)))
     sets = pg.inner_text('.sets-table')
     check('the Sets list has the box of each jump (it said "bw × 5")', sets.count('36 in × 5') == 2 and sets.count('38 in × 5') == 1 and 'bw' not in sets, sets[:300])
     check('a hold reads in seconds', re.search(r'Side plank\s+R1\s+\d+ s\b', sets), sets[-500:])
@@ -104,6 +114,8 @@ with sync_playwright() as p:
     note = pg.inner_text('#review-unchecked')
     check('it says an unrated set counts as Hard, and every lift below follows it: the squat goes up, no lift stands still for the week', 'counts as Hard' in note and 'every target stays the same' not in note and all('counted as Hard' in t for t in pg.locator('.review-card').all_inner_texts()) and 'Up +5' in pg.locator('.review-card', has_text='Back squat').inner_text(), (note[:300], pg.locator('.review-card .verdict').all_inner_texts()))
     check('nothing is cut off there either', pg.evaluate(FITS) == [], pg.evaluate(FITS)); shot(pg, 'week7')
+    badges = pg.evaluate(BADGES); pg.click('#save-session'); pg.wait_for_selector('#summary-done'); pg.wait_for_timeout(200); picked = pg.evaluate(PICKED)
+    check('into the heavier weeks Review and the card still agree', len(picked) >= 6 and same_words(badges, picked) == {}, (len(picked), same_words(badges, picked)))
     ctx.close(); b.close()
 check('no page errors', not errors, errors[:5])
 print(f'\n{len(fails)} FAILED' if fails else '\nAll after-workout tests passed')
