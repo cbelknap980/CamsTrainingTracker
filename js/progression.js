@@ -317,6 +317,16 @@ export function mainLiftNext(target, sets, o) {
     const up = !week2 && allDone && S.reps >= want && clean;
     const extra = up && weekly ? push : 0;
     const bigH = up ? bigStepFor(S.weight, want) : 0;
+    // v1.41.0 (weekly.rampedDay; Cameron, Dec 27: "I could probably go up in weight for front squat"): the first set at
+    // the weight asked and the rest heavier (160 x 5, 165 x 6, 165 x 5 on a 160 target) came out at 165, the same as a
+    // day that only met the target. With every planned set made at the target or over, all Solid or easier and one of
+    // the heavier sets rated by him, it steps up from the weight he worked at. Never a double step.
+    const rd = weekly && weekly.rampedDay && weekly.rampedDay.on ? weekly.rampedDay : null;
+    const over = rd && !up && !week2 && !S.missed ? sets.filter(s => usable(s) && s.weight >= W) : [];
+    if (over.length >= planned && over.every(s => s.reps >= want && (!okNum(s.rpe) || s.rpe <= maxRpe)) && over.some(s => s.weight >= S.weight && okNum(s.rpe) && !s.guessed)) {
+      cur.weight = stepUp(S.weight, inc); cur.reps = want; cur.stall = 0;
+      return out('up', 'ramped', { ...base, used: S.weight });
+    }
     if (up) { cur.weight = stepUp(S.weight, inc) + extra + bigH; cur.reps = weekly ? want : lo; } else { cur.weight = S.weight; cur.reps = weekly ? Math.min(S.reps, want) : Math.min(S.reps, hi); }
     cur.stall = 0;
     return out('up', up ? (weekly ? 'heavierWeekly' : 'heavierTop') : 'heavier', { ...base, ...(extra ? { pushed: extra } : {}), ...(bigH ? { big: bigH } : {}), ...(up && credited ? { credited: true } : {}) });
@@ -797,7 +807,7 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     if (unrated && lastRule && lastRule.beatPlan && !ex.timed) {
       const bounds = targetRepBounds(rules, ex, (planned.find(s => s.repRange) || {}).repRange || [0, Infinity], cur) || [0, Infinity];
       if (beatThePlan(judged, planned.length, cur, bounds)) {
-        judged = judged.map(s => (s.unconfirmed ? { ...s, unconfirmed: false } : s));
+        judged = judged.map(s => (s.unconfirmed ? { ...s, unconfirmed: false, guessed: true } : s));
         unrated = 0;
         beatNote = ' You beat the plan, so the sets you did not rate count at the effort the plan asked for.';
       }
@@ -859,6 +869,7 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     if (beatNote) lines[lines.length - 1].beat = true;
     if (unratedNote) lines[lines.length - 1].assumed = true;
     if (outcome.credited) lines[lines.length - 1].credited = true;
+    if (outcome.key === 'ramped') lines[lines.length - 1].ramped = true;
     // v1.28.5: count steps taken on no rating in a row; a rated session clears the count
     if (assumedStep && (outcome.weight !== target.weight || outcome.reps !== target.reps)) cur.assumed = (cur.assumed || 0) + 1;
     else if (!assumedStep) delete cur.assumed;
@@ -890,6 +901,7 @@ function lineFor(o, { name, detail, stall }) {
     case 'light': return { text: `${name}: ${detail}. Lighter week, same weight next time.`, reason: 'lighter week' };
     case 'unrated': return { text: `${name}: ${detail}. A set had no effort picked, so the target stays the same next time.`, reason: 'effort not rated' };
     case 'heavierTop': return { text: `${name}: ${detail}, heavier than the ${lb(o.W)} target with every set at ${o.hi}, Solid or easier. ${nextTime}`, reason: 'lifted more, every set at the top' };
+    case 'ramped': return { text: `${name}: ${detail}. Every set at the ${lb(o.W)} target or heavier, Solid or easier, so it goes up from the ${lb(o.used)} you worked at. ${nextTime}`, reason: 'lifted more, every set made' };
     case 'heavier': return { text: `${name}: ${detail}, heavier than the ${lb(o.W)} target. ${nextTime}`, reason: 'lifted more than the target' };
     case 'lighter': return { text: `${name}: ${detail}, lighter than the ${lb(o.W)} target or ended early. Same target next time${o.short ? '; if the next one is lighter too, it comes down to what you used' : ''}.`, reason: 'lighter day: target holds' };
     case 'notAll': return { text: `${name}: ${detail}, a set was skipped or done lighter. Same target next time.`, reason: 'a set was skipped or done lighter' };

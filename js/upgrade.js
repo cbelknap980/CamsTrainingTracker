@@ -5,7 +5,7 @@
 import { getTargets, setTargets, getRuns, putRun, getSessions, putSession, kvGet, kvSet, getSettings, getCheckins } from './store.js';
 import { APP_VERSION, getData, snapLoad, roundEst } from './data.js';
 import { settleRun } from './runs.js';
-import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunLift, rateSavedSet, applyNumberFix } from './sanity.js';
+import { rerunBeatPlan, rerunExtraRepCredit, rerunProgressBias, rerunRampedDay, rerunLift, rateSavedSet, applyNumberFix } from './sanity.js';
 import { epley } from './progression.js';
 import { stationSpec } from './engine.js';
 import { cutFromNotes } from './catchup.js';
@@ -277,7 +277,16 @@ export function upgrade1392({ targets, sessions, rules, plan, settings }) {
   return { targets: { ...targets, [N.exerciseId]: r.target }, zeroed: 1, runs: [], sessions: [r.record] };
 }
 
-const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }, { version: '1.39.1', run: upgrade1391 }, { version: '1.39.2', run: upgrade1392 }];
+/**
+ * v1.41.0 (Cameron, Dec 27 2026: "I could probably go up in weight for front squat"): the first set at the weight asked
+ * and the rest heavier, every set made at Solid or easier, steps up from the weight he worked at (rules rampedDay).
+ */
+export function upgrade1410({ targets, sessions, rules, plan, settings }) {
+  const r = rerunRampedDay({ sessions, targets, plan, rules, settings });
+  return { targets: r.targets, zeroed: r.lifts.length, runs: [], sessions: r.sessions };
+}
+
+const UPGRADES = [{ version: '1.18.1', run: upgrade1181 }, { version: '1.18.5', run: upgrade1185 }, { version: '1.18.10', run: upgrade11810 }, { version: '1.18.13', run: upgrade11813 }, { version: '1.21.0', run: upgrade1210 }, { version: '1.27.0', run: upgrade1270 }, { version: '1.28.2', run: upgrade1282 }, { version: '1.28.5', run: upgrade1285 }, { version: '1.29.0', run: upgrade1290 }, { version: '1.33.0', run: upgrade1330 }, { version: '1.37.0', run: upgrade1370 }, { version: '1.38.0', run: upgrade1380 }, { version: '1.39.1', run: upgrade1391 }, { version: '1.39.2', run: upgrade1392 }, { version: '1.41.0', run: upgrade1410 }];
 
 /**
  * Run each upgrade newer than the data on this device, once. Returns { zeroed, runs } (counts) when something ran,

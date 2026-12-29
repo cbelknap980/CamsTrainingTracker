@@ -10,7 +10,8 @@ import { sessionNumbers, volumeLine, drawShareCard, shareOrSave } from './share-
 import { icon } from './icons.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
 import { ownTargetFlagged } from './lift-goal.js';
-import { engineCard, engineSummary } from './engine-view.js';
+import { engineCard } from './engine-view.js';
+import { nextPart } from './next-view.js';
 import { leftOutItems } from './catchup.js';
 
 /** Build the (unsaved) session record from the Player's draft and run the engine without saving. */
@@ -344,14 +345,9 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
       el('div', { class: 'pr-val' }, [num(p.value, v => fmtWeight(Math.round(v * 2) / 2)), el('small', {}, ' lb')])
     ])))
   ]) : null;
-  const changes = el('div', { class: 'card' }, [
-    el('h2', {}, 'What changed for next time'),
-    record.whatChanged.length ? el('ul', { class: 'lines' }, record.whatChanged.map(l => el('li', {}, l.text))) : el('p', { class: 'muted' }, 'Nothing logged, nothing changed.'),
-    rateUnratedButton(record.sets, onRate)
-  ]);
-  // v1.29.0: each Engine station and its next target
-  const engLines = plan && rules ? engineSummary(record, plan, rules) : null;
-  if (engLines) changes.append(el('h3', { style: 'margin-top:12px' }, 'Engine'), engLines);
+  // v1.41.0 (Cameron, Dec 27: "at the end of workout summery it asks if we should keep or hold weight or reps"): what
+  // changed for next time is a question now, lift by lift and station by station, right under the numbers
+  const next = nextPart(record, { plan: plan || getData().plan, rules: rules || getData().rules, extra: rateUnratedButton(record.sets, onRate) });
   const e1 = Object.entries(record.e1rms || {});
   const bench = e1.length ? el('div', { class: 'card' }, [
     el('h2', {}, 'Estimated 1RM today'),
@@ -376,7 +372,7 @@ export function renderSummary(container, record, { onDone, onBackup, prev, rings
     saveImage,
     el('button', { class: 'btn ' + (syncOn ? 'ghost' : ''), onclick: onBackup }, 'Back up to Drive')
   ]);
-  container.append(stats, prs || '', actions, changes, bench || '', sets);
+  container.append(stats, next, prs || '', actions, bench || '', sets);
 }
 
 /**

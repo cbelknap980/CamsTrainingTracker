@@ -1582,3 +1582,28 @@ body:not(.in-session) .sets-table tr > :first-child { padding-left: 0; }
 body:not(.in-session) .sets-table tr > :last-child { padding-right: 0; }
 .sets-table .pr-badge { margin-left: 0; }
 .sets-table .rate-btn { padding: 4px 12px; }
+
+/* ---- v1.41.0: "Next time: go up or hold?" (next-view.js) ---- */
+.next-note { font-size: var(--t-small); margin: -2px 0 6px; }
+.next-row { padding: 4px 0 8px; border-top: 1px solid var(--line); }
+.next-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; padding: 0; background: none; border: 0; text-align: left; cursor: pointer; }
+.next-head b { font-size: 1rem; line-height: 1.25; }
+.next-head span { font-size: var(--t-small); text-align: right; }
+.segmented.next-opts { display: grid; width: 100%; border-radius: 14px; background: var(--surface-2); margin-top: 0; }
+.segmented.next-opts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 58px; padding: 6px 2px; border-radius: 11px; }
+.segmented.next-opts button b { font-size: 1rem; white-space: nowrap; color: var(--text); }
+.segmented.next-opts button span { font-size: var(--t-label); white-space: nowrap; }
+.segmented.next-opts button small { font-size: 0.66rem; line-height: 1; min-height: 0.66rem; color: var(--accent); font-weight: 700; }
+.segmented.next-opts button.on { background: var(--surface-3); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.next-why { font-size: var(--t-small); line-height: 1.4; margin: 6px 0 0; }
+.next-fold { border-top: 1px solid var(--line); }
+.next-fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
+.next-fold > summary::-webkit-details-marker { display: none; }
+.next-fold > summary span { margin-left: auto; font-size: var(--t-small); }
+.next-fold > summary::after { content: '›'; color: var(--muted); font-size: 1.2rem; transition: transform 0.15s; }
+.next-fold[open] > summary::after { transform: rotate(90deg); }
+.next-rest { border-top: 1px solid var(--line); padding-top: 10px; }
+.next-extra:empty { display: none; }
+.next-extra .btn { margin-top: 10px !important; }
+.pre-engine.wide { grid-template-columns: 1fr; }   /* the target is in the name, so the name gets the row */
+.ex-emom .ex-ahead { color: var(--good); }

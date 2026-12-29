@@ -56,8 +56,9 @@ with sync_playwright() as p:
     check('saved: the session keeps the target and flat count the squat had going in (rule 12)', rec['targetsBefore']['back_squat']['weight'] == 185 and rec['targetsBefore']['back_squat']['stall'] == 1, rec.get('targetsBefore'))
     t = target(page, 'back_squat')
     check('saved unrated: v1.28.5 counts it as Hard, the squat takes the small step: 190 x 5, count 0', t['weight'] == 190 and t['reps'] == 5 and t['stall'] == 0, t)
-    changes = page.locator('#view .card', has_text='What changed for next time')
-    check('summary: What changed says it counted as Hard, and offers to rate the set', 'counts as Hard' in changes.inner_text() and page.locator('#rate-unrated').count() == 1 and 'Rate the set the timer logged' in page.locator('#rate-unrated').inner_text(), changes.inner_text())
+    page.wait_for_selector('.next-row')
+    changes = page.locator('#next-part')   # v1.41.0: the question card
+    check('summary: the question says it counted as Hard, and offers to rate the set', 'ounted as Hard' in changes.inner_text() and page.locator('#rate-unrated').count() == 1 and 'Rate the set the timer logged' in page.locator('#rate-unrated').inner_text(), changes.inner_text())
     check('summary: the Sets table has a Rate button on that set only', page.locator('.rate-btn').count() == 1, page.locator('.rate-btn').count())
     changes.scroll_into_view_if_needed()
     page.screenshot(path=f'{SHOTS}/rate-summary.png')
@@ -75,6 +76,7 @@ with sync_playwright() as p:
     rec = session(page, 'ses_rate1')
     sq = [x for x in rec['sets'] if x['exerciseId'] == 'back_squat']
     check('the set is rated in the saved session, and its line says it was rated later', all(not x.get('unconfirmed') for x in sq) and sq[-1]['rpe'] == 8 and any('rated after saving' in l['text'] for l in rec['whatChanged']), [[x.get('rpe'), x.get('unconfirmed')] for x in sq])
+    page.wait_for_selector('[data-next="back_squat"]'); page.click('[data-next="back_squat"] .next-head'); page.wait_for_selector('.next-head[aria-expanded="true"]')   # v1.41.0: a tap on the name shows the whole line
     check('the summary is drawn again: no Rate left, the new line shown', page.locator('.rate-btn').count() == 0 and page.locator('#rate-unrated').count() == 0 and 'rated after saving' in page.locator('#view').inner_text(), page.locator('#view').inner_text()[-500:])
     page.click('#summary-done'); page.wait_for_selector('.card.accent h1')
 

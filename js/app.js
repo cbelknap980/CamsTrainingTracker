@@ -30,7 +30,8 @@ import { weekRings, ringsCard, proteinRing, coreRing, openVo2Sheet } from './rin
 import { renderNutritionTab, proteinHomeCard, proteinToday, refreshRemoteNote } from './nutrition-view.js';
 import { flaggedGroups, applyNumberFix, rateSavedSet, impossibleNumber } from './sanity.js';
 import { engineTargets } from './engine.js';
-import { engineCard, engineSummary } from './engine-view.js';
+import { engineCard } from './engine-view.js';
+import { nextPart } from './next-view.js';
 import { coreHomeCard, coreWeek, openCore } from './core-view.js';
 import { getCore, getCoreInProgress } from './store.js';
 
@@ -649,12 +650,13 @@ async function renderHome() {
   // machine to machine). Every lift's target shows on the start page of its workout instead.
   view.appendChild(mainLiftsCard(targets, settings, flags, allSessions));
 
+  // v1.41.0: the last workout's question, until the lifts come round again (a pick shows on the Main lifts card at once)
   const last = allSessions[0];
   if (last && last.whatChanged && last.whatChanged.length) {
-    view.appendChild(el('div', { class: 'card' }, [
-      el('h3', {}, `What changed after ${last.sessionName}, ${fmtDate(last.date)}`),
-      el('ul', { class: 'lines' }, last.whatChanged.map(l => el('li', {}, l.text)))
-    ]));
+    view.appendChild(nextPart(last, { plan: D.plan, rules: D.rules, canPick: canCount, from: `After ${last.sessionName}, ${fmtDate(last.date)}.`, onPick: async () => {
+      const card = document.getElementById('next-targets');
+      if (card) card.replaceWith(mainLiftsCard(await getTargets(), settings, flags, await getSessions()));
+    } }));
   }
 
   if (installCard && onComputer()) view.appendChild(installCard);
@@ -812,6 +814,7 @@ function rateSetSheet(record, index, { onSaved, onCancel } = {}) {
     const r = rateSavedSet({ sessions, targets, recordId: record.id, index, rpe, plan: D.plan, rules: D.rules, settings });
     await putSession(r.record);
     if (r.retargeted) await replaceTarget(st.exerciseId, r.target);
+    Object.assign(record, r.record);   // v1.41.0: the list behind the sheet opened the session from before the rating
     closeModal();
     const name = ex.name || st.name;
     const t = r.target || {};
@@ -975,7 +978,7 @@ async function previewSession(sessionRef, week) {
         const key = st.stationId || st.name.replace(/^Min \d+ of \d+:\s*/, '');
         const e = (b.stations = b.stations || []).find(x => x.key === key);
         if (e) e.rounds += 1;
-        else b.stations.push({ key, name: st.name.replace(/^Min \d+ of \d+:\s*/, ''), rounds: 1, test: !st.stationId && !st.setIndex });
+        else b.stations.push({ key, id: st.stationId, name: st.name.replace(/^Min \d+ of \d+:\s*/, ''), rounds: 1, test: !st.stationId && !st.setIndex });
         continue;
       }
       if (st.kind === 'set' && !st.ramp && st.exerciseId) {
@@ -1013,7 +1016,7 @@ async function previewSession(sessionRef, week) {
         return el('div', { class: 'pre-ex' }, [el('div', {}, [el('div', { class: 'pre-name' }, e.name), el('div', { class: 'pre-sub' }, sub)]), right]);
       });
       for (const e of b.stations || []) {
-        rows.push(el('div', { class: 'pre-ex pre-engine' }, [el('div', {}, [el('div', { class: 'pre-name' }, e.name), el('div', { class: 'pre-sub' }, e.test ? 'Benchmark' : `${e.rounds} ${e.rounds === 1 ? 'round' : 'rounds'}, one minute each`)]), el('div', { class: 'pre-fixed' }, e.test ? 'Timed' : 'Target')]));
+        rows.push(el('div', { class: `pre-ex pre-engine${e.test ? '' : ' wide'}` }, [el('div', {}, [el('div', { class: 'pre-name' }, e.name), el('div', { class: 'pre-sub' }, e.test ? 'Benchmark' : `${e.rounds} ${e.rounds === 1 ? 'round' : 'rounds'} of 1 min${engine[e.id] && engine[e.id].last ? ` · last ${engine[e.id].last}` : ''}`)]), e.test ? el('div', { class: 'pre-fixed' }, 'Timed') : null]));
       }
       const mark = /^[A-Z]$/.test(b.name) ? b.name : (b.type === 'warmup' ? 'W' : (b.type === 'stretch' ? 'S' : (b.type === 'finisher' || b.type === 'emom' ? 'F' : '+')));
       card.appendChild(el('div', { class: 'pre-block' }, [
@@ -1352,10 +1355,10 @@ function showSession(s) {
     el('h2', {}, `${s.sessionName} · ${fmtDate(s.date)}`),
     el('p', { class: 'muted' }, `Week ${s.week} · ${fmtMinutes(s.actualSeconds)} (plan ${fmtMinutes(s.plannedSeconds)})${pausedInGym(s) > 30 ? ` · ${fmtLong(gymSecondsOf(s))} in the gym` : ''}${s.trims && s.trims.length ? ' · ' + s.trims.join('; ') : ''}`),
     volume,
-    s.whatChanged && s.whatChanged.length ? el('div', {}, [el('h3', {}, 'What changed'), el('ul', { class: 'lines' }, s.whatChanged.map(l => el('li', {}, l.text))), rateUnratedButton(s.sets, onRate)]) : null,
-    // v1.29.0: the Engine, each station and its next target; logged or changed here too (the next targets follow it)
-    engineDone(s) ? el('div', { id: 'session-engine' }, [el('h3', { style: 'margin-top:12px' }, 'Engine'), engineSummary(s, D.plan, D.rules),
-      el('button', { class: 'btn small', id: 'engine-edit', style: 'margin-top:8px', onclick: () => editEngineSheet(s) }, s.engine.stations.some(e => e.result) ? 'Change the Engine' : 'Log the Engine')]) : null,
+    // v1.41.0: what changed is a question here too (next-view.js) until the lift comes round again; the Engine with it,
+    // logged or changed from here as before (v1.29.0)
+    (s.whatChanged && s.whatChanged.length) || engineDone(s) ? nextPart(s, { plan: D.plan, rules: D.rules, bare: true, canPick: getSync().then(cfg => !(cfg && cfg.role === 'viewer')), extra: el('div', { class: 'btn-row next-extra' }, [rateUnratedButton(s.sets, onRate),
+      engineDone(s) ? el('button', { class: 'btn small', id: 'engine-edit', onclick: () => editEngineSheet(s) }, s.engine.stations.some(e => e.result) ? 'Change the Engine' : 'Log the Engine') : null]) }) : null,
     el('h3', { style: 'margin-top:12px' }, 'Sets'),
     setsTable(s.sets, { onRate }),
     el('div', { class: 'btn-row', style: 'margin-top:12px' }, [
@@ -1384,6 +1387,7 @@ async function editEngineSheet(s) {
       el('button', { class: 'btn ghost', onclick: () => { closeModal(); showSession(s); } }, 'Cancel'),
       el('button', { class: 'btn primary', id: 'engine-save', onclick: async () => {
         await putSession(copy);
+        Object.assign(s, copy);
         closeModal();
         toast('Engine saved. Its next targets follow it.', 3500);
         showSession(copy);

@@ -115,7 +115,8 @@ with sync_playwright() as p:
     pg.click('#save-session'); pg.wait_for_selector('#summary-done', timeout=15000)
     t = store(pg, 'm.getTargets()')
     check('next time 40 in x 5', t['box_jump']['height'] == 40 and t['box_jump']['reps'] == 5, t.get('box_jump'))
-    check('Session done says it', 'Next time 40 in' in pg.inner_text('body'), pg.inner_text('body')[:900]); shot(pg, 'done', True)
+    pg.wait_for_selector('[data-next="box_jump"]')
+    check('Session done says it (v1.41.0: on the question card)', pg.text_content('[data-next="box_jump"] button.on').startswith('40 in'), pg.inner_text('body')[:900]); shot(pg, 'done', True)
     pg.click('#summary-done'); pg.wait_for_selector('#today-card')
     ctx.close()
 
@@ -135,7 +136,7 @@ with sync_playwright() as p:
     pg.wait_for_selector('#review-engine'); pg.wait_for_timeout(200)
     for st in ('bike', 'step_over', 'wall_ball'): pg.click(f'[data-station="{st}"] [data-choice="{"made" if st == "bike" else "spare"}"]'); pg.wait_for_timeout(60)
     eng = pg.inner_text('#review-engine')
-    check('Review: time to spare is 13 next, just made it stays at 11', eng.count('up to 13') == 2 and '11 cal again' in eng, eng); pg.query_selector('#review-engine').scroll_into_view_if_needed(); shot(pg, 'eng-review')
+    check('Review: time to spare is 13 next, at the same box and ball; just made it stays at 11', 'up to 20 in × 13' in eng and 'up to 20 lb × 13' in eng and '11 cal again' in eng, eng); pg.query_selector('#review-engine').scroll_into_view_if_needed(); shot(pg, 'eng-review')
     pg.click('#save-session'); pg.wait_for_selector('#summary-done', timeout=15000)
     ses = store(pg, 'm.getSessions()')
     mine = [x for x in ses if x['sessionId'] == 'lift2' and x['week'] == 8]
@@ -149,7 +150,7 @@ with sync_playwright() as p:
     for x in pg.query_selector_all('details:not([open]) > summary'): x.click()
     pg.wait_for_timeout(200)
     pg.get_by_text('Lift 2', exact=True).first.click(); pg.wait_for_timeout(300); plan = pg.inner_text('#view'); pg.get_by_text('Lift 3', exact=True).first.click(); pg.wait_for_timeout(300); plan += pg.inner_text('#view')
-    check('the plan shows the jumps in inches and the ski stations', 'Box jump' in plan and '36 in' in plan and 'Box step-overs × 12' in plan and 'Wall balls × 12' in plan, plan[:500])
+    check('the plan shows the jumps in inches and the ski stations', 'Box jump' in plan and '36 in' in plan and 'Box step-overs, 20 in × 12' in plan and 'Wall balls, 20 lb × 12' in plan, plan[:500])
     shot(pg, 'plan', True)
     row = pg.evaluate("""() => { const r = [...document.querySelectorAll('.ex-row, .ex, button, [data-ex]')].find(x => /Box jump/.test(x.innerText) && x.innerText.length < 80); if (!r) return false; r.click(); return true; }"""); pg.wait_for_timeout(400)
     check('its own page opens', row); shot(pg, 'jump-page', True)

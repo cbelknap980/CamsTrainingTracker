@@ -1,11 +1,11 @@
-// engine-view.js - v1.29.0: the Engine on the Review screen, on Session done and on a saved session in Progress.
+// engine-view.js - v1.29.0: the Engine on the Review screen and on a saved session in Progress.
 // One block per station: its target, the bell or sled load he used, and one tap for how it went (Time to spare, Just
 // made it, Missed some with the number each round). The numbers are checked like a set's (engine.js
 // engineNumberCheck): one that can't be right is refused, one that looks wrong is flagged and does not move a target
 // until he says it is right. The next target is shown under each station as he answers.
 
 import { el } from './ui.js';
-import { stationSpec, stationLabel, targetText, countOf, unitOf, hasWeight, fill, engineNumberCheck, nextFromEntry, nextWeekOfStation, emomMinutesFor, engineBlock, engineLines, counts, decides, assumable } from './engine.js';
+import { stationSpec, stationLabel, targetText, countOf, unitOf, loadKey, fill, engineNumberCheck, nextFromEntry, nextWeekOfStation, emomMinutesFor, engineBlock, counts, decides, assumable } from './engine.js';
 
 const CHOICES = [
   { key: 'spare', label: 'Time to spare', hint: '10 s+ left', cls: 'effort-easy' },
@@ -41,7 +41,8 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
     card.appendChild(el('p', { class: 'muted eng-help', style: 'margin:6px 0 4px' }, 'One tap a station. Time to spare moves it up, Just made it keeps it, Missed some takes each round’s number. Left blank with every round done, it takes the smallest step up.'));
     for (const entry of stations) card.appendChild(stationBlock(entry));
   };
-  const changed = () => { paint(); if (onChange) onChange(); };
+  // v1.41.0: a new answer or number asks the plan again, so his earlier pick for the station (next-choice.js) goes
+  const changed = entry => { if (entry) delete entry.pick; paint(); if (onChange) onChange(); };
 
   function stationBlock(entry) {
     const spec = stationSpec(plan, entry.id);
@@ -53,18 +54,20 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
       el('span', { class: 'muted' }, `${entry.rounds} ${entry.rounds === 1 ? 'round' : 'rounds'}${entry.planned > entry.rounds ? ` of ${entry.planned}` : ''}`)
     ]));
     const refused = el('div', { class: 'num-flag eng-refused', role: 'alert', hidden: true });
-    if (hasWeight(spec)) {
-      const w = entry.weight != null ? entry.weight : target.weight;
-      const input = el('input', { type: 'number', step: '5', inputmode: 'numeric', value: w == null ? '' : w, 'aria-label': `${spec.name} weight`, class: 'eng-weight-in',
+    const load = loadKey(spec);   // v1.41.0: 'weight' (bell, sled) or 'size' (box, wall ball)
+    if (load) {
+      const w = entry[load] != null ? entry[load] : target[load];
+      const isBox = load === 'size' && spec.size.kind === 'box', unit = isBox ? 'in' : 'lb';
+      const input = el('input', { type: 'number', step: load === 'size' ? '1' : '5', inputmode: 'numeric', value: w == null ? '' : w, 'aria-label': `${spec.name} ${load === 'size' ? (isBox ? 'box height' : 'ball weight') : 'weight'}`, class: 'eng-weight-in',
         onchange: e => {
           const v = e.target.value === '' ? null : Number(e.target.value);
           const c = engineNumberCheck(spec, target, v, { rules, weight: true });
-          if (c && c.refuse) { refused.textContent = `${c.refuse}. Kept ${w} lb.`; refused.hidden = false; e.target.value = w == null ? '' : w; return; }
-          entry.weight = v;
+          if (c && c.refuse) { refused.textContent = `${c.refuse}. Kept ${w} ${unit}.`; refused.hidden = false; e.target.value = w == null ? '' : w; return; }
+          entry[load] = v;
           setFlag(entry, spec, target, rules);
-          changed();
+          changed(entry);
         } });
-      box.appendChild(el('div', { class: 'field eng-weight' }, [el('label', {}, spec.measure === 'kb' ? 'Bell you used (lb)' : 'Plates on the sled (lb)'), input]));
+      box.appendChild(el('div', { class: 'field eng-weight' }, [el('label', {}, load === 'size' ? (isBox ? 'Box you used (in)' : 'Ball you used (lb)') : (spec.measure === 'kb' ? 'Bell you used (lb)' : 'Plates on the sled (lb)')), input]));
     }
     box.appendChild(el('div', { class: 'effort-chips eng-choices' }, CHOICES.map(c => el('button', {
       type: 'button', class: `effort-chip ${c.cls}${entry.result === c.key ? ' on' : ''}`, 'data-choice': c.key,
@@ -73,7 +76,7 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
         if (entry.result === 'missed' && !(entry.values && entry.values.length === entry.rounds)) entry.values = Array.from({ length: entry.rounds }, (_, i) => (entry.values && entry.values[i] != null ? entry.values[i] : need));
         delete entry.from;
         setFlag(entry, spec, target, rules);
-        changed();
+        changed(entry);
       }
     }, [el('span', { class: 'ec-label' }, c.label), el('span', { class: 'ec-hint' }, c.hint)]))));
     if (entry.result === 'missed') {
@@ -86,7 +89,7 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
             if (c && c.refuse) { refused.textContent = `Round ${i + 1}: ${c.refuse}. Kept ${v == null ? 'it blank' : v}.`; refused.hidden = false; e.target.value = v == null ? '' : v; return; }
             entry.values[i] = nv;
             setFlag(entry, spec, target, rules);
-            changed();
+            changed(entry);
           } })]));
       });
       box.appendChild(el('div', { class: 'eng-rounds-wrap' }, [el('div', { class: 'muted', style: 'font-size:var(--t-small)' }, `${unitOf(spec) === 'cal' ? 'Calories' : (unitOf(spec) === 'lengths' ? 'Lengths' : 'Reps')} each round (target ${need})`), row]));
@@ -94,7 +97,7 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
     box.appendChild(refused);
     if (entry.flag && !entry.numberOk) {
       box.appendChild(el('div', { class: 'num-flag eng-flag' }, [el('b', {}, 'Check this number. '), `${entry.flag}. It won't move your target until you say it's right.`,
-        el('button', { type: 'button', class: 'btn small', style: 'margin-top:8px', 'data-number-ok': entry.id, onclick: () => { entry.numberOk = true; changed(); } }, "It's right")]));
+        el('button', { type: 'button', class: 'btn small', style: 'margin-top:8px', 'data-number-ok': entry.id, onclick: () => { entry.numberOk = true; changed(entry); } }, "It's right")]));
     }
     const n = nextPreview(entry, engine, plan, rules, week);
     if (n) {
@@ -111,16 +114,10 @@ export function engineCard(engine, { plan, rules, onChange, week, title = 'Engin
 /** A number on the station that looks wrong (the weight or any round), kept on the entry until he says it is right. */
 function setFlag(entry, spec, target, rules) {
   const flags = [];
-  if (hasWeight(spec) && entry.weight != null) { const c = engineNumberCheck(spec, target, entry.weight, { weight: true, rules }); if (c && c.flag) flags.push(c.flag); }
+  const load = loadKey(spec);
+  if (load && entry[load] != null) { const c = engineNumberCheck(spec, target, entry[load], { weight: true, rules }); if (c && c.flag) flags.push(c.flag); }
   if (entry.result === 'missed') for (const v of entry.values || []) { const c = engineNumberCheck(spec, target, v, { rules }); if (c && c.flag) { flags.push(c.flag); break; } }
   const text = flags.join('; ') || null;
   if (text !== (entry.flag || null)) { entry.flag = text; delete entry.numberOk; }
   if (!text) { delete entry.flag; delete entry.numberOk; }
-}
-
-/** Read-only lines for Session done and the saved session (engine.js engineLines). */
-export function engineSummary(record, plan, rules) {
-  const lines = engineLines(record, plan, rules);
-  if (!lines.length) return null;
-  return el('ul', { class: 'lines', id: 'engine-lines' }, lines.map(l => el('li', {}, l.text)));
 }

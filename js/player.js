@@ -94,6 +94,7 @@ export function speakable(name) {
     .replace(/\s+x(\d+)\b/g, ', $1 times')
     .replace(/\s+x\s(\d+)\b/g, ', $1 reps')
     .replace(/\s*×\s*(\d+)\b/g, ', $1 reps')        // v1.29.0: "Kettlebell swings, 35 lb × 12"
+    .replace(/(\d) in(?=,|$)/g, '$1 inches')          // v1.41.0: "Box step-overs, 20 in × 13"
     .replace(/\blb\b/g, 'pounds')
     .replace(/(\d+)\s*-\s*(\d+)/g, '$1 to $2')
     .replace(/\bcal\b/g, 'calories')
