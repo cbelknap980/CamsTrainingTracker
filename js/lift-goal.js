@@ -6,7 +6,7 @@
 
 import { epley, goalMax, incrementFor, isExcluded, weeklyFor, bodyweightOf, effectiveTarget, targetRepBounds, holdSecondsFor } from './progression.js';
 import { numberFlag, impossibleNumber } from './sanity.js';
-import { fmtWeight, dumbbellOk, snapLoad, weekNumber, parseISODate, roundEst } from './data.js';
+import { fmtWeight, dumbbellOk, snapLoad, weekNumber, parseISODate, roundEst, heightOf } from './data.js';
 import { buildTimeline } from './builder.js';
 import { learnPacing } from './pacing.js';
 import { engineTargets } from './engine.js';
@@ -249,7 +249,7 @@ export function weekReaching(p, c, max) {
 /**
  * v1.33.0: what the last logged session of a lift asked (its first work set's target) against what next time asks:
  * { dir: 'up' | 'same' | 'down', text } ("↑ 5 lb from last week", "Same as last week"), or null before the first one.
- * Weight first; at the same weight the reps (or a hold's seconds) decide.
+ * Weight first; at the same weight the reps (or a hold's seconds) decide. A box jump goes by its height.
  */
 export function vsLast(data, it, b, t, phaseId, week) {
   const { plan, sessions } = data;
@@ -270,6 +270,12 @@ export function vsLast(data, it, b, t, phaseId, week) {
   const modes = [...count].filter(([, c]) => c === top).map(([w]) => w);
   const used = modes.length === 1 ? modes[0] : (modes.includes(st.target.weight) ? st.target.weight : (modes.length ? Math.min(...modes) : null));
   const was = { ...st.target, weight: used != null ? used : st.target.weight };
+  // v1.41.3: a box jump goes by its height, last time's last set against the next box (as builder.js lastWeekLine)
+  const jumps = ex.height ? last.sets.filter(z => z.exerciseId === it.exercise && !z.ramp && z.done && !z.skipped && z.height != null) : [];
+  if (jumps.length) {
+    const a = heightOf(ex, t), z = jumps[jumps.length - 1].height;
+    return a === z ? say('same') : say(a > z ? 'up' : 'down', `${fmtWeight(Math.abs(a - z))} in`);
+  }
   if (n.hold != null || ex.timed) {
     const a = n.hold, z = was.reps;
     if (a == null || z == null) return null;

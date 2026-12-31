@@ -12,6 +12,7 @@ import { numberFlag, impossibleNumber } from './sanity.js';
 import { ownTargetFlagged } from './lift-goal.js';
 import { engineCard } from './engine-view.js';
 import { nextPart } from './next-view.js';
+import { planStep } from './next-choice.js';
 import { leftOutItems } from './catchup.js';
 
 /** Build the (unsaved) session record from the Player's draft and run the engine without saving. */
@@ -123,6 +124,24 @@ export const VERDICT = {
 };
 
 /**
+ * v1.41.2: a lift's badge on Review. "Hold" is only for the same numbers again, as on the card after Save: a rep more at
+ * the same weight said "Hold" too, and the clean's middle weight "Up -10" against its heaviest double. target: the
+ * lift's next target. Returns { text, cls }, or null for a lift with nothing to say.
+ */
+export function nextBadge({ record, line, target, plan, rules }) {
+  const v = VERDICT[line.verdict] || VERDICT.none;
+  if (!v.label) return null;
+  const step = ['up', 'hold'].includes(line.verdict) ? planStep({ record, exerciseId: line.exerciseId, P: target, plan, rules }) : null;
+  if (step) {
+    const w = step.dir > 0 ? VERDICT.up : VERDICT.hold;
+    return { text: `${w.arrow} ${w.label}${step.dir > 0 ? ` ${step.label}` : ''}`, cls: w.cls };
+  }
+  const used = record.sets.filter(x => x.exerciseId === line.exerciseId && x.done && x.weight != null && !x.baseline).slice(-1)[0];
+  const delta = line.verdict !== 'hold' && used && line.next && line.next.weight != null ? line.next.weight - used.weight : 0;
+  return { text: `${v.arrow} ${v.label}${delta ? ` ${delta > 0 ? '+' : ''}${fmtWeight(delta)} lb` : ''}`, cls: v.cls };
+}
+
+/**
  * End-of-session Review (v1.3): every exercise with its sets (tap to edit), the engine's verdict and reason,
  * and the next weight/reps as editable fields. Save runs the engine on the edited sets and applies overrides.
  */
@@ -210,16 +229,14 @@ export async function renderReview(container, draft, ctx, { onSave, onCancel, on
       const sets = groups[id];
       const ex = plan.exercises[id];
       const line = result.lines.find(l => l.exerciseId === id) || { verdict: 'none', reason: '', next: { weight: null, reps: null } };
-      const v = VERDICT[line.verdict] || VERDICT.none;
+      const badge = nextBadge({ record, line, target: result.targets[id], plan, rules });
       const ov = overrides[id];
       const nextW = ov && ov.weight != null ? ov.weight : line.next.weight;
       const nextR = ov && ov.reps != null ? ov.reps : line.next.reps;
-      const curW = sets.find(x => x.done && x.weight != null && !x.baseline) ? sets.filter(x => x.done && x.weight != null && !x.baseline).slice(-1)[0].weight : null;
-      const delta = curW != null && nextW != null ? nextW - curW : null;
       const card = el('div', { class: 'card review-card' });
       card.appendChild(el('div', { class: 'row' }, [
         el('div', {}, [el('b', {}, ex ? ex.name : (sets[0].name || id)), el('div', { class: 'muted', style: 'font-size:var(--t-small)' }, line.reason || '')]),
-        v.label ? el('span', { class: 'verdict ' + (ov ? 'you' : v.cls) }, ov ? '✎ set by you' : `${v.arrow} ${v.label}${delta != null && delta !== 0 ? ` ${delta > 0 ? '+' : ''}${fmtWeight(delta)}` : ''}`) : null
+        badge ? el('span', { class: 'verdict ' + (ov ? 'you' : badge.cls) }, ov ? '✎ set by you' : badge.text) : null
       ]));
       const rows = sets.map((st, i) => el('div', { class: 'review-set' + (st.skipped ? ' skipped' : '') + (setIssue(st, ex) || (st.done && numberFlag(st, ex, rules)) ? ' flag' : ''), onclick: () => editSet(st, ex) }, [
         el('span', { class: 'muted' }, st.baseline ? 'Base' : (st.retest ? 'Test' : (st.round ? `R${st.round}` : `${st.setIndex || i + 1}`))),

@@ -97,7 +97,8 @@ export function runSummary(runs, settings, rules) {
   const longest = counted.reduce((best, r) => (r.distance && (!best || r.distance > best.distance) ? r : best), null);
   const paced = counted.filter(r => r.distance && r.minutes).sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const latest = paced.length ? paced[paced.length - 1] : null;
-  return { count: list.length, miles, minutes, longest, latestPace: latest ? { date: latest.date, pace: latest.pace || paceOf(latest.distance, latest.minutes) } : null, weeks: weeklyMiles(list, settings, rules, WEEKS) };
+  // v1.41.1: count goes with the miles, so a bike ride or a ski day is not one of the runs (as the Runs tab counts them)
+  return { count: counted.length, miles, minutes, longest, latestPace: latest ? { date: latest.date, pace: latest.pace || paceOf(latest.distance, latest.minutes) } : null, weeks: weeklyMiles(list, settings, rules, WEEKS) };
 }
 
 /** Work sets completed in each week of the block (ramp-ups and skipped sets do not count). */
@@ -366,8 +367,9 @@ function statusCard(a, plan, runs, ra, rs) {
     ...runRows.map(row)
   ]);
   const missedRuns = runRows.length && ra.missed ? `${ra.missed} planned ${ra.missed === 1 ? 'run' : 'runs'} missed` : '';
-  const runText = runs.length
-    ? ` · ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}${miles ? ', ' + miles + ' mi' : ''}${missedRuns ? ', ' + missedRuns : ''}`
+  const count = rs ? rs.count : 0;
+  const runText = count
+    ? ` · ${count} ${count === 1 ? 'run' : 'runs'}${miles ? ', ' + miles + ' mi' : ''}${missedRuns ? ', ' + missedRuns : ''}`
     : (missedRuns ? ` · ${missedRuns}` : '');
   return el('div', { class: 'card', id: 'progress-status' }, [
     el('h3', {}, 'Where you are'),

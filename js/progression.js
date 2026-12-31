@@ -823,7 +823,7 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
       if ((cur.assumed || 0) < (bias.unratedInARow || Infinity)) {
         judged = judged.map(s => (s.unconfirmed ? { ...s, unconfirmed: false, rpe: bias.unratedAs } : s));
         unrated = 0; assumedStep = true;
-        unratedNote = ' The last set had no effort picked, so it counts as Hard (1 left): the smaller step.';
+        unratedNote = ' The last set had no effort picked, so it counts as Hard (1 left)';
       } else assumedCap = true;
     }
     // v1.18.15 (audit Nov 25, approved by Cameron: his curl held at 50 after 60 x 10 on every set): with the last set
@@ -865,6 +865,8 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     // R4 rule 13: the v1.19 all-out check goes here, on `outcome`, after these rules and before the target is written.
 
     const text = lineFor(outcome, { name, detail, stall: stallRules });
+    // v1.41.1: "the smaller step" only when it took one (a push press that held at 120 x 5 said it too)
+    if (unratedNote) unratedNote += outcome.weight !== target.weight || outcome.reps !== target.reps ? ': the smaller step.' : '.';
     say(`${text.text}${beatNote}${unratedNote}${heavyNote}`, outcome.verdict, beatNote ? `you beat the plan: ${text.reason}` : (unratedNote ? `not rated, counted as Hard: ${text.reason}` : text.reason));
     if (beatNote) lines[lines.length - 1].beat = true;
     if (unratedNote) lines[lines.length - 1].assumed = true;

@@ -130,6 +130,16 @@ try:
                 heads = [h.replace('\n', ' ') for h in pg.locator('.pre-head').all_inner_texts()]
                 check('... and Block B is listed once', sum('Block B' in h for h in heads) == 1, heads)
                 rows.first.scroll_into_view_if_needed(); shot(pg, 'week12-tests')
+            if week == 12:   # v1.41.1: the retest set was counted in with the sets after it ("5 sets × 5", "Leave 1-2")
+                subs = {r.locator('.pre-name').inner_text(): r.locator('.pre-sub').inner_text() for r in pg.locator('.pre-ex').all() if r.locator('.pre-sub').count()}
+                want = {'lift1': {'Back squat': 'top set of 5, then 3 sets × 4-6 · Leave 2-3 in the tank'},
+                        'lift2': {'Strict press': 'top set of 5, then 4 sets × 4-6 · Leave 2-3 in the tank', 'Weighted pull-up': 'top set of 5, then 4 sets × 4-6 · Leave 2-3 in the tank'},
+                        'lift3': {'Power clean': '4 sets × 2', 'Front squat': 'top set of 5, then 3 sets × 5-6 · Leave 2-3 in the tank', 'Push press': 'top set of 5, then 3 sets × 3-5 · Leave 2-3 in the tank'}}[sid]
+                check(f'week 12 {NAMES[sid]}: the start page says the top set, then the sets after it', all(v in subs.get(k, '') for k, v in want.items()) and sum('top set' in x for x in subs.values()) == sum('top set' in x for x in want.values()), subs)
+                check('... on the phone\'s width', pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+                if sid == 'lift2': pg.locator('.pre-ex').first.scroll_into_view_if_needed(); shot(pg, 'week12-top-set')
+            elif sid == 'lift1':
+                check(f'week {week}: no top set on an ordinary day', 'top set' not in pg.locator('#view').inner_text())
             ctx.close()
             done.append(lift(sid, iso, week))
         check(f'week {week}: Plan, Home and the start page agree on every lift', all(a == b == c and w for _, a, b, c, w in seen), seen)

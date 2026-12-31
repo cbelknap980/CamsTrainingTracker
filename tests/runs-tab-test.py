@@ -256,6 +256,22 @@ try:
     check('page fits the phone width', pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
     ctx.close()
 
+    # v1.41.1 (daily check, Dec 28): Progress said "19.6 mi in 8 runs" and Runs "19.6 mi over 6 runs"; two were bike rides
+    print('Monday Dec 28 (week 7): bike rides are not runs')
+    B6 = {**B1, 'id': 'garmin-8', 'garminId': '8', 'date': '2026-12-21', 'startTime': '16:06', 'minutes': 70.07, 'hr': 134, 'week': 6}
+    ctx, pg = open_at(browser, '2026-12-28T09:00:00-07:00', errors, [R1, R2, R3, B1, L4, B6], garmin=OK_GARMIN)
+    heads = [h.replace('\n', ' ') for h in pg.locator('#runs-list .rl-head').all_inner_texts()]
+    check('a week\'s head counts the runs behind its miles, and a week with only a ride counts none', len(heads) == 4 and 'run' not in heads[0] and 'Week 6' in heads[0] and '4 mi · 1 run' in heads[1] and '3.4 mi · 1 run' in heads[2] and '6.3 mi · 2 runs' in heads[3], heads)
+    check('the rides keep their rows', pg.locator('.run-item[data-id="garmin-5"]').count() == 1 and pg.locator('.run-item[data-id="garmin-8"]').count() == 1)
+    foot = txt(pg, '#runs-miles .card-foot')
+    LIFT = {'id': 's-1', 'sessionId': 'lift1', 'sessionName': 'Lift 1: Legs', 'week': 6, 'date': '2026-12-23', 'startedAt': '2026-12-23T18:00:00Z', 'endedAt': '2026-12-23T19:00:00Z', 'status': 'complete', 'trims': [], 'whatChanged': [], 'prs': [],
+            'sets': [{'exerciseId': 'back_squat', 'name': 'Back squat', 'setIndex': 1, 'weight': 205, 'reps': 5, 'rpe': 8, 'done': True, 'skipped': False}]}
+    pg.evaluate("b => import('./js/store.js').then(m => m.importAll(b))", {**data([R1, R2, R3, B1, L4, B6]), 'sessions': [LIFT]}); pg.reload(); pg.wait_for_timeout(700)
+    pg.click('#tabs button[data-view="progress"]'); pg.wait_for_selector('#progress-status')
+    line = pg.locator('#progress-status p.muted').inner_text(); fold = txt(pg, '#run-folds [data-fold="run:miles"] .fold-head')
+    check('Runs and Progress say the same: 13.7 mi, 4 runs', foot.startswith('13.7 mi over 4 runs') and '4 runs, 13.7 mi' in line and '13.7 mi in 4 runs so far' in fold, [foot, line, fold])
+    ctx.close()
+
     print('Monday Dec 14 (week 5): his Dec 13 intervals on the watch, rated Easy (v1.33.0)')
     I13 = {'id': 'garmin-7', 'garminId': '7', 'date': '2026-12-13', 'startTime': '11:20', 'type': 'Intervals', 'planId': 'run1', 'typeLocked': True, 'distance': 2.76, 'minutes': 27.28, 'hr': 163, 'maxHr': 186, 'week': 4, 'source': 'garmin',
            'fastReps': 5, 'fastSeconds': 600, 'fastPace': 7.413, 'feel': 'easy'}
