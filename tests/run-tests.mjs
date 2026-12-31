@@ -3706,5 +3706,18 @@ console.log('\nv1.41.2: the badge on Review says what the card after Save says')
   check('nothing to say, no badge', nextBadge({ record: rdl.session, line: { exerciseId: 'rdl', verdict: 'none', next: {} }, target: {}, plan, rules }) === null);
 }
 
+console.log('\nv1.41.3: the last-week line on the Plan tab reads a box jump by its height');
+{
+  const s3 = plan.sessions.find(x => x.id === 'lift3');
+  const blk = s3.blocks.find(b => (b.items || []).some(i => i.exercise === 'box_jump')), it = blk.items.find(i => i.exercise === 'box_jump');
+  const jumps = hs => [{ id: 'w6', sessionId: 'lift3', week: 6, date: '2026-12-27', startedAt: '2026-12-27T17:00', sets: hs.map((h, k) => ({ exerciseId: 'box_jump', setIndex: k + 1, weight: null, reps: 5, height: h, done: true, target: { weight: null, reps: 5, height: 36 } })) }];
+  const line = (hs, next, week = 7) => vsLast({ plan, rules, settings, sessions: jumps(hs) }, it, blk, { weight: null, reps: 5, height: next }, 'build', week);
+  check('his Dec 27 jumps, 36 in to 38: "↑ 2 in from last week", not "Same as last week"', line([36, 36, 36], 38).text === '↑ 2 in from last week' && line([36, 36, 36], 38).dir === 'up', line([36, 36, 36], 38));
+  check('the same box says so', line([36, 36, 36], 36).text === 'Same as last week', line([36, 36, 36], 36));
+  check('a lower box reads as a step down, against the last set jumped', line([36, 38, 38], 36).text === '↓ 2 in from last week', line([36, 38, 38], 36));
+  const set = { target: { weight: null, reps: 5, height: 38 } }, inWorkout = lastWeekLine(lastResults(jumps([36, 36, 36])).box_jump, set, 7);
+  check('the Plan tab and the workout screen say the same', inWorkout.dir === 'up' && inWorkout.change === '2 in', inWorkout);
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);
