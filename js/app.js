@@ -1638,6 +1638,8 @@ async function renderSettings() {
     pacingSettings(s, learned),
     toggle('Notify when a rest ends while in another app', 'cues.notify', s.cues.notify !== false),
     ('Notification' in window && Notification.permission === 'denied') ? el('p', { class: 'muted', style: 'margin:4px 0 0' }, 'Notifications are blocked for this site in Android settings; allow them there to get the rest-end alert.') : null,
+    toggle('Keep the sounds on when the phone is locked or in another app', 'cues.background', s.cues.background !== false),
+    el('div', { class: 'set-note' }, 'Starting a workout then pauses music from other apps. If you start the music again, it wins: the phone may only show a notification when a set or rest ends.'),
     toggle('Keep the screen on during a session', 'keepScreenOn', s.keepScreenOn !== false),
     el('div', { style: 'height:10px' }),
     el('div', { class: 'grid2' }, [numField('Bodyweight (lb)', 'bodyweightLb', 0.5), numField('Transition (s)', 'transitionSeconds', 5)]),

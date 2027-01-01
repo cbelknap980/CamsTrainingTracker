@@ -3,7 +3,7 @@
   "units": "lb",
   "bodyweightLb": 165,
   "proteinGoalG": 160,
-  "cues": { "vibrate": true, "beep": true, "loud": true, "warningTick": true, "notify": true, "voice": true },
+  "cues": { "vibrate": true, "beep": true, "loud": true, "warningTick": true, "notify": true, "voice": true, "background": true },
   "autoAdvance": true,
   "adaptTiming": true,
   "confirmSetup": true,

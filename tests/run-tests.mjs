@@ -3674,5 +3674,41 @@ console.log('\nv1.41.0: go up or hold after a workout, and the Engine sizes');
   check('the road to week 11 on the Plan tab', aheadText(over, road) === 'up to 20 in × 14 in week 8, 20 in × 17 by week 11' && aheadText(over, road.slice(-1)) === '', aheadText(over, road));
 }
 
+// ---- v1.42.0 (Cameron, Dec 31): "Standing calf raise only goes up by 15lbs increments had to do 120lbs today" and "sound
+// doesnt seem to he working when im on a different tab or locked my screen - fix" ----
+console.log('\nv1.42.0: the calf raise in 15s, and the sound that keeps the beeps going unseen');
+{
+  const C = 'calf_raise', ex = plan.exercises[C];
+  const day = (weight, reps, rpe) => ({ id: 's', sessionId: 'lift3', week: 7, phase: { id: 'build' }, date: '2026-12-27', startedAt: '2026-12-28T00:00:00Z', endedAt: '2026-12-28T01:00:00Z', actualSeconds: 3600,
+    sets: [1, 2, 3].map(k => ({ exerciseId: C, name: ex.name, setIndex: k, done: true, weight, reps, rpe, target: { weight, reps }, repRange: [10, 15] })) });
+  const next = (weight, reps, rpe) => applyProgression({ session: day(weight, reps, rpe), targets: { [C]: { weight, reps } }, rules, plan, settings }).targets[C];
+  check('it steps by 15: 105, 120, 135, never 110 or 125', incrementFor(rules, C, ex) === 15 && [105, 110, 115, 120, 125, 130, 135].map(w => snapLoad(rules, ex, w)).join() === '105,105,120,120,120,135,135');
+  let t = next(105, 15, 9);
+  check('105 x 15 on every set asks 120 x 9 (it asked 110 x 10)', t.weight === 120 && t.reps === 9, t);
+  t = next(120, 10, 9);
+  check('120 x 10, Hard: a rep more, same weight', t.weight === 120 && t.reps === 11, t);
+  t = next(120, 15, 9);
+  check('120 x 15: on to 135 x 10', t.weight === 135 && t.reps === 10, t);
+  const typed = w => checkTarget({ rules, plan, settings, exerciseId: C, current: { weight: 120, reps: 11 }, weight: w, reps: 11, range: [10, 15] });
+  check('a next target typed as 125 is stopped and says 120 or 135', typed(125).level === 'block' && /15 lb steps at your gym: 120 or 135 lb/.test(typed(125).text) && typed(120).level !== 'block', typed(125));
+
+  const { quietWav, keepSound } = await import('../js/keep-sound.js');
+  const v = new DataView(quietWav()), n = v.getUint32(40, true) / 2, rate = v.getUint32(24, true);
+  let sum = 0, peak = 0; for (let i = 0; i < n; i++) { const x = v.getInt16(44 + i * 2, true) / 32768; sum += x * x; peak = Math.max(peak, Math.abs(x)); }
+  const db = 20 * Math.log10(Math.sqrt(sum / n));
+  check('the clip is over 5 s, above the -72 dB Chrome calls silence and far under hearing', n / rate === 10 && db > -62 && db < -58 && peak < 0.002, [n / rate, db, peak]);
+  check('it holds whole waves, so the loop has no click', Number.isInteger(n / rate * 40) && v.getInt16(44, true) === 0);
+  // a stand-in speaker: what is playing after each step
+  const node = () => ({ frequency: {}, gain: {}, connect() {}, disconnect() {}, start() { playing += 1; }, stop() { playing -= 1; } });
+  let playing = 0, resumed = 0, onState = null;
+  const ctx = { state: 'running', destination: {}, createOscillator: node, createGain: node, addEventListener: (e, f) => { onState = f; }, removeEventListener: () => { onState = null; }, resume() { resumed += 1; return Promise.resolve(); } };
+  const k = keepSound({ ctx, clip: false });
+  k.play(); k.play(); const one = playing;
+  ctx.state = 'interrupted'; onState(); ctx.state = 'running';
+  k.pause(); const none = playing; k.play(); const again = playing; k.stop(); k.play();
+  check('one hum from Start, none while paused, one again after, none at the end', [one, none, again, playing].join() === '1,0,1,0' && onState === null);
+  check('a speaker the phone took away is asked for again', resumed === 1);
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');
 process.exit(failures ? 1 : 0);

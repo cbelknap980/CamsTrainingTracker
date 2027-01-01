@@ -24,7 +24,7 @@ def check(name, cond, info=''):
 # Made-up numbers, not anyone's log. Week 3 (a build week), Lift 3: Full body.
 TARGETS = {'power_clean': {'weight': 185, 'reps': 2}, 'front_squat': {'weight': 245, 'reps': 5}, 'lateral_raise': {'weight': 40, 'reps': 12},
            'push_press': {'weight': 165, 'reps': 3}, 'db_row': {'weight': 110, 'reps': 8}, 'machine_preacher_curl': {'weight': 70, 'reps': 8},
-           'rope_pushdown': {'weight': 120, 'reps': 10}, 'calf_raise': {'weight': 245, 'reps': 10}, 'leg_curl': {'weight': 130, 'reps': 10}}
+           'rope_pushdown': {'weight': 120, 'reps': 10}, 'calf_raise': {'weight': 240, 'reps': 10}, 'leg_curl': {'weight': 130, 'reps': 10}}
 # The same lift a week earlier: Set-up done for the front squat came 2:30 into a 1:00 set-up (one of the two
 # sessions in a row that set-up time needs before it changes).
 PREV = {'id': 'ses_prev', 'sessionId': 'lift3', 'sessionName': 'Lift 3: Full body', 'logName': 'Lift 3', 'week': 2, 'date': '2026-11-27',
@@ -228,7 +228,7 @@ with sync_playwright() as p:
             rows = {r.locator('.ov-name').evaluate("n => n.firstChild.textContent").strip(): r.locator('.ov-target').inner_text().strip() for r in page.locator('#plan-sheet .ov-row').all()}
             slow_rows = [r.locator('.ov-name').evaluate("n => n.firstChild.textContent").strip() for r in page.locator('#plan-sheet .ov-row').all() if r.locator('.slow-tag').count()]
             check('v1.21.0 whole workout: the slow lifts carry a Slow tag (preacher curl, calf raise; v1.27.0 no leg curl in Lift 3), the others none', slow_rows == ['Machine preacher curl', 'Standing calf raise'], slow_rows)
-            check('whole workout: eight blocks, each lift with sets, reps and weight', page.locator('#plan-sheet .ov-block').count() == 8 and rows.get('Box jump') == '3 sets · 36 in × 5' and rows.get('Power clean') == '4 sets · 185 lb × 2' and rows.get('Front squat') == '3 sets · 245 lb × 5' and rows.get('Push press') == '3 sets · 165 lb × 3' and rows.get('Standing calf raise') == '3 rounds · 245 lb × 10', rows)
+            check('whole workout: eight blocks, each lift with sets, reps and weight', page.locator('#plan-sheet .ov-block').count() == 8 and rows.get('Box jump') == '3 sets · 36 in × 5' and rows.get('Power clean') == '4 sets · 185 lb × 2' and rows.get('Front squat') == '3 sets · 245 lb × 5' and rows.get('Push press') == '3 sets · 165 lb × 3' and rows.get('Standing calf raise') == '3 rounds · 240 lb × 10', rows)
             check('whole workout: dumbbell pairs, one side at a time, holds and stretches read right', rows.get('Lateral raise') == '3 sets · 40 lb (2 × 20) × 12' and rows.get('Dumbbell row') == '3 sets · 110 lb × 8 / side' and rows.get('Side plank') == '3 rounds · 25 s / side' and rows.get('Couch stretch') == '1:00 / side' and rows.get('Forward fold') == '0:45', rows)
             check('whole workout: ramp-up weights listed, time in the gym on top, nothing wider than the screen', 'Ramp-up' in sheet and '45×5' in sheet.replace(' ', '') and 'in the gym' in page.locator('#plan-sheet .ov-sub').inner_text() and page.evaluate("(() => { const m = document.querySelector('#modal .sheet') || document.querySelector('#modal'); return m.scrollWidth <= m.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth; })()"), sheet[:300])
             if KEEP: page.screenshot(path=f'{SHOTS}/w118-plan-sheet.png')
