@@ -639,8 +639,8 @@ console.log('v1.9 muscle groups and coach check-ins');
   const realRuns = [lr(3.66, '2026-11-22'), ivr(2.81, '2026-11-18')];
   const wk2 = weekRuns({ plan, settings: st, runs: realRuns, week: 2, today: new Date('2026-11-26T08:00:00') });
   const wk8 = weekRuns({ plan, settings: st, runs: realRuns, week: 8, today: new Date('2026-11-26T08:00:00') });
-  check('v1.22.0 this week the long run reads 4 mi with the last 30 days named; a later week shows the same next step as of today',
-    wk2[1].plan.text === '4 mi' && /longest run in the last 30 days 3.7 mi/.test(wk2[1].plan.detail) && /130-150/.test(wk2[1].plan.detail) && wk8[1].plan.text === '4 mi', [wk2[1].plan, wk8[1].plan.text]);
+  check('v1.22.0 this week the long run reads 4 mi with the 30 days before it named; a later week shows the same next step as of today',
+    wk2[1].plan.text === '4 mi' && /longest run in the 30 days before this week: 3.7 mi/.test(wk2[1].plan.detail) && /longest run in the last 30 days: 3.7 mi/.test(wk8[1].plan.detail) && /130-150/.test(wk2[1].plan.detail) && wk8[1].plan.text === '4 mi', [wk2[1].plan, wk8[1].plan.text]);
   // v1.23.0 (Cameron, Nov 26): 5K check-ins that set the interval paces
   const tt = (id, date, extra) => ({ id, date, type: '5K test', planId: 'run1', week: weekNumber(parseISODate(date), '2026-11-16'), ...extra });
   check('v1.23.0 a 5K check-in reads Garmin\'s fastest 5K inside the run, or a 3.0-3.5 mi run scaled to 5K; other run types have none',
@@ -3717,6 +3717,23 @@ console.log('\nv1.41.3: the last-week line on the Plan tab reads a box jump by i
   check('a lower box reads as a step down, against the last set jumped', line([36, 38, 38], 36).text === '↓ 2 in from last week', line([36, 38, 38], 36));
   const set = { target: { weight: null, reps: 5, height: 38 } }, inWorkout = lastWeekLine(lastResults(jumps([36, 36, 36])).box_jump, set, 7);
   check('the Plan tab and the workout screen say the same', inWorkout.dir === 'up' && inWorkout.change === '2 in', inWorkout);
+}
+
+// ---- v1.41.4 (daily check, Jan 1 2027): two lines that did not match the log ----
+{
+  console.log('\nv1.41.4: reps past the top of the range, and the long run line after a longer run this week');
+  const rdl = (reps, rpe) => {
+    const sets = [1, 2, 3].map(n => ({ exerciseId: 'rdl', name: 'Romanian deadlift', setIndex: n, repRange: [6, 8], target: { weight: 200, reps }, weight: 200, reps, rpe, done: true }));
+    const session = { id: 's', sessionId: 'lift1', week: 8, phase: plan.phases.find(p => p.weeks.includes(8)), date: '2027-01-04', endedAt: '2027-01-05T02:00:00Z', sets };
+    return applyProgression({ session, targets: { rdl: { weight: 200, reps } }, rules, plan, settings: {} });
+  };
+  const nine = rdl(9, 8), eight = rdl(8, 8);
+  check('3 x 9 on a 6-8 lift reads "every set at 8 or more"; 3 x 8 still "every set at 8"',
+    /3 x 9 at 200 lb, every set at 8 or more\./.test(nine.lines[0].text) && /all sets at 8 or more/.test(nine.lines[0].reason) && /3 x 8 at 200 lb, every set at 8\./.test(eight.lines[0].text), [nine.lines[0], eight.lines[0]]);
+  check('the words change no target: both go to the same next weight and reps', nine.targets.rdl.weight === eight.targets.rdl.weight && nine.targets.rdl.weight > 200, [nine.targets.rdl, eight.targets.rdl]);
+  const rr = [{ id: 'a', date: '2026-12-12', type: 'Long run', planId: 'run2', distance: 4.01, minutes: 44 }, { id: 'b', date: '2026-12-30', type: 'Easy run', distance: 4.34, minutes: 42.5 }];
+  const wk = weekRuns({ plan, settings: { startDate: '2026-11-16' }, runs: rr, week: 7, today: new Date('2027-01-01T12:00:00') }).find(x => x.id === 'run2').plan;
+  check('his Dec 30 run (4.34 mi) does not make the long run line wrong: 4 mi is the longest before this week', wk.miles === 4.25 && /longest run in the 30 days before this week: 4 mi/.test(wk.detail), wk);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll tests passed');

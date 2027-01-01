@@ -864,7 +864,7 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
     }
     // R4 rule 13: the v1.19 all-out check goes here, on `outcome`, after these rules and before the target is written.
 
-    const text = lineFor(outcome, { name, detail, stall: stallRules });
+    const text = lineFor(outcome, { name, detail, stall: stallRules, made: Math.min(...judged.filter(s => okNum(s.reps)).map(s => s.reps)) });
     // v1.41.1: "the smaller step" only when it took one (a push press that held at 120 x 5 said it too)
     if (unratedNote) unratedNote += outcome.weight !== target.weight || outcome.reps !== target.reps ? ': the smaller step.' : '.';
     say(`${text.text}${beatNote}${unratedNote}${heavyNote}`, outcome.verdict, beatNote ? `you beat the plan: ${text.reason}` : (unratedNote ? `not rated, counted as Hard: ${text.reason}` : text.reason));
@@ -889,8 +889,10 @@ export function applyProgression({ session, targets, rules, plan, settings }) {
 }
 
 /** The what-changed line for one R4 outcome: { text, reason }. */
-function lineFor(o, { name, detail, stall }) {
+function lineFor(o, { name, detail, stall, made }) {
   const lb = w => `${fmtWeight(w)} lb`;
+  // v1.41.4: sets past the top of the range (targets go there since v1.18.15) read "at 8 or more"; 3 x 9 said "every set at 8"
+  const atTop = okNum(made) && made > o.hi ? `${o.hi} or more` : `${o.hi}`;
   const nextTime = `Next time ${o.weight != null ? `${lb(o.weight)} x ` : ''}${o.reps}.`;
   const flatCount = n => ` Flat sessions in a row: ${n} of ${stall.sessionsBeforeDrop}.`;
   const pushed = o.pushed ? ` That includes ${lb(o.pushed)} extra toward your goal.` : '';
@@ -902,7 +904,7 @@ function lineFor(o, { name, detail, stall }) {
     case 'nothing': return { text: `${name}: no sets with a weight and reps, target unchanged.`, reason: 'nothing logged' };
     case 'light': return { text: `${name}: ${detail}. Lighter week, same weight next time.`, reason: 'lighter week' };
     case 'unrated': return { text: `${name}: ${detail}. A set had no effort picked, so the target stays the same next time.`, reason: 'effort not rated' };
-    case 'heavierTop': return { text: `${name}: ${detail}, heavier than the ${lb(o.W)} target with every set at ${o.hi}, Solid or easier. ${nextTime}`, reason: 'lifted more, every set at the top' };
+    case 'heavierTop': return { text: `${name}: ${detail}, heavier than the ${lb(o.W)} target with every set at ${atTop}, Solid or easier. ${nextTime}`, reason: 'lifted more, every set at the top' };
     case 'ramped': return { text: `${name}: ${detail}. Every set at the ${lb(o.W)} target or heavier, Solid or easier, so it goes up from the ${lb(o.used)} you worked at. ${nextTime}`, reason: 'lifted more, every set made' };
     case 'heavier': return { text: `${name}: ${detail}, heavier than the ${lb(o.W)} target. ${nextTime}`, reason: 'lifted more than the target' };
     case 'lighter': return { text: `${name}: ${detail}, lighter than the ${lb(o.W)} target or ended early. Same target next time${o.short ? '; if the next one is lighter too, it comes down to what you used' : ''}.`, reason: 'lighter day: target holds' };
@@ -911,8 +913,8 @@ function lineFor(o, { name, detail, stall }) {
     case 'heavierWeekly': return { text: `${name}: ${detail}, heavier than the ${lb(o.W)} target with every set made, Solid or easier${o.big ? ', with room to spare, so a double step' : ''}${credit}. ${nextTime}${pushed}`, reason: o.big ? 'lifted more with room to spare: double step' : (o.pushed ? 'lifted more: a bigger step toward your goal' : 'lifted more, every set made') };
     case 'easyUp': return { text: `${name}: ${detail}, last set Easy. ${nextTime}`, reason: 'last set Easy: more weight' };
     case 'solidMore': return { text: `${name}: ${detail}, last set Solid. ${o.weight > o.W ? `Next time ${lb(o.weight)}, the weight you used` : 'Same weight'}, aim for ${o.reps} next time.`, reason: `last set Solid: aim for ${o.reps} reps` };
-    case 'top': return { text: `${name}: ${detail}, every set at ${o.hi}${o.R != null ? ' at Solid effort or easier' : ''}. ${nextTime}`, reason: `all sets at ${o.hi}${o.R != null ? ', Solid or easier' : ''}` };
-    case 'week2Top': return { text: `${name}: ${detail}, every set at ${o.hi}. Baseline weeks, weight stays; ${o.hi} again next time.`, reason: 'baseline weeks, weight stays' };
+    case 'top': return { text: `${name}: ${detail}, every set at ${atTop}${o.R != null ? ' at Solid effort or easier' : ''}. ${nextTime}`, reason: `all sets at ${atTop}${o.R != null ? ', Solid or easier' : ''}` };
+    case 'week2Top': return { text: `${name}: ${detail}, every set at ${atTop}. Baseline weeks, weight stays; ${o.hi} again next time.`, reason: 'baseline weeks, weight stays' };
     case 'oneMore': return o.R != null
       ? { text: `${name}: ${detail}, target met at Solid effort or easier${credit}. ${nextTime}`, reason: 'target met, one more rep' }
       : { text: `${name}: ${detail}. ${o.weight > o.W ? `Next time ${lb(o.weight)}, the weight you used` : 'Same weight'}, aim for ${o.reps} next time.`, reason: `aim for ${o.reps} reps` };
@@ -942,7 +944,7 @@ function lineFor(o, { name, detail, stall }) {
     case 'cleanEasy': return { text: `${name}: ${detail}, every double Easy. ${lb(o.weight)} next time; rate a double Solid or harder and it stays at the weight you used.`, reason: 'every double Easy: more weight' };
     case 'maxedHold': return { text: `${name}: ${detail}, last set Maxed. ${o.weight != null && o.W != null && o.weight > o.W ? `Next time ${lb(o.weight)}, the weight you used` : 'Same weight'}, ${o.reps} reps next time: Maxed adds nothing.`, reason: 'last set Maxed: holds' };
     case 'bodyweight': return o.allTop
-      ? { text: `${name}: ${detail}, all sets at ${o.hi}. Bodyweight move at its most reps; make it harder (slower, longer reach, or load) when you can.`, reason: `all sets at ${o.hi}; make it harder` }
+      ? { text: `${name}: ${detail}, all sets at ${atTop}. Bodyweight move at its most reps; make it harder (slower, longer reach, or load) when you can.`, reason: `all sets at ${atTop}; make it harder` }
       : { text: `${name}: ${detail}. Aim for ${o.reps} next time.`, reason: `aim for ${o.reps} reps` };
     case 'week2': return { text: `${name}: ${detail}. Baseline weeks, weight stays${o.weight > o.W ? ` at the ${lb(o.weight)} you used` : ''}; aim for ${o.reps} next time.`, reason: 'baseline weeks, weight stays' };
     default: return { text: `${name}: ${detail}. ${nextTime}`, reason: o.key || '' };
