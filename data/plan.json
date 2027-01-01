@@ -1,5 +1,5 @@
 {
-  "planVersion": "1.19",
+  "planVersion": "1.20",
   "planName": "12-Week Strength Block",
   "source": "2026-11-15 General 12-Week Training Plan.md",
   "startDate": "2026-11-16",
@@ -100,6 +100,8 @@
       "name": "Standing calf raise",
       "equipment": "machine",
       "mainLift": false,
+      "stepLb": 15,
+      "note": "v1.42.0 (Cameron, Dec 31 2026: \"Standing calf raise only goes up by 15lbs increments had to do 120lbs today\"): stepLb is the step of the machine's weights, so the app asks for 105, 120 or 135 and never 110 or 125. Reps climb until the next 15 is in reach (rules.accessoryJump).",
       "slow": "2 s down, 2 s pause at the bottom",
       "keepTempo": "Pause 2 seconds at the bottom of every rep.",
       "cue": "Pause at the bottom.",

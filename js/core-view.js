@@ -7,6 +7,7 @@ import { el, showModal, closeModal, onBack, dropBack, toast, effortChips, haptic
 import { weekNumber, toISODate, fmtClock, fmtDate } from './data.js';
 import { getSettings, getCore, setCore, getCoreInProgress, setCoreInProgress, clearCoreInProgress, newId } from './store.js';
 import { playTones } from './player.js';
+import { keepSound } from './keep-sound.js';
 import { moveFigure } from './core-anim.js';
 import { withDefaults, migrate, coreActive, versionForWeek, isLightWeek, doneInWeek, testDue, plannedDate, resolve, doseText, buildSession, commitSession, rerate, setByHand, setGear, testLines } from './core.js';
 
@@ -255,12 +256,16 @@ export async function openCore(ctx, opts = {}) {
     const lock = async () => { if (settings.keepScreenOn === false || !('wakeLock' in navigator)) return; try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ } };
     const onVis = () => { if (document.visibilityState === 'visible') lock(); };
     document.addEventListener('visibilitychange', onVis); lock();
+    // v1.42.0: the clock and the beeps go on with the phone locked or another app in front, as in a workout
+    const keeper = cues.beep || cues.voice !== false ? keepSound({ ctx: audio, clip: cues.background !== false, title: 'Home core',
+      onPause: () => { if (pausedAt == null) togglePause(); }, onPlay: () => { if (pausedAt != null && !asking) togglePause(); } }) : null;
+    if (keeper) keeper.play();
     const tone = kind => {
       if (!cues.beep || !audio) return;
       const cfg = rules.cues || {};
       const seq = (cfg.tones && cfg.tones[kind]) || [[1175, 0, 0.2]];
       try {
-        if (audio.state === 'suspended') audio.resume();
+        if (audio.state !== 'running') audio.resume();
         const now = audio.currentTime || 0, at = toneUntil > now ? toneUntil : now;
         playTones(audio, audio.destination, seq, cfg[cues.loud === false ? 'normal' : 'loud'], at);
         toneUntil = at + Math.max(0, ...seq.map(([, dt, dur]) => dt + dur)) + 0.08;
@@ -275,7 +280,7 @@ export async function openCore(ctx, opts = {}) {
     };
     root.coreSaid = said;   // the tests read what was spoken
     const timer = setInterval(() => tick(), 200);
-    live = { stop() { clearInterval(timer); document.removeEventListener('visibilitychange', onVis); try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } if (wake) { try { wake.release(); } catch (e) { /* ignore */ } wake = null; } if (audio) { try { audio.close(); } catch (e) { /* ignore */ } audio = null; } } };
+    live = { stop() { clearInterval(timer); document.removeEventListener('visibilitychange', onVis); try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } if (wake) { try { wake.release(); } catch (e) { /* ignore */ } wake = null; } if (keeper) keeper.stop(); if (audio) { try { audio.close(); } catch (e) { /* ignore */ } audio = null; } } };
 
     const step = () => steps[run.idx];
     const persist = () => setCoreInProgress(JSON.parse(JSON.stringify(run))).catch(() => {});
@@ -289,6 +294,7 @@ export async function openCore(ctx, opts = {}) {
       const s = step();
       if (!s) return finish('complete');
       persist(); pausedAt = null; lastShown = null; lastPace = 0; asking = false;
+      if (keeper) keeper.play();   // skipped on while paused
       phase = 'ready'; endAt = Date.now() + s.ready * 1000;
       if (s.second) { say(`Switch to the ${sideWord(s)}`); tone('side'); buzz([120, 80, 120]); }
       else say(`${run.idx === 0 ? '' : 'Next: '}${nameOf(s)}${s.side ? ', ' + sideWord(s) : ''}, ${doseOf(s)}${s.note ? ', ' + s.note.replace(' s ', ' second ') : ''}`);
@@ -332,7 +338,7 @@ export async function openCore(ctx, opts = {}) {
       if (c) c.textContent = phase === 'ready' ? String(n) : fmtClock(n);
     }
     function togglePause() {
-      if (pausedAt == null) { pausedAt = Date.now(); } else { const d = Date.now() - pausedAt; endAt += d; startAt += d; pausedAt = null; }
+      if (pausedAt == null) { pausedAt = Date.now(); if (keeper) keeper.pause(); } else { const d = Date.now() - pausedAt; endAt += d; startAt += d; pausedAt = null; if (keeper) keeper.play(); }
       draw();
     }
     function stopEarly() {
@@ -341,7 +347,7 @@ export async function openCore(ctx, opts = {}) {
       complete(s.mode === 'test' ? held : Math.min(held, s.seconds));
     }
     function ask() {
-      asking = true; if (pausedAt == null) pausedAt = Date.now();
+      asking = true; if (pausedAt == null) pausedAt = Date.now(); if (keeper) keeper.pause();
       const anything = items.some(i => i.done.length) || Object.keys(run.tests).length;
       const box = el('div', { class: 'core-ask', id: 'core-ask' }, [el('div', { class: 'core-ask-box stack' }, [
         el('h2', {}, 'Stop here?'),

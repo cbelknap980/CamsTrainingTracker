@@ -11,6 +11,8 @@
 // every voice line, Equipment taken inside a finisher, and set times that follow his pace (pacing.js).
 // v1.28.4 (Cameron, Dec 11, mid-workout): a lift's name on the set and in Up next opens its 12 weeks (the Plan tab's
 // lift page, read-only, through onLiftPlan from app.js), so he can see where the weight and reps go between sets.
+// v1.42.0 (Cameron, Dec 31: "sound doesnt seem to he working when im on a different tab or locked my screen"): from
+// Start to the end keep-sound.js keeps the page audible to Chrome and Android, so the clock and the beeps go on unseen.
 // State lives in `this.s` and is saved to IndexedDB on every change so a session can be resumed.
 
 import { remainingSeconds, leadIns, setTiming, blankStep, workLeft, stretchMissed, setupStartsItself, lastWeekLine } from './builder.js';
@@ -25,6 +27,7 @@ import { icon } from './icons.js';
 import { learnPacing } from './pacing.js';
 import { engineDraft } from './engine.js';
 import { workOf, cutFrom } from './catchup.js';
+import { keepSound } from './keep-sound.js';
 
 const RING_R = 92;
 const RING_C = 2 * Math.PI * RING_R;
@@ -190,6 +193,7 @@ export class Player {
     window.addEventListener('resize', this._onResize);
     this.requestWakeLock();
     this.ensureAudio();
+    this.startKeeper();
     if ('serviceWorker' in navigator) navigator.serviceWorker.ready.then(r => { this.swReg = r; }).catch(() => {});
     this.renderStep();
     this.timer = setInterval(() => this.tick(), 250);
@@ -209,7 +213,9 @@ export class Player {
     document.body.removeAttribute('data-kind');
     document.body.style.removeProperty('--actions-h');
     document.body.style.removeProperty('--strip-top');
-    this.cancelScheduledNotification();
+    this.cancelScheduledNotification(true);
+    // the finish tune rings out before the sound is let go
+    if (this.keeper) { this.keeper.stop(this.audio ? Math.max(0, (this.toneUntil - this.audio.currentTime) * 1000) : 0); this.keeper = null; }
     dropBack('workout');
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     if (this.wakeLock) { try { this.wakeLock.release(); } catch (e) { /* ignore */ } this.wakeLock = null; }
@@ -223,7 +229,8 @@ export class Player {
   onVisibility() {
     if (document.visibilityState === 'visible') {
       this.requestWakeLock();
-      this.cancelScheduledNotification();
+      this.cancelScheduledNotification(true);
+      if (this.keeper && this.s.pausedAt == null) this.keeper.play();   // after a long wait for a tap (restKeeper)
       this.tick(true);
     } else {
       this.scheduleNotification();
@@ -240,6 +247,20 @@ export class Player {
     } catch (e) { this.audio = null; }
   }
 
+  /** v1.42.0: keep the page heard while the phone is locked or something else is in front (keep-sound.js). */
+  startKeeper() {
+    const c = this.settings.cues || {};
+    if (this.keeper || (!c.beep && c.voice === false)) return;
+    this.keeper = keepSound({ ctx: this.audio, clip: c.background !== false, title: this.s.timeline.sessionName || 'Workout',
+      onPause: () => this.pause(), onPlay: () => this.unpause() });
+    if (this.s.pausedAt == null) this.keeper.play();
+  }
+  /** Left waiting for a tap, unseen, for as long as it takes to have left the gym: let the phone sleep. */
+  restKeeper() {
+    const mins = (this.rules.timing && this.rules.timing.gymAwayMinutes) || 30;
+    if (this.keeper && document.hidden && this.stepActive() > mins * 60) this.keeper.pause();
+  }
+
   persist() {
     this.s.lastTick = Date.now();
     setInProgress(JSON.parse(JSON.stringify(this.s))).catch(() => {});
@@ -254,7 +275,7 @@ export class Player {
     const seq = (cfg.tones && cfg.tones[kind]) || FALLBACK_TONES[kind] || FALLBACK_TONES.end;
     const which = c.loud === false ? 'normal' : 'loud';
     try {
-      if (this.audio.state === 'suspended') this.audio.resume();
+      if (this.audio.state !== 'running') this.audio.resume();
       // v1.18: a beep asked for while another still plays starts when that one ends (a set that ends on its timer and
       // is a PR started both at once, and the loud voice clipped)
       const now = this.audio.currentTime || 0;
@@ -374,8 +395,16 @@ export class Player {
     const { title, body } = this.notificationText();
     if (this.swReg.active) this.swReg.active.postMessage({ type: 'schedule-rest-end', endAt, title, body });
   }
-  cancelScheduledNotification() {
-    if (this.swReg && this.swReg.active) this.swReg.active.postMessage({ type: 'cancel-rest-end' });
+  /** seen: the app is in front again, so the notice that a set ended goes too. */
+  cancelScheduledNotification(seen) {
+    if (this.swReg && this.swReg.active) this.swReg.active.postMessage({ type: 'cancel-rest-end', seen: !!seen });
+  }
+  /** v1.42.0: a set ended unseen and the beep may not be heard (music from another app has the sound): say it with a notification. */
+  notifySetEnd(step) {
+    if (!document.hidden || !this.notificationsOn() || (this.keeper && this.keeper.heard())) return;
+    const next = this.step;
+    const body = next && next.kind === 'rest' ? `Rest ${fmtClock(next.seconds)}` : next ? `Next: ${this.describe(next)}` : 'Last set';
+    this.swReg.showNotification(`${step.name}: set done`, { body, tag: 'set-end', renotify: true, vibrate: [200, 100, 200], icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' }).catch(() => {});
   }
   showNotificationNow() {
     if (!this.notificationsOn()) return;
@@ -598,6 +627,7 @@ export class Player {
         this.s.fired = true;
         this.cue('setEnd');
         this.logSet({ auto: true });
+        this.notifySetEnd(step);
         return;
       }
     }
@@ -613,6 +643,7 @@ export class Player {
           this.renderStep();
         }
       }
+      this.restKeeper();
       this.updateTimerDom();
       if (Date.now() - (this.s.lastTick || 0) > 5000) this.persist();
       return;
@@ -751,13 +782,15 @@ export class Player {
   }
   pause() {
     if (this.s.pausedAt != null) return;
-    this.s.pausedAt = Date.now(); this.cancelScheduledNotification(); this.renderStep(); this.persist();
+    this.s.pausedAt = Date.now(); this.cancelScheduledNotification(); if (this.keeper) this.keeper.pause(); this.renderStep(); this.persist();
   }
   unpause() {
     if (this.s.pausedAt == null) return;
     const away = Date.now() - this.s.pausedAt;
     this.s.pausedTotal += away; this.s.stepStart += away; this.s.stepPausedMs = (this.s.stepPausedMs || 0) + away; this.s.pausedAt = null;
+    if (this.keeper) this.keeper.play();
     this.renderStep(); this.persist();
+    if (document.hidden) this.scheduleNotification();   // Play on the lock screen
   }
   addSeconds(n) {
     const s = this.step; if (!s) return;

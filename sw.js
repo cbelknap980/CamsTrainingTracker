@@ -1,6 +1,6 @@
 // sw.js - service worker: caches the app files so it opens with no signal, and fires the rest-end
 // notification when the app is in the background. Bump VERSION on every publish.
-const VERSION = 'v1.41.0';
+const VERSION = 'v1.42.0';
 const CACHE = `ctt-${VERSION}`;
 // v1.32.1: the app's files are cached under the versioned URLs index.html and data.js ask for (?v=), so an old
 // cached file can never stand in for a new one
@@ -9,7 +9,7 @@ const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192
 const VERSIONED = [
   './css/app.css', './css/polish.css',
   './js/app.js', './js/builder.js', './js/player.js', './js/logger.js', './js/progression.js',
-  './js/store.js', './js/export.js', './js/architecture.js', './js/data.js', './js/ui.js', './js/icons.js', './js/progress.js', './js/sync.js', './js/catchup.js', './js/catchup-view.js', './js/coach.js', './js/plan-view.js', './js/runs.js', './js/runs-view.js', './js/garmin.js', './js/rings.js', './js/share-card.js', './js/sanity.js', './js/pacing.js', './js/upgrade.js', './js/trim.js', './js/trim-view.js', './js/projection.js', './js/lift-goal.js', './js/lift-detail.js', './js/run-detail.js', './js/nutrition.js', './js/nutrition-view.js', './js/engine.js', './js/engine-view.js', './js/next-choice.js', './js/next-view.js', './js/core.js', './js/core-view.js', './js/core-anim.js',
+  './js/store.js', './js/export.js', './js/architecture.js', './js/data.js', './js/ui.js', './js/icons.js', './js/progress.js', './js/sync.js', './js/catchup.js', './js/catchup-view.js', './js/coach.js', './js/plan-view.js', './js/runs.js', './js/runs-view.js', './js/garmin.js', './js/rings.js', './js/share-card.js', './js/sanity.js', './js/pacing.js', './js/upgrade.js', './js/trim.js', './js/trim-view.js', './js/projection.js', './js/lift-goal.js', './js/lift-detail.js', './js/run-detail.js', './js/nutrition.js', './js/nutrition-view.js', './js/engine.js', './js/engine-view.js', './js/next-choice.js', './js/next-view.js', './js/core.js', './js/core-view.js', './js/core-anim.js', './js/keep-sound.js',
   './data/plan.json', './data/rules.json', './data/settings.json', './data/architecture.json', './data/muscles.json', './data/goals.json', './data/foods.json', './data/core.json', './data/garmin-job.yml',
   './vendor/xlsx.mini.min.js'
 ];
@@ -63,7 +63,7 @@ self.addEventListener('message', event => {
     }, delay);
   } else if (msg.type === 'cancel-rest-end') {
     if (pending) { clearTimeout(pending.timer); pending = null; }
-    self.registration.getNotifications({ tag: 'rest-end' }).then(ns => ns.forEach(n => n.close()));
+    for (const tag of msg.seen ? ['rest-end', 'set-end'] : ['rest-end']) self.registration.getNotifications({ tag }).then(ns => ns.forEach(n => n.close()));
   }
 });
 

@@ -198,7 +198,7 @@ try:
     pg.evaluate("c => import('./js/store.js').then(m => m.kvSet('coach', c))", {'version': 1, 'adjustments': [
         {'id': 'a1', 'exerciseId': 'back_squat', 'weight': 200, 'reps': 5, 'restDelta': 15},
         {'id': 'a2', 'exerciseId': 'rdl', 'weight': 205, 'reps': 7},
-        {'id': 'a3', 'exerciseId': 'calf_raise', 'weight': 110, 'reps': 12}]})
+        {'id': 'a3', 'exerciseId': 'calf_raise', 'weight': 120, 'reps': 12}]})
     pg.reload(); pg.wait_for_timeout(900)
     tt = pg.locator('#toast').inner_text() if pg.locator('#toast').is_visible() else ''
     T = pg.evaluate("() => import('./js/store.js').then(m => m.getTargets())")
@@ -206,7 +206,7 @@ try:
     check('his own squat target (205, set since his last squat) stays; the coach\'s 200 is left out', T['back_squat']['weight'] == 205 and T['back_squat']['source'] == 'you', T['back_squat'])
     check('...the rest change in the same coach note still applies (+15 s)', (S.get('restAdjust') or {}).get('back_squat') == 15, S.get('restAdjust'))
     check('a target he saved past a warning (RDL 260) is corrected by the coach (205)', T['rdl']['weight'] == 205 and T['rdl']['source'] == 'coach', T['rdl'])
-    check('a coach target over a coach target applies as before (calf raise 110)', T['calf_raise']['weight'] == 110, T['calf_raise'])
+    check('a coach target over a coach target applies as before (calf raise 120)', T['calf_raise']['weight'] == 120, T['calf_raise'])
     check('the toast says what was kept', 'Kept the target you set on Back squat' in tt and 'Coach updated' in tt, tt)
     done = pg.evaluate("() => import('./js/store.js').then(m => m.getCoachApplied())")
     check('all three notes are marked done, so the old squat number never lands later', sorted(done) == ['a1', 'a2', 'a3'], done)
