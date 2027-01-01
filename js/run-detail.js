@@ -121,7 +121,7 @@ function nextLong(d, run, rows, today) {
   const fromIso = toISODate(from);
   const recent = (d.runs || []).filter(x => x.date >= fromIso && x.date < start && x.distance && !['Ski day', 'Bike/rower sub'].includes(x.type)).reduce((m, x) => Math.max(m, x.distance), 0);
   return nextCard(when, [el('b', { class: 'ln-w' }, [String(r.miles), el('small', {}, ' mi')]), el('span', { class: 'ln-sr' }, 'easy')],
-    `${(run.hr && run.hr.easy) ? `Heart rate ${run.hr.easy[0]}-${run.hr.easy[1]}, easy enough to talk` : run.effort}${recent ? ` · longest run in the last ${p.windowDays || 30} days ${Math.round(recent * 10) / 10} mi` : ''}`);
+    `${(run.hr && run.hr.easy) ? `Heart rate ${run.hr.easy[0]}-${run.hr.easy[1]}, easy enough to talk` : run.effort}${recent ? ` · longest run in the ${p.windowDays || 30} days before ${r.start <= t ? 'this' : 'that'} week: ${Math.round(recent * 10) / 10} mi` : ''}`);
 }
 
 // ---------------------------------------------------------------- a 12-week chart

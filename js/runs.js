@@ -413,7 +413,7 @@ export function longRunTarget(run, runs, asOf) {
 }
 
 /** What a plan run asks for in a given week, as one short line plus the pieces it was built from. */
-export function prescription(run, week, runs, asOf) {
+export function prescription(run, week, runs, asOf, thisWeek) {
   const w = Math.min(12, Math.max(1, week || 1));
   // v1.22.0 (Nov 26 run plan review): a test week (5K time trial in weeks 3 and 12) replaces the intervals
   const test = (run.tests || []).find(t => t.week === w);
@@ -449,7 +449,8 @@ export function prescription(run, week, runs, asOf) {
   }
   if (run.distance) {
     const t = longRunTarget(run, runs, asOf);
-    const said = t.windowDays ? `longest run in the last ${t.windowDays} days` : 'longest so far';
+    // v1.41.4: this week's distance goes by the 30 days before the week, so a longer run since Monday is not in it
+    const said = t.windowDays ? (thisWeek ? `longest run in the ${t.windowDays} days before this week:` : `longest run in the last ${t.windowDays} days:`) : 'longest so far';
     return { kind: 'distance', ...t, text: `${t.miles} mi`, detail: `${run.effort}${t.longest ? ` · ${said} ${round(t.longest, 1)} mi` : ''}` };
   }
   return { kind: 'time', text: `${run.plannedMinutes} min`, detail: run.effort || '' };
@@ -483,7 +484,7 @@ export function weekRuns({ plan, settings, runs, week, today }) {
     const lastDay = weekend ? end : date;
     const hit = inWeek.filter(r => countsFor(plan, r, run)).sort((a, b) => (a.date < b.date ? -1 : 1))[0] || null;
     const status = hit ? 'done' : (todayIso >= date && todayIso <= lastDay ? 'today' : (todayIso > lastDay ? 'open' : 'later'));
-    const ask = prescription(run, week, before, start <= todayIso ? start : afterToday);
+    const ask = prescription(run, week, before, start <= todayIso ? start : afterToday, start <= todayIso);
     // v1.23.0: a check-in week names the run for what it is that week
     const short = ask.kind === 'test' ? ask.text : (run.name.includes(': ') ? run.name.split(': ')[1] : run.name);
     return { id: run.id, name: run.name, short, day: run.day, date, type: run.type, plan: ask, status, run: hit };
